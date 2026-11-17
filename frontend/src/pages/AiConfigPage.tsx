@@ -9,6 +9,7 @@ import type {
   AiPromptTemplate,
   AiProviderConfig,
   AiProviderType,
+  DelegatedAiKind,
   WebSearchConfig,
   WebSearchProviderType,
   AiAnonymizationConfig,
@@ -44,7 +45,9 @@ interface ProviderMeta {
   hint?: string;
 }
 
-const PROVIDER_META: Record<AiProviderType, ProviderMeta> = {
+type BuiltInProviderType = Exclude<AiProviderType, 'DELEGATED'>;
+
+const PROVIDER_META: Record<BuiltInProviderType, ProviderMeta> = {
   OPENAI: {
     label: 'OpenAI',
     defaultBaseUrl: 'https://api.openai.com/v1',
@@ -77,7 +80,16 @@ const PROVIDER_META: Record<AiProviderType, ProviderMeta> = {
   },
 };
 
-const PROVIDER_TYPES = Object.keys(PROVIDER_META) as AiProviderType[];
+const PROVIDER_TYPES = Object.keys(PROVIDER_META) as BuiltInProviderType[];
+
+/** Placeholder meta for delegated providers, which have no endpoint fields. */
+const DELEGATED_META: ProviderMeta = { label: 'Delegated', requiresBaseUrl: false, baseUrlPlaceholder: '' };
+
+const providerMeta = (type: AiProviderType): ProviderMeta | undefined =>
+  type === 'DELEGATED' ? DELEGATED_META : PROVIDER_META[type];
+
+/** Picker values for delegated kinds are prefixed so they can't collide with built-in types. */
+const DELEGATE_PREFIX = 'delegate:';
 
 interface TestResult {
   success: boolean;
@@ -89,6 +101,7 @@ interface EditorState {
   id?: string;
   name: string;
   providerType: AiProviderType;
+  delegateKey: string;
   baseUrl: string;
   apiKey: string;
   apiVersion: string;
@@ -100,6 +113,7 @@ interface EditorState {
 const emptyEditor = (): EditorState => ({
   name: '',
   providerType: 'OPENAI',
+  delegateKey: '',
   baseUrl: '',
   apiKey: '',
   apiVersion: '',
@@ -154,6 +168,7 @@ export default function AiConfigPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Connection test / model discovery
+  const [delegatedKinds, setDelegatedKinds] = useState<DelegatedAiKind[]>([]);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [fetchedModels, setFetchedModels] = useState<AiModelInfo[]>([]);
@@ -197,6 +212,7 @@ export default function AiConfigPage() {
   useEffect(() => {
     setPageTitle('AI Configuration');
     loadProviders();
+    aiConfigApi.getDelegatedKinds().then(res => setDelegatedKinds(res.data || [])).catch(() => setDelegatedKinds([]));
     loadPrompts();
     loadWebSearch();
     loadAnonymization();
@@ -226,6 +242,7 @@ export default function AiConfigPage() {
       id: p.id,
       name: p.name,
       providerType: p.providerType,
+      delegateKey: p.delegateKey || '',
       baseUrl: p.baseUrl || '',
       apiKey: p.apiKey || '',
       apiVersion: p.apiVersion || '',
@@ -249,10 +266,14 @@ export default function AiConfigPage() {
     setEditor(prev => ({ ...prev, [key]: value }));
   };
 
-  const meta = PROVIDER_META[editor.providerType];
+  const isDelegated = editor.providerType === 'DELEGATED';
+  const meta = providerMeta(editor.providerType) ?? DELEGATED_META;
+  const kindLabel = (key?: string | null) => delegatedKinds.find(k => k.key === key)?.label || key || 'Delegated';
 
-  const handleTypeChange = (type: AiProviderType) => {
-    setEditor(prev => ({ ...prev, providerType: type }));
+  const handleTypeChange = (value: string) => {
+    setEditor(prev => value.startsWith(DELEGATE_PREFIX)
+      ? { ...prev, providerType: 'DELEGATED', delegateKey: value.slice(DELEGATE_PREFIX.length), models: [], defaultModel: '' }
+      : { ...prev, providerType: value as AiProviderType, delegateKey: '' });
     setTestResult(null);
     setFetchedModels([]);
   };
@@ -306,23 +327,30 @@ export default function AiConfigPage() {
       setFormError('Provider name is required.');
       return;
     }
-    if (meta.requiresBaseUrl && !editor.baseUrl.trim()) {
+    if (!isDelegated && meta.requiresBaseUrl && !editor.baseUrl.trim()) {
       setFormError(`${meta.label} providers require a base URL.`);
       return;
     }
     setFormError(null);
     setSaving(true);
     try {
-      const payload = {
-        name: editor.name.trim(),
-        providerType: editor.providerType,
-        baseUrl: editor.baseUrl.trim(),
-        apiKey: editor.apiKey || undefined,
-        apiVersion: editor.apiVersion.trim(),
-        models: editor.models,
-        defaultModel: editor.defaultModel,
-        enabled: editor.enabled,
-      };
+      const payload = isDelegated
+        ? {
+            name: editor.name.trim(),
+            providerType: editor.providerType,
+            delegateKey: editor.delegateKey,
+            enabled: editor.enabled,
+          }
+        : {
+            name: editor.name.trim(),
+            providerType: editor.providerType,
+            baseUrl: editor.baseUrl.trim(),
+            apiKey: editor.apiKey || undefined,
+            apiVersion: editor.apiVersion.trim(),
+            models: editor.models,
+            defaultModel: editor.defaultModel,
+            enabled: editor.enabled,
+          };
       if (editor.id) {
         await aiConfigApi.updateProvider(editor.id, payload);
       } else {
@@ -603,14 +631,20 @@ export default function AiConfigPage() {
                   <div className="ai-provider-info">
                     <div className="ai-provider-name">
                       {p.name}
-                      <span className="ai-provider-type">{PROVIDER_META[p.providerType]?.label || p.providerType}</span>
+                      <span className="ai-provider-type">{p.providerType === 'DELEGATED' ? kindLabel(p.delegateKey) : (providerMeta(p.providerType)?.label || p.providerType)}</span>
                       {!p.enabled && <span className="ai-provider-badge">Disabled</span>}
                     </div>
                     <div className="ai-provider-detail">
-                      {p.baseUrl || PROVIDER_META[p.providerType]?.defaultBaseUrl || '—'}
-                      {' · '}
-                      {p.models.length} model{p.models.length === 1 ? '' : 's'}
-                      {p.defaultModel && ` · default: ${p.defaultModel}`}
+                      {p.providerType === 'DELEGATED' ? (
+                        'Each tester\'s own account'
+                      ) : (
+                        <>
+                          {p.baseUrl || providerMeta(p.providerType)?.defaultBaseUrl || '—'}
+                          {' · '}
+                          {p.models.length} model{p.models.length === 1 ? '' : 's'}
+                          {p.defaultModel && ` · default: ${p.defaultModel}`}
+                        </>
+                      )}
                     </div>
                   </div>
                   {canManage && (
@@ -982,7 +1016,12 @@ export default function AiConfigPage() {
             </div>
             <div className="form-group" style={{ flex: 1 }}>
               <FormLabel>Model</FormLabel>
-              {promptProvider && promptProvider.models.length > 0 ? (
+              {promptProvider?.providerType === 'DELEGATED' ? (
+                <>
+                  <Input value="" disabled placeholder="Chosen by each tester" />
+                  <p className="ai-config-hint">Each tester's own chosen model is used.</p>
+                </>
+              ) : promptProvider && promptProvider.models.length > 0 ? (
                 <Select
                   value={promptEditor.model}
                   onChange={e => setPromptField('model', e.target.value)}
@@ -1062,16 +1101,24 @@ export default function AiConfigPage() {
             <div className="form-group" style={{ flex: 1 }}>
               <FormLabel required>Provider</FormLabel>
               <Select
-                value={editor.providerType}
-                onChange={e => handleTypeChange(e.target.value as AiProviderType)}
+                value={isDelegated ? `${DELEGATE_PREFIX}${editor.delegateKey}` : editor.providerType}
+                onChange={e => handleTypeChange(e.target.value)}
               >
                 {PROVIDER_TYPES.map(t => (
                   <option key={t} value={t}>{PROVIDER_META[t].label}</option>
                 ))}
+                {delegatedKinds.map(k => (
+                  <option key={k.key} value={`${DELEGATE_PREFIX}${k.key}`}>{k.label}</option>
+                ))}
+                {isDelegated && !delegatedKinds.some(k => k.key === editor.delegateKey) && (
+                  <option value={`${DELEGATE_PREFIX}${editor.delegateKey}`}>{kindLabel(editor.delegateKey)}</option>
+                )}
               </Select>
             </div>
           </div>
 
+          {!isDelegated && (
+            <>
           <div className="ai-config-row">
             <div className="form-group" style={{ flex: 2 }}>
               <FormLabel required={meta.requiresBaseUrl}>Base URL</FormLabel>
@@ -1109,15 +1156,21 @@ export default function AiConfigPage() {
             )}
           </div>
 
-          {meta.hint && <p className="ai-config-hint">{meta.hint}</p>}
+            </>
+          )}
+
+          {!isDelegated && meta.hint && <p className="ai-config-hint">{meta.hint}</p>}
 
           {/* Test connection */}
           <div className="ai-test-row">
-            <Button variant="secondary" onClick={handleTest} disabled={testing}>
+            <Button variant="secondary" onClick={handleTest} disabled={testing || (isDelegated && !editor.id)}>
               {testing
                 ? <><Loader2 size={14} className="spin" /> Testing…</>
-                : <><PlugZap size={14} /> Test Connection &amp; Fetch Models</>}
+                : <><PlugZap size={14} /> {isDelegated ? 'Test Connection' : 'Test Connection & Fetch Models'}</>}
             </Button>
+            {isDelegated && !editor.id && (
+              <p className="ai-config-hint">Save the provider before testing it.</p>
+            )}
           </div>
 
           {testResult && (
@@ -1130,7 +1183,7 @@ export default function AiConfigPage() {
             </div>
           )}
 
-          {fetchedModels.length > 0 && (
+          {!isDelegated && fetchedModels.length > 0 && (
             <div className="form-group">
               <FormLabel>Available Models — click to add</FormLabel>
               <Input
@@ -1161,6 +1214,8 @@ export default function AiConfigPage() {
             </div>
           )}
 
+          {!isDelegated && (
+            <>
           {/* Selected models + manual entry */}
           <div className="form-group">
             <FormLabel>Enabled Models</FormLabel>
@@ -1204,7 +1259,11 @@ export default function AiConfigPage() {
             </div>
           </div>
 
+            </>
+          )}
+
           <div className="ai-config-row">
+            {!isDelegated && (
             <div className="form-group" style={{ flex: 1 }}>
               <FormLabel>Default Model</FormLabel>
               <Select
@@ -1218,6 +1277,7 @@ export default function AiConfigPage() {
                 ))}
               </Select>
             </div>
+            )}
             <div className="form-group" style={{ flex: 1, justifyContent: 'flex-end', display: 'flex', flexDirection: 'column' }}>
               <label className="ai-inline-toggle">
                 <input

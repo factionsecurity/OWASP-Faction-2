@@ -11,7 +11,7 @@
  * inconsistent version of that screen. Returning null keeps one upgrade experience.
  */
 import { forwardRef } from 'react';
-import type { AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
+import type { AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, DelegatedAiActionProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
 
 const Unavailable = () => null;
 
@@ -32,3 +32,7 @@ export const AvailabilityAdminPage = Unavailable;
 /** User custom fields: the admin page and the per-user values section on the Users form. */
 export const UserConfigPage = Unavailable;
 export const UserFieldValuesSection = forwardRef<UserFieldValuesSectionHandle, UserFieldValuesSectionProps>(() => null);
+/** Controls for a delegated AI provider failure; the call site always shows the message itself. */
+export const DelegatedAiAction: (props: DelegatedAiActionProps) => null = () => null;
+/** Profile card for connecting the user's own account to a delegated AI provider. */
+export const DelegatedAiProfileCard = Unavailable;

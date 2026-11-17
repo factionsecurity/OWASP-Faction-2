@@ -42,6 +42,7 @@ import { vim, Vim } from '@replit/codemirror-vim';
 import { GFM as lezerGfm } from '@lezer/markdown';
 import { tags } from '@lezer/highlight';
 import { mentionsApi, aiApi } from '../api';
+import { DelegatedAiAction } from '@enterprise';
 import type {
   AiPromptScope,
   AiPromptSummary,
@@ -1479,6 +1480,8 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
     const [askAiText, setAskAiText] = useState('');
     const [aiBusy, setAiBusy] = useState(false);
     const [aiError, setAiError] = useState<string | null>(null);
+    // Set when a failure needs the user to act (e.g. connect an account); `retry` re-runs the failed request.
+    const [aiAction, setAiAction] = useState<{ action: string; delegateKey: string; retry: () => void } | null>(null);
 
     // ── Content templates (reusable boilerplate) ──
     const [showTemplateDialog, setShowTemplateDialog] = useState(false);
@@ -1829,6 +1832,7 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
       setShowAiMenu(false);
       setAiBusy(true);
       setAiError(null);
+      setAiAction(null);
       try {
         const res = await aiApi.executePrompt({
           promptId: prompt.id,
@@ -1840,6 +1844,9 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
           replaceEditorContent(res.data.content);
         } else {
           setAiError(res.data?.message || 'AI generation failed.');
+          if (res.data?.action) {
+            setAiAction({ action: res.data.action, delegateKey: res.data.delegateKey || '', retry: () => void runAiPrompt(prompt) });
+          }
         }
       } catch {
         setAiError('AI request failed. Check your connection and try again.');
@@ -1848,16 +1855,18 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
       }
     }
 
-    async function runAskAi() {
-      if (!aiContext || aiBusy || !askAiText.trim()) return;
+    async function runAskAi(retryQuestion?: string) {
+      const question = (typeof retryQuestion === 'string' ? retryQuestion : askAiText).trim();
+      if (!aiContext || aiBusy || !question) return;
       setShowAskAi(false);
       setAiBusy(true);
       setAiError(null);
+      setAiAction(null);
       try {
         const res = await aiApi.ask({
           assessmentId: aiContext.assessmentId,
           vulnerabilityId: aiContext.vulnerabilityId,
-          question: askAiText.trim(),
+          question,
           currentText: editorRef.current?.innerHTML || '',
         });
         if (res.data?.success && res.data.content) {
@@ -1865,6 +1874,9 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
           setAskAiText('');
         } else {
           setAiError(res.data?.message || 'AI generation failed.');
+          if (res.data?.action) {
+            setAiAction({ action: res.data.action, delegateKey: res.data.delegateKey || '', retry: () => void runAskAi(question) });
+          }
         }
       } catch {
         setAiError('AI request failed. Check your connection and try again.');
@@ -4668,7 +4680,7 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
                         <button
                           type="button"
                           className="rte-ai-ask-generate"
-                          onClick={runAskAi}
+                          onClick={() => runAskAi()}
                           disabled={!askAiText.trim()}
                         >
                           <Sparkles size={12} /> Generate
@@ -4696,7 +4708,15 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
         {aiError && (
           <div className="rte-ai-error">
             <span>{aiError}</span>
-            <button type="button" onClick={() => setAiError(null)} title="Dismiss">
+            {aiAction && (
+              <DelegatedAiAction
+                action={aiAction.action}
+                delegateKey={aiAction.delegateKey}
+                message={aiError}
+                onResolved={() => { setAiError(null); aiAction.retry(); }}
+              />
+            )}
+            <button type="button" onClick={() => { setAiError(null); setAiAction(null); }} title="Dismiss">
               <X size={12} />
             </button>
           </div>
