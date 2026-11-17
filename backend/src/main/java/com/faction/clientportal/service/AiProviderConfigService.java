@@ -12,6 +12,7 @@ import com.faction.clientportal.edition.EditionPolicy;
 import com.faction.clientportal.edition.Quota;
 import com.faction.clientportal.edition.QuotaUsageService;
 import com.faction.clientportal.repository.AiProviderConfigRepository;
+import com.faction.clientportal.service.ai.DelegatedAiRunner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -45,12 +46,17 @@ public class AiProviderConfigService {
     private final QuotaUsageService quotaUsageService;
     private final EncryptionService encryptionService;
     private final ObjectMapper objectMapper;
+    private final DelegatedAiRunner delegatedAiRunner;
 
     public List<AiProviderConfigDto> getProviders() {
         return aiProviderConfigRepository.findAll().stream()
                 .sorted(Comparator.comparing(AiProviderConfig::getName, String.CASE_INSENSITIVE_ORDER))
                 .map(AiProviderConfigDto::fromEntity)
                 .toList();
+    }
+
+    public List<DelegatedAiRunner.Kind> getDelegatedKinds() {
+        return delegatedAiRunner.kinds();
     }
 
     public AiProviderConfigDto createProvider(SaveAiProviderConfigRequest request) {
@@ -106,6 +112,9 @@ public class AiProviderConfigService {
         if (request.getDefaultModel() != null) {
             config.setDefaultModel(request.getDefaultModel().isBlank() ? null : request.getDefaultModel().trim());
         }
+        if (request.getDelegateKey() != null) {
+            config.setDelegateKey(request.getDelegateKey().isBlank() ? null : request.getDelegateKey().trim());
+        }
         if (request.getEnabled() != null) config.setEnabled(request.getEnabled());
 
         String key = request.getApiKey();
@@ -116,6 +125,22 @@ public class AiProviderConfigService {
     }
 
     private void validate(AiProviderConfig config) {
+        if (config.getProviderType() == AiProviderType.DELEGATED) {
+            boolean known = config.getDelegateKey() != null && delegatedAiRunner.kinds().stream()
+                    .anyMatch(k -> k.key().equals(config.getDelegateKey()));
+            if (!known) {
+                throw new IllegalArgumentException("Delegated provider '" + config.getDelegateKey()
+                        + "' is not available in this edition");
+            }
+            // The delegate owns credentials, endpoint and models; nothing here applies.
+            config.setEncryptedApiKey(null);
+            config.setBaseUrl(null);
+            config.setApiVersion(null);
+            config.setModels(new ArrayList<>());
+            config.setDefaultModel(null);
+            return;
+        }
+        config.setDelegateKey(null);
         if (config.getProviderType().requiresBaseUrl()
                 && (config.getBaseUrl() == null || config.getBaseUrl().isBlank())) {
             throw new IllegalArgumentException(config.getProviderType() + " providers require a base URL");

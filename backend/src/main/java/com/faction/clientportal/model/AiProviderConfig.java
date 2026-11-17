@@ -48,6 +48,9 @@ public class AiProviderConfig {
     /** Azure OpenAI api-version query parameter */
     private String apiVersion;
 
+    /** For DELEGATED providers: which delegated kind runs requests. Null otherwise. */
+    private String delegateKey;
+
     /** Models enabled for this provider (fetched from the endpoint or entered manually) */
     @JdbcTypeCode(SqlTypes.JSON)
     @Builder.Default

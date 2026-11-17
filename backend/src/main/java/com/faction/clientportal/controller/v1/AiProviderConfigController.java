@@ -18,6 +18,7 @@ import com.faction.clientportal.service.AiProviderConfigService;
 import com.faction.clientportal.service.WebSearchConfigService;
 import com.faction.clientportal.service.AiAnonymizationConfigService;
 import com.faction.clientportal.service.ai.AiTokenUsageService;
+import com.faction.clientportal.service.ai.DelegatedAiRunner;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,14 @@ public class AiProviderConfigController {
                     + "masked — the stored secret is never sent back.")
     public ResponseEntity<JsonApiResponse<List<AiProviderConfigDto>>> getProviders() {
         return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.getProviders()));
+    }
+
+    @GetMapping("/delegated-kinds")
+    @RequiresPermission({Permission.AI_CONFIG_READ, Permission.AI_CONFIG_WRITE})
+    @Operation(summary = "List delegated AI provider kinds",
+            description = "Delegated providers this edition offers. Empty when there are none.")
+    public ResponseEntity<JsonApiResponse<List<DelegatedAiRunner.Kind>>> getDelegatedKinds() {
+        return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.getDelegatedKinds()));
     }
 
     @GetMapping("/web-search")
