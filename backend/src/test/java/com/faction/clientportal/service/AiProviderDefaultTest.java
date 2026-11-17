@@ -22,6 +22,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -32,11 +34,13 @@ class AiProviderDefaultTest {
 
     private final List<AiProviderConfig> rows = new ArrayList<>();
     private AiProviderConfigService service;
+    private AiProviderConfigRepository repository;
 
     @BeforeEach
     void setUp() {
-        AiProviderConfigRepository repository = mock(AiProviderConfigRepository.class);
+        repository = mock(AiProviderConfigRepository.class);
         when(repository.findAll()).thenAnswer(inv -> List.copyOf(rows));
+        when(repository.findAllForUpdate()).thenAnswer(inv -> List.copyOf(rows));
         when(repository.findById(anyString())).thenAnswer(inv ->
                 rows.stream().filter(r -> r.getId().equals(inv.getArgument(0))).findFirst());
         when(repository.save(any(AiProviderConfig.class))).thenAnswer(inv -> {
@@ -83,6 +87,14 @@ class AiProviderDefaultTest {
         // idempotent
         service.makeDefault("openai");
         assertThat(defaults()).isEqualTo(1);
+    }
+
+    @Test
+    void makeDefault_LocksEveryProviderRow_SoConcurrentCallsCantLeaveTwoDefaults() {
+        service.makeDefault("copilot");
+
+        verify(repository).findAllForUpdate();
+        verify(repository, never()).findAll();
     }
 
     @Test

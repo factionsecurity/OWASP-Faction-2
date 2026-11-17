@@ -94,11 +94,13 @@ public class AiProviderConfigService {
      */
     @Transactional
     public AiProviderConfigDto makeDefault(String id) {
-        AiProviderConfig target = getEntity(id);
+        List<AiProviderConfig> all = aiProviderConfigRepository.findAllForUpdate();
+        AiProviderConfig target = all.stream().filter(c -> c.getId().equals(id)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("AI provider not found: " + id));
         if (!target.isEnabled()) {
             throw new IllegalArgumentException("Enable the provider before making it the default.");
         }
-        for (AiProviderConfig other : aiProviderConfigRepository.findAll()) {
+        for (AiProviderConfig other : all) {
             if (other.isDefaultProvider() && !other.getId().equals(target.getId())) {
                 other.setDefaultProvider(false);
                 aiProviderConfigRepository.save(other);
