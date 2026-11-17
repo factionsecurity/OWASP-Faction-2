@@ -38,6 +38,14 @@ public class AiPromptExecutionService {
 
     private static final int MAX_TOOL_ITERATIONS = 6;
 
+    /**
+     * Tool calls a delegated run may make in total. {@link #MAX_TOOL_ITERATIONS} counts model turns, each of
+     * which may call several tools at once; a delegated runner reports every call singly, so it gets its own,
+     * larger cap (an executive summary needs one call per finding). Still bounded by the runner's own request
+     * and stall timeouts, and counted on both sides.
+     */
+    static final int MAX_DELEGATED_TOOL_CALLS = 30;
+
     private final AiPromptTemplateRepository aiPromptTemplateRepository;
     private final AiProviderConfigRepository aiProviderConfigRepository;
     private final AiProviderConfigService aiProviderConfigService;
@@ -350,15 +358,15 @@ public class AiPromptExecutionService {
             AtomicInteger toolCalls = new AtomicInteger();
             // The runner's own loop is bounded too, but never rely on it: count here as well.
             Function<AiToolCall, String> maskedHandler = call -> {
-                if (toolCalls.incrementAndGet() > MAX_TOOL_ITERATIONS) {
+                if (toolCalls.incrementAndGet() > MAX_DELEGATED_TOOL_CALLS) {
                     throw new IllegalStateException(
-                            "The AI exceeded the allowed number of tool calls (" + MAX_TOOL_ITERATIONS + ").");
+                            "The AI exceeded the allowed number of tool calls (" + MAX_DELEGATED_TOOL_CALLS + ").");
                 }
                 return anonymizationService.mask(rawToolHandler.apply(call), anon);
             };
             DelegatedAiRunner.RunResult run = delegatedAiRunner.run(new DelegatedAiRunner.RunRequest(
                     provider.getDelegateKey(), logCtx.username(), systemPrompt, masked, tools, maskedHandler,
-                    MAX_TOOL_ITERATIONS));
+                    MAX_DELEGATED_TOOL_CALLS));
             model = run.model();
             usage = usage.plus(run.usage());
             transcript = run.transcript() != null ? run.transcript() : List.of();

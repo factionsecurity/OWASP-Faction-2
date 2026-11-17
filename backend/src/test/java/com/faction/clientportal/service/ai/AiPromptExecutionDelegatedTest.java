@@ -143,7 +143,7 @@ class AiPromptExecutionDelegatedTest {
         assertThat(seen).hasSize(1);
         assertThat(seen.get(0).username()).isEqualTo("alice");
         assertThat(seen.get(0).delegateKey()).isEqualTo("k");
-        assertThat(seen.get(0).maxToolCalls()).isEqualTo(6);
+        assertThat(seen.get(0).maxToolCalls()).isEqualTo(30);
         verify(tokenUsage).record(eq("alice"), eq("Delegated"), eq("user-model"), eq(new AiTokenUsage(3, 4)));
         verify(observer).record(any(), eq("Delegated"), eq("user-model"), anyBoolean(), any(),
                 eq(List.of(AiChatMessage.user("hi"))), any(), eq(true), any(), org.mockito.ArgumentMatchers.anyLong(),
@@ -187,9 +187,49 @@ class AiPromptExecutionDelegatedTest {
 
         AiGenerationResponse response = executeTemplate();
 
-        assertThat(completed[0]).isEqualTo(6);
+        // 30 tool calls are answered; the 31st is refused, which fails the request (the runner reports TOOL_LIMIT)
+        assertThat(completed[0]).isEqualTo(30);
         assertThat(response.isSuccess()).isFalse();
         assertThat(response.getAction()).isNull();
+        assertThat(response.getMessage()).contains("allowed number of tool calls (30)");
+    }
+
+    @Test
+    void delegatedPrompt_ThirtyToolCalls_Succeeds() {
+        when(toolExecutor.execute(any(), any(), anyBoolean())).thenReturn("{}");
+        behavior = r -> {
+            for (int i = 0; i < 30; i++) {
+                r.maskedToolHandler().apply(new AiToolCall("c" + i, "get_vulnerability", "{}"));
+            }
+            return new DelegatedAiRunner.RunResult("<p>summary</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        AiGenerationResponse response = executeTemplate();
+
+        assertThat(response.isSuccess()).isTrue();
+        assertThat(response.getContent()).isEqualTo("<p>summary</p>");
+    }
+
+    @Test
+    void nonDelegatedPrompt_ToolLoopStillStopsAfterSixTurns() {
+        AiProviderConfig plain = AiProviderConfig.builder().id("p2").name("Plain")
+                .providerType(AiProviderType.OPENAI).enabled(true).defaultModel("gpt").build();
+        when(providers.findAll()).thenReturn(List.of(plain));
+        when(toolExecutor.execute(any(), any(), anyBoolean())).thenReturn("{}");
+        // the model never stops asking for tools, two at a time
+        when(chatClient.chat(any(), any(), eq("gpt"), any(), any(), any())).thenReturn(new AiChatResponse(null,
+                List.of(new AiToolCall("a", "get_vulnerability", "{}"), new AiToolCall("b", "get_vulnerability", "{}"))));
+
+        AskAiRequest req = new AskAiRequest();
+        req.setAssessmentId("a1");
+        req.setQuestion("q");
+        AiGenerationResponse response = service.ask(req, auth);
+
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getMessage()).contains("allowed number of steps");
+        verify(chatClient, org.mockito.Mockito.times(6)).chat(any(), any(), any(), any(), any(), any());
+        verify(toolExecutor, org.mockito.Mockito.times(12)).execute(any(), any(), anyBoolean());
+        assertThat(runnerCalls).isZero();
     }
 
     @Test
