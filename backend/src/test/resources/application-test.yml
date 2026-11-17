@@ -21,6 +21,13 @@ faction:
     # DefaultReportTemplateServiceTest points the service at a local server instead.
     url: ""
 
+management:
+  # @SpringBootTest turns metric exporters off by default; this one backs /actuator/prometheus (ManagementPortTest).
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
 jwt:
   secret: test-secret-key-for-testing-purposes-only-must-be-at-least-256-bits-long
   expiration: 3600000
