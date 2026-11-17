@@ -165,7 +165,7 @@ public class AiProviderConfigService {
             AiProviderConfig stored = getEntity(request.getId());
             if (type == null) type = stored.getProviderType();
             if (type == AiProviderType.DELEGATED) {
-                return delegatedAiRunner.test(stored.getDelegateKey(), currentUsername);
+                return testDelegated(stored.getDelegateKey(), currentUsername);
             }
             if (baseUrl == null || baseUrl.isBlank()) baseUrl = stored.getBaseUrl();
             if (apiVersion == null || apiVersion.isBlank()) apiVersion = stored.getApiVersion();
@@ -242,6 +242,22 @@ public class AiProviderConfigService {
             return TestAiProviderResponse.builder()
                     .success(false)
                     .message("Connection failed: " + e.getMessage())
+                    .details(e.getClass().getSimpleName())
+                    .build();
+        }
+    }
+
+    /** The delegated runner's own test, held to this method's "never throws" contract whatever the runner does. */
+    private TestAiProviderResponse testDelegated(String delegateKey, String currentUsername) {
+        try {
+            TestAiProviderResponse response = delegatedAiRunner.test(delegateKey, currentUsername);
+            return response != null ? response : TestAiProviderResponse.builder()
+                    .success(false).message("The delegated provider could not be tested.").build();
+        } catch (RuntimeException e) {
+            log.warn("Delegated AI provider test failed ({}): {}", delegateKey, e.getClass().getSimpleName());
+            return TestAiProviderResponse.builder()
+                    .success(false)
+                    .message("The delegated provider could not be tested.")
                     .details(e.getClass().getSimpleName())
                     .build();
         }

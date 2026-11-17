@@ -292,6 +292,27 @@ class AiPromptExecutionDelegatedTest {
     }
 
     @Test
+    void delegatedTest_RunnerThrows_ReturnsFailure_NeverThrows() {
+        DelegatedAiRunner throwing = new DelegatedAiRunner() {
+            @Override public List<Kind> kinds() { return List.of(new Kind("k", "K")); }
+            @Override public RunResult run(RunRequest request) { throw new UnsupportedOperationException(); }
+            @Override public TestAiProviderResponse test(String delegateKey, String username) {
+                throw new IllegalStateException("runner exploded");
+            }
+        };
+        AiProviderConfigService real = new AiProviderConfigService(providers, null, null, null, new ObjectMapper(),
+                throwing);
+        TestAiProviderRequest req = new TestAiProviderRequest();
+        req.setId("p1");
+
+        TestAiProviderResponse response = real.testProvider(req, "alice");
+
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getMessage()).isEqualTo("The delegated provider could not be tested.");
+        assertThat(response.getMessage()).doesNotContain("exploded");
+    }
+
+    @Test
     void delegatedTest_UsesCallersUsername() {
         AiProviderConfigService real = new AiProviderConfigService(providers, null, null, null, new ObjectMapper(),
                 fakeRunner);
