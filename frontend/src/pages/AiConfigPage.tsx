@@ -91,6 +91,24 @@ const providerMeta = (type: AiProviderType): ProviderMeta | undefined =>
 /** Picker values for delegated kinds are prefixed so they can't collide with built-in types. */
 const DELEGATE_PREFIX = 'delegate:';
 
+/**
+ * The provider Ask AI, title suggestions and "Default provider" prompts use. Mirrors the backend
+ * (AiPromptExecutionService.resolveProvider): the enabled explicit default, else the first enabled provider by
+ * name that has a default model, else the first enabled one.
+ */
+const effectiveDefaultProvider = (
+  providers: AiProviderConfig[],
+): { provider: AiProviderConfig; explicit: boolean } | null => {
+  const enabled = providers
+    .filter(p => p.enabled)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const explicit = enabled.find(p => p.defaultProvider);
+  if (explicit) return { provider: explicit, explicit: true };
+  const withModel = enabled.find(p => !!p.defaultModel && p.defaultModel.trim() !== '');
+  const implicit = withModel ?? enabled[0];
+  return implicit ? { provider: implicit, explicit: false } : null;
+};
+
 interface TestResult {
   success: boolean;
   message: string;
@@ -174,6 +192,9 @@ export default function AiConfigPage() {
   const [fetchedModels, setFetchedModels] = useState<AiModelInfo[]>([]);
   const [modelFilter, setModelFilter] = useState('');
   const [manualModel, setManualModel] = useState('');
+
+  // Explicit default provider ("Make default"): the id of the provider being changed
+  const [defaultChanging, setDefaultChanging] = useState<string | null>(null);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<AiProviderConfig | null>(null);
@@ -364,6 +385,32 @@ export default function AiConfigPage() {
       setFormError(err?.response?.data?.message || 'Failed to save provider.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleMakeDefault = async (p: AiProviderConfig) => {
+    setDefaultChanging(p.id);
+    try {
+      await aiConfigApi.makeDefault(p.id);
+      setToast({ type: 'success', message: `${p.name} is now the default provider.` });
+      loadProviders();
+    } catch (err: any) {
+      setToast({ type: 'danger', message: err?.response?.data?.message || 'Failed to change the default provider.' });
+    } finally {
+      setDefaultChanging(null);
+    }
+  };
+
+  const handleClearDefault = async (p: AiProviderConfig) => {
+    setDefaultChanging(p.id);
+    try {
+      await aiConfigApi.clearDefault(p.id);
+      setToast({ type: 'success', message: 'The default provider is chosen automatically again.' });
+      loadProviders();
+    } catch {
+      setToast({ type: 'danger', message: 'Failed to change the default provider.' });
+    } finally {
+      setDefaultChanging(null);
     }
   };
 
@@ -572,7 +619,10 @@ export default function AiConfigPage() {
     }
   };
 
+  const defaultChoice = effectiveDefaultProvider(providers);
   const promptProvider = providers.find(p => p.id === promptEditor.providerId);
+  // A prompt on "Default provider" runs on whatever the default is now; a delegated one picks its own model
+  const promptDefaultIsDelegated = !promptEditor.providerId && defaultChoice?.provider.providerType === 'DELEGATED';
 
   const visibleFetchedModels = useMemo(() => {
     const filter = modelFilter.trim().toLowerCase();
@@ -625,6 +675,14 @@ export default function AiConfigPage() {
               {canManage && ' Click "Add Provider" to connect OpenAI, Anthropic, OpenRouter, Azure OpenAI, or any OpenAI-compatible endpoint.'}
             </div>
           ) : (
+            <>
+            <p className="ai-config-hint" style={{ margin: 0 }}>
+              {defaultChoice
+                ? defaultChoice.explicit
+                  ? <>Ask AI, title suggestions and prompts set to "Default provider" use <strong>{defaultChoice.provider.name}</strong>.</>
+                  : <>No default is chosen, so Ask AI, title suggestions and prompts set to "Default provider" use <strong>{defaultChoice.provider.name}</strong>: the first enabled provider with a default model, else the first enabled one. Use "Make default" to choose.</>
+                : 'No provider is enabled, so AI features are unavailable.'}
+            </p>
             <div className="ai-provider-list">
               {providers.map(p => (
                 <div key={p.id} className={`ai-provider-row${p.enabled ? '' : ' ai-provider-row--disabled'}`}>
@@ -632,6 +690,7 @@ export default function AiConfigPage() {
                     <div className="ai-provider-name">
                       {p.name}
                       <span className="ai-provider-type">{p.providerType === 'DELEGATED' ? kindLabel(p.delegateKey) : (providerMeta(p.providerType)?.label || p.providerType)}</span>
+                      {p.defaultProvider && p.enabled && <span className="ai-provider-badge ai-provider-badge--default">Default</span>}
                       {!p.enabled && <span className="ai-provider-badge">Disabled</span>}
                     </div>
                     <div className="ai-provider-detail">
@@ -649,6 +708,27 @@ export default function AiConfigPage() {
                   </div>
                   {canManage && (
                     <div className="ai-provider-actions">
+                      {p.defaultProvider ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleClearDefault(p)}
+                          disabled={defaultChanging !== null}
+                          title="Stop using this provider as the default"
+                        >
+                          {defaultChanging === p.id ? <Loader2 size={14} className="spin" /> : null} Clear default
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleMakeDefault(p)}
+                          disabled={!p.enabled || defaultChanging !== null}
+                          title={p.enabled ? 'Use this provider for Ask AI, title suggestions and "Default provider" prompts' : 'Enable the provider first'}
+                        >
+                          {defaultChanging === p.id ? <Loader2 size={14} className="spin" /> : null} Make default
+                        </Button>
+                      )}
                       <IconButton icon={Pencil} variant="edit" title="Edit provider" onClick={() => openEdit(p)} />
                       <IconButton icon={Trash2} variant="delete" title="Delete provider" onClick={() => setDeleteTarget(p)} />
                     </div>
@@ -656,6 +736,7 @@ export default function AiConfigPage() {
                 </div>
               ))}
             </div>
+            </>
           )}
         </div>
       </div>
@@ -707,7 +788,7 @@ export default function AiConfigPage() {
                       {' · '}
                       {p.providerId
                         ? (providers.find(pr => pr.id === p.providerId)?.name || 'Unknown provider')
-                        : 'Default provider'}
+                        : `Default provider${defaultChoice ? ` (${defaultChoice.provider.name})` : ''}`}
                       {p.model && ` · ${p.model}`}
                     </div>
                   </div>
@@ -1016,10 +1097,14 @@ export default function AiConfigPage() {
             </div>
             <div className="form-group" style={{ flex: 1 }}>
               <FormLabel>Model</FormLabel>
-              {promptProvider?.providerType === 'DELEGATED' ? (
+              {promptProvider?.providerType === 'DELEGATED' || promptDefaultIsDelegated ? (
                 <>
                   <Input value="" disabled placeholder="Chosen by each tester" />
-                  <p className="ai-config-hint">Each tester's own chosen model is used.</p>
+                  <p className="ai-config-hint">
+                    {promptDefaultIsDelegated
+                      ? `The default provider (${defaultChoice?.provider.name}) uses each tester's own chosen model.`
+                      : "Each tester's own chosen model is used."}
+                  </p>
                 </>
               ) : promptProvider && promptProvider.models.length > 0 ? (
                 <Select

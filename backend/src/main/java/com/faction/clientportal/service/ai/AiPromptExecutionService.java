@@ -435,7 +435,12 @@ public class AiPromptExecutionService {
             throw new IllegalStateException("No enabled AI provider is configured. "
                     + "Add one under Administration > AI Configuration.");
         }
-        // Prefer a provider with a default model chosen
+        // An admin's explicit choice ("Make default") wins, whatever its type, delegated included
+        Optional<AiProviderConfig> explicit = enabled.stream().filter(AiProviderConfig::isDefaultProvider).findFirst();
+        if (explicit.isPresent()) {
+            return explicit.get();
+        }
+        // None chosen: prefer a provider with a default model chosen
         Optional<AiProviderConfig> withDefault = enabled.stream()
                 .filter(p -> p.getDefaultModel() != null && !p.getDefaultModel().isBlank())
                 .findFirst();

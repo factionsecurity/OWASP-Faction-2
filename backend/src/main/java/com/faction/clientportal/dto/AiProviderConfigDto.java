@@ -23,6 +23,8 @@ public class AiProviderConfigDto {
     private List<String> models;
     private String defaultModel;
     private boolean enabled;
+    /** The admin's explicit default provider (at most one). */
+    private boolean defaultProvider;
 
     public static AiProviderConfigDto fromEntity(AiProviderConfig config) {
         return AiProviderConfigDto.builder()
@@ -37,6 +39,7 @@ public class AiProviderConfigDto {
                 .models(config.getModels())
                 .defaultModel(config.getDefaultModel())
                 .enabled(config.isEnabled())
+                .defaultProvider(config.isDefaultProvider())
                 .build();
     }
 }

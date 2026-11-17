@@ -2140,6 +2140,8 @@ export interface AiProviderConfig {
   models: string[];
   defaultModel?: string;
   enabled: boolean;
+  /** The admin's explicit default ("Make default"); at most one provider has it. */
+  defaultProvider?: boolean;
 }
 
 export interface SaveAiProviderConfigRequest {

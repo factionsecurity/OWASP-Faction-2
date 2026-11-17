@@ -62,6 +62,15 @@ public class AiProviderConfig {
     @Builder.Default
     private boolean enabled = true;
 
+    /**
+     * The admin's explicit default ("Make default"): what Ask AI, title suggestions and prompts set to "Default
+     * provider" use. At most one provider has it (AiProviderConfigService). With none set, the default is implicit:
+     * the first enabled provider by name that has a default model, else the first enabled one.
+     */
+    @Builder.Default
+    @Column(name = "is_default", nullable = false)
+    private boolean defaultProvider = false;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

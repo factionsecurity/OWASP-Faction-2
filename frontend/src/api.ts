@@ -2178,6 +2178,12 @@ export const aiConfigApi = {
   deleteProvider: (id: string) =>
     api.delete<ApiResponse<void>>(`/admin/ai-config/${id}`).then(r => r.data),
 
+  makeDefault: (id: string) =>
+    api.put<ApiResponse<AiProviderConfig>>(`/admin/ai-config/${id}/default`).then(r => r.data),
+
+  clearDefault: (id: string) =>
+    api.delete<ApiResponse<AiProviderConfig>>(`/admin/ai-config/${id}/default`).then(r => r.data),
+
   test: (data: TestAiProviderRequest) =>
     api.post<ApiResponse<TestAiProviderResponse>>('/admin/ai-config/test', data).then(r => r.data),
 

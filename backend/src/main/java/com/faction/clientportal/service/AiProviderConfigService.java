@@ -23,6 +23,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
@@ -87,6 +88,39 @@ public class AiProviderConfigService {
         aiProviderConfigRepository.delete(getEntity(id));
     }
 
+    /**
+     * Makes this provider the explicit default ("Make default") and clears the flag everywhere else, so at most one
+     * provider is ever the default. Any enabled provider qualifies, delegated ones included.
+     */
+    @Transactional
+    public AiProviderConfigDto makeDefault(String id) {
+        AiProviderConfig target = getEntity(id);
+        if (!target.isEnabled()) {
+            throw new IllegalArgumentException("Enable the provider before making it the default.");
+        }
+        for (AiProviderConfig other : aiProviderConfigRepository.findAll()) {
+            if (other.isDefaultProvider() && !other.getId().equals(target.getId())) {
+                other.setDefaultProvider(false);
+                aiProviderConfigRepository.save(other);
+            }
+        }
+        target.setDefaultProvider(true);
+        target.setUpdatedAt(LocalDateTime.now());
+        return AiProviderConfigDto.fromEntity(aiProviderConfigRepository.save(target));
+    }
+
+    /** Drops the explicit default from this provider; the implicit rule applies again. A no-op if it isn't the default. */
+    @Transactional
+    public AiProviderConfigDto clearDefault(String id) {
+        AiProviderConfig target = getEntity(id);
+        if (!target.isDefaultProvider()) {
+            return AiProviderConfigDto.fromEntity(target);
+        }
+        target.setDefaultProvider(false);
+        target.setUpdatedAt(LocalDateTime.now());
+        return AiProviderConfigDto.fromEntity(aiProviderConfigRepository.save(target));
+    }
+
     private AiProviderConfig getEntity(String id) {
         return aiProviderConfigRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AI provider not found: " + id));
@@ -116,6 +150,8 @@ public class AiProviderConfigService {
             config.setDelegateKey(request.getDelegateKey().isBlank() ? null : request.getDelegateKey().trim());
         }
         if (request.getEnabled() != null) config.setEnabled(request.getEnabled());
+        // a disabled provider can't serve as the default: drop the flag rather than keep a dead choice
+        if (!config.isEnabled()) config.setDefaultProvider(false);
 
         String key = request.getApiKey();
         if (key != null && !key.isBlank() && !key.equals(MASKED)) {
