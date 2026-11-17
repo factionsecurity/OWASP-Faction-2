@@ -23,6 +23,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -110,8 +111,9 @@ public class AiProviderConfigController {
             description = "Sends a probe request to the supplied provider settings and reports whether the "
                     + "credentials and model answer. Nothing is saved.")
     public ResponseEntity<JsonApiResponse<TestAiProviderResponse>> testProvider(
-            @RequestBody TestAiProviderRequest request) {
-        return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.testProvider(request)));
+            @RequestBody TestAiProviderRequest request, Authentication authentication) {
+        return ResponseEntity.ok(JsonApiResponse.success(
+                aiProviderConfigService.testProvider(request, authentication.getName())));
     }
 
     @GetMapping("/anonymization")

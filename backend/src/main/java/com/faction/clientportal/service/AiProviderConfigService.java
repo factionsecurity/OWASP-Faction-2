@@ -154,7 +154,7 @@ public class AiProviderConfigService {
      * Tests connectivity by listing the endpoint's models, which doubles as model
      * discovery for the UI. Never throws — failures come back as success=false.
      */
-    public TestAiProviderResponse testProvider(TestAiProviderRequest request) {
+    public TestAiProviderResponse testProvider(TestAiProviderRequest request, String currentUsername) {
         AiProviderType type = request.getProviderType();
         String baseUrl = request.getBaseUrl();
         String apiVersion = request.getApiVersion();
@@ -164,6 +164,9 @@ public class AiProviderConfigService {
         if (request.getId() != null && !request.getId().isBlank()) {
             AiProviderConfig stored = getEntity(request.getId());
             if (type == null) type = stored.getProviderType();
+            if (type == AiProviderType.DELEGATED) {
+                return delegatedAiRunner.test(stored.getDelegateKey(), currentUsername);
+            }
             if (baseUrl == null || baseUrl.isBlank()) baseUrl = stored.getBaseUrl();
             if (apiVersion == null || apiVersion.isBlank()) apiVersion = stored.getApiVersion();
             if ((apiKey == null || apiKey.isBlank() || apiKey.equals(MASKED))
