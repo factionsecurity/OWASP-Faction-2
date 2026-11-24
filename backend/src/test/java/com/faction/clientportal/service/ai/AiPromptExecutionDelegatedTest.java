@@ -19,6 +19,9 @@ import com.faction.clientportal.service.AiAnonymizationConfigService;
 import com.faction.clientportal.service.AiProviderConfigService;
 import com.faction.clientportal.service.AssessmentService;
 import com.faction.clientportal.service.WebSearchConfigService;
+import com.faction.clientportal.repository.ApplicationRepository;
+import com.faction.clientportal.repository.AssessmentTypeRepository;
+import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,16 +30,21 @@ import org.springframework.security.core.Authentication;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -67,8 +75,37 @@ class AiPromptExecutionDelegatedTest {
         }
     };
 
+    private static final String EXT_CLAUSE = "You may also use ext_tool.";
+    private static final AiToolDefinition EXT_TOOL = new AiToolDefinition("ext_tool", "An extension tool",
+            Map.of("path", Map.of("type", "string")), List.of("path"));
+
+    // What the fake extension offers and answers, and what it was handed
+    private List<AiToolDefinition> extOffered;
+    private Function<AiToolCall, String> extAnswer;
+    private final List<AiToolExtension.RunContext> extContexts = new ArrayList<>();
+    private final List<AiToolCall> extCalls = new ArrayList<>();
+
+    private final AiToolExtension fakeExtension = new AiToolExtension() {
+        @Override public Set<String> toolNames() { return Set.of("ext_tool"); }
+        @Override public List<AiToolDefinition> definitions(RunContext ctx) {
+            extContexts.add(ctx);
+            return extOffered;
+        }
+        @Override public String systemPromptClause(RunContext ctx) { return EXT_CLAUSE; }
+        @Override public String execute(AiToolCall call, RunContext ctx) {
+            extCalls.add(call);
+            return extAnswer.apply(call);
+        }
+    };
+
     private AiPromptTemplateRepository templates;
     private AiProviderConfigRepository providers;
+    private AiProviderConfigService providerService;
+    private AssessmentRepository assessments;
+    private AssessmentService assessmentService;
+    private WebSearchConfigService webSearch;
+    private AnonymizationService anonymization;
+    private AiPromptTemplate template;
     private AiChatClient chatClient;
     private AiToolExecutor toolExecutor;
     private AiCallObserver observer;
@@ -83,17 +120,17 @@ class AiPromptExecutionDelegatedTest {
     void setUp() {
         templates = mock(AiPromptTemplateRepository.class);
         providers = mock(AiProviderConfigRepository.class);
-        AiProviderConfigService providerService = mock(AiProviderConfigService.class);
-        AssessmentRepository assessments = mock(AssessmentRepository.class);
-        AssessmentService assessmentService = mock(AssessmentService.class);
-        WebSearchConfigService webSearch = mock(WebSearchConfigService.class);
+        providerService = mock(AiProviderConfigService.class);
+        assessments = mock(AssessmentRepository.class);
+        assessmentService = mock(AssessmentService.class);
+        webSearch = mock(WebSearchConfigService.class);
         chatClient = mock(AiChatClient.class);
         toolExecutor = mock(AiToolExecutor.class);
         observer = mock(AiCallObserver.class);
         tokenUsage = mock(AiTokenUsageService.class);
         anonConfig = mock(AiAnonymizationConfigService.class);
         when(anonConfig.getOrCreate()).thenReturn(AiAnonymizationConfig.builder().build());
-        AnonymizationService anonymization = new AnonymizationService(anonConfig, new ObjectMapper());
+        anonymization = new AnonymizationService(anonConfig, new ObjectMapper());
 
         when(webSearch.getOrCreate()).thenReturn(new WebSearchConfig());
         Assessment assessment = new Assessment();
@@ -107,7 +144,7 @@ class AiPromptExecutionDelegatedTest {
         when(providers.findById("p1")).thenReturn(Optional.of(delegated));
         when(providers.findAll()).thenReturn(List.of(delegated));
 
-        AiPromptTemplate template = new AiPromptTemplate();
+        template = new AiPromptTemplate();
         template.setId("t1");
         template.setName("Template");
         template.setPrompt("Write it");
@@ -116,11 +153,18 @@ class AiPromptExecutionDelegatedTest {
         template.setModel("admin-model");
         when(templates.findById("t1")).thenReturn(Optional.of(template));
 
-        service = new AiPromptExecutionService(templates, providers, providerService, assessments,
-                assessmentService, webSearch, chatClient, toolExecutor, anonymization, observer, tokenUsage,
-                fakeRunner);
+        service = newService(toolExecutor, anonymization, new NoOpAiToolExtension());
         behavior = r -> new DelegatedAiRunner.RunResult("<p>ok</p>", "user-model", new AiTokenUsage(3, 4),
                 List.of(AiChatMessage.user("hi")));
+        extOffered = List.of(EXT_TOOL);
+        extAnswer = call -> "{\"ok\":true}";
+    }
+
+    private AiPromptExecutionService newService(AiToolExecutor executor, AnonymizationService anon,
+                                                AiToolExtension extension) {
+        return new AiPromptExecutionService(templates, providers, providerService, assessments,
+                assessmentService, webSearch, chatClient, executor, anon, observer, tokenUsage,
+                fakeRunner, extension);
     }
 
     private AiGenerationResponse executeTemplate() {
@@ -412,5 +456,250 @@ class AiPromptExecutionDelegatedTest {
         assertThat(response.isSuccess()).isTrue();
         assertThat(response.getMessage()).isEqualTo("ok k");
         assertThat(testedUser).isEqualTo("alice");
+    }
+
+    // ---- tool extension seam -----------------------------------------------------------------------------------
+
+    private static final String NOT_OFFERED = "{\"error\":\"That tool is not available for this request.\"}";
+
+    private AiGenerationResponse executeTemplate(String currentText) {
+        ExecuteAiPromptRequest req = new ExecuteAiPromptRequest();
+        req.setPromptId("t1");
+        req.setAssessmentId("a1");
+        req.setCurrentText(currentText);
+        return service.executePrompt(req, auth);
+    }
+
+    private static List<String> toolNames(List<AiToolDefinition> tools) {
+        return tools.stream().map(AiToolDefinition::getName).toList();
+    }
+
+    /** The first placeholder in the masked message the runner saw. */
+    private static String placeholderIn(String masked) {
+        return masked.substring(masked.indexOf("[["), masked.indexOf("]]") + 2);
+    }
+
+    @Test
+    void extensionTools_areOfferedWithTheirClause() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+
+        assertThat(executeTemplate().isSuccess()).isTrue();
+
+        assertThat(toolNames(seen.get(0).tools())).contains("ext_tool");
+        assertThat(seen.get(0).systemPrompt()).endsWith(EXT_CLAUSE);
+        assertThat(extContexts).hasSize(1);
+    }
+
+    @Test
+    void extensionOfferingNothing_changesNothing() {
+        when(toolExecutor.buildToolDefinitions(anyBoolean())).thenReturn(List.of(
+                new AiToolDefinition("get_vulnerability", "d", Map.of(), List.of())));
+        executeTemplate();
+        DelegatedAiRunner.RunRequest withNoOp = seen.get(0);
+
+        extOffered = List.of();
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        executeTemplate();
+        DelegatedAiRunner.RunRequest withEmpty = seen.get(1);
+
+        assertThat(extContexts).hasSize(1);
+        assertThat(withEmpty.tools()).isEqualTo(withNoOp.tools());
+        assertThat(withEmpty.systemPrompt()).isEqualTo(withNoOp.systemPrompt());
+    }
+
+    @Test
+    void runContext_carriesAssessmentUserProviderPromptAndAction() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+
+        executeTemplate();
+        service.ask(askRequest(), auth);
+
+        assertThat(extContexts).hasSize(2);
+        AiToolExtension.RunContext prompt = extContexts.get(0);
+        assertThat(prompt.assessment().getId()).isEqualTo("a1");
+        assertThat(prompt.username()).isEqualTo("alice");
+        assertThat(prompt.provider()).isSameAs(delegated);
+        assertThat(prompt.promptTemplateId()).isEqualTo("t1");
+        assertThat(prompt.action()).isEqualTo("EXECUTE_PROMPT");
+        AiToolExtension.RunContext asked = extContexts.get(1);
+        assertThat(asked.assessment().getId()).isEqualTo("a1");
+        assertThat(asked.username()).isEqualTo("alice");
+        assertThat(asked.provider()).isSameAs(delegated);
+        assertThat(asked.promptTemplateId()).isNull();
+        assertThat(asked.action()).isEqualTo("ASK");
+    }
+
+    @Test
+    void suggestTitle_neverConsultsTheExtension() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        behavior = r -> new DelegatedAiRunner.RunResult("Weak TLS", "m", AiTokenUsage.NONE, List.of());
+
+        assertThat(service.suggestTitle(titleRequest(), auth).isSuccess()).isTrue();
+
+        assertThat(runnerCalls).isEqualTo(1);
+        assertThat(seen.get(0).tools()).isEmpty();
+        assertThat(seen.get(0).systemPrompt()).doesNotContain(EXT_CLAUSE);
+        assertThat(extContexts).isEmpty();
+    }
+
+    @Test
+    void nonDelegatedProvider_neverConsultsTheExtension() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        AiProviderConfig plain = AiProviderConfig.builder().id("p2").name("Plain")
+                .providerType(AiProviderType.OPENAI).enabled(true).defaultModel("gpt").build();
+        when(providers.findAll()).thenReturn(List.of(plain));
+        when(chatClient.chat(any(), any(), eq("gpt"), any(), any(), any()))
+                .thenReturn(new AiChatResponse("<p>plain</p>", null));
+
+        assertThat(service.ask(askRequest(), auth).isSuccess()).isTrue();
+
+        assertThat(extContexts).isEmpty();
+        assertThat(runnerCalls).isZero();
+    }
+
+    @Test
+    void extensionToolNotOffered_isRefusedWithoutCallingTheExtension() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        extOffered = List.of();
+        List<String> results = new ArrayList<>();
+        behavior = r -> {
+            results.add(r.maskedToolHandler().apply(new AiToolCall("c1", "ext_tool", "{\"path\":\"x\"}")));
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        assertThat(executeTemplate().isSuccess()).isTrue();
+
+        assertThat(results).containsExactly(NOT_OFFERED);
+        assertThat(extCalls).isEmpty();
+        verify(toolExecutor, never()).execute(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void extensionToolArguments_areRestoredBeforeTheToolRuns() throws Exception {
+        enableAnonymization();
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        List<AiToolCall> scripted = new ArrayList<>();
+        behavior = r -> {
+            String placeholder = placeholderIn(r.maskedUserMessage());
+            AiToolCall call = new AiToolCall("c1", "ext_tool", "{\"path\":\"" + placeholder
+                    + "\",\"nested\":{\"list\":[\"at " + placeholder + "\",7]},\"flag\":true}");
+            scripted.add(call);
+            r.maskedToolHandler().apply(call);
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        assertThat(executeTemplate("key " + RAW_SECRET).isSuccess()).isTrue();
+
+        assertThat(seen.get(0).maskedUserMessage()).doesNotContain(RAW_SECRET);
+        assertThat(extCalls).hasSize(1);
+        com.fasterxml.jackson.databind.JsonNode args = new ObjectMapper().readTree(extCalls.get(0).getArgumentsJson());
+        assertThat(args.path("path").asText()).isEqualTo(RAW_SECRET);
+        assertThat(args.path("nested").path("list").get(0).asText()).isEqualTo("at " + RAW_SECRET);
+        assertThat(args.path("nested").path("list").get(1).asInt()).isEqualTo(7);
+        assertThat(args.path("flag").asBoolean()).isTrue();
+        // the runner's own call object is left masked
+        assertThat(scripted.get(0).getArgumentsJson()).doesNotContain(RAW_SECRET);
+    }
+
+    @Test
+    void builtInToolArguments_areNotRestored() {
+        enableAnonymization();
+        WebToolService webTools = mock(WebToolService.class);
+        when(webTools.search(anyString())).thenReturn("{\"results\":[]}");
+        AiToolExecutor realExecutor = new AiToolExecutor(mock(VulnerabilityRepository.class),
+                mock(ApplicationRepository.class), mock(AssessmentTypeRepository.class), webTools, new ObjectMapper());
+        service = newService(realExecutor, anonymization, fakeExtension);
+        template.setAllowWebAccess(true);
+        String[] placeholder = new String[1];
+        behavior = r -> {
+            placeholder[0] = placeholderIn(r.maskedUserMessage());
+            r.maskedToolHandler().apply(new AiToolCall("c1", "web_search",
+                    "{\"query\":\"" + placeholder[0] + "\"}"));
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        assertThat(executeTemplate("key " + RAW_SECRET).isSuccess()).isTrue();
+
+        assertThat(placeholder[0]).isEqualTo("[[SECRET_1]]");
+        verify(webTools).search("[[SECRET_1]]");
+        verify(webTools, never()).search(RAW_SECRET);
+    }
+
+    @Test
+    void extensionToolResult_isMaskedOnTheWayBack() {
+        enableAnonymization();
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        extAnswer = call -> "{\"content\":\"key " + RAW_SECRET + "\"}";
+        List<String> handed = new ArrayList<>();
+        behavior = r -> {
+            handed.add(r.maskedToolHandler().apply(new AiToolCall("c1", "ext_tool", "{\"path\":\"a\"}")));
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        assertThat(executeTemplate().isSuccess()).isTrue();
+
+        assertThat(handed).hasSize(1);
+        assertThat(handed.get(0)).doesNotContain(RAW_SECRET).contains("[[SECRET_1]]");
+    }
+
+    @Test
+    void restoredValueWithAQuote_keepsArgumentsValidJson() throws Exception {
+        enableAnonymization();
+        String withQuote = "say \"hi\" \\ there";
+        AnonymizationService spied = spy(anonymization);
+        doAnswer(inv -> "[[SECRET_9]]".equals(inv.getArgument(0)) ? withQuote : inv.callRealMethod())
+                .when(spied).restore(anyString(), any());
+        service = newService(toolExecutor, spied, fakeExtension);
+        behavior = r -> {
+            r.maskedToolHandler().apply(new AiToolCall("c1", "ext_tool", "{\"path\":\"[[SECRET_9]]\"}"));
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        assertThat(executeTemplate().isSuccess()).isTrue();
+
+        assertThat(extCalls).hasSize(1);
+        assertThat(new ObjectMapper().readTree(extCalls.get(0).getArgumentsJson()).path("path").asText())
+                .isEqualTo(withQuote);
+    }
+
+    @Test
+    void extensionToolArguments_thatAreNotJson_passThroughUnchanged() {
+        enableAnonymization();
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        behavior = r -> {
+            r.maskedToolHandler().apply(new AiToolCall("c1", "ext_tool", "not json {"));
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        assertThat(executeTemplate().isSuccess()).isTrue();
+
+        assertThat(extCalls).hasSize(1);
+        assertThat(extCalls.get(0).getArgumentsJson()).isEqualTo("not json {");
+    }
+
+    @Test
+    void extensionToolCalls_countTowardTheCap() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        when(toolExecutor.execute(any(), any(), anyBoolean())).thenReturn("{}");
+        int[] completed = {0};
+        behavior = r -> {
+            for (int i = 0; i < 20; i++) {
+                r.maskedToolHandler().apply(new AiToolCall("b" + i, "get_vulnerability", "{}"));
+                completed[0]++;
+            }
+            for (int i = 0; i < 11; i++) {
+                r.maskedToolHandler().apply(new AiToolCall("e" + i, "ext_tool", "{\"path\":\"p\"}"));
+                completed[0]++;
+            }
+            return new DelegatedAiRunner.RunResult("<p>x</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        AiGenerationResponse response = executeTemplate();
+
+        // 20 built-in and 10 extension calls are answered; the 31st call is refused
+        assertThat(completed[0]).isEqualTo(30);
+        assertThat(extCalls).hasSize(10);
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getMessage()).contains("allowed number of tool calls (30)");
     }
 }
