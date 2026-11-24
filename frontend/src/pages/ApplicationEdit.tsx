@@ -933,7 +933,7 @@ export default function ApplicationEdit() {
                       ))}
                     </div>
                   )}
-                  {id && <ApplicationExtraSections applicationId={id} canEdit={canWrite} />}
+                  {id && <ApplicationExtraSections applicationId={id} canEdit={false} />}
                 </div>
                 <div className="app-detail-field app-detail-field--full">
                   <span className="app-detail-field-label">Description</span>
