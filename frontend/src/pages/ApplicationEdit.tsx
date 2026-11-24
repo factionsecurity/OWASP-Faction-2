@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { ApplicationExtraSections } from '@enterprise';
 import UserAvatar from '../components/UserAvatar';
 import {
   X, Pencil, MessageSquare, Trash2, Send, Eye,
@@ -932,6 +933,7 @@ export default function ApplicationEdit() {
                       ))}
                     </div>
                   )}
+                  {id && <ApplicationExtraSections applicationId={id} canEdit={canWrite} />}
                 </div>
                 <div className="app-detail-field app-detail-field--full">
                   <span className="app-detail-field-label">Description</span>
@@ -1250,6 +1252,7 @@ export default function ApplicationEdit() {
                         Add
                       </Button>
                     </div>
+                    {id && <ApplicationExtraSections applicationId={id} canEdit={canWrite} />}
                   </div>
                 </FormRow>
                 <FormGroup>

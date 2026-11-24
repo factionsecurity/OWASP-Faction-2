@@ -2610,3 +2610,14 @@ export interface TerminologyConfig {
   severityLow: string;
   severityInformational: string;
 }
+
+/** Props for extra sections an edition can add below an application's URLs. Saves through its own endpoint. */
+export interface ApplicationExtraSectionsProps {
+  applicationId: string;
+  canEdit: boolean;
+}
+
+/** Props for extra sections an edition can add to the AI configuration page; `onChanged` refetches the page's providers. */
+export interface AiConfigExtraSectionsProps {
+  onChanged: () => void;
+}

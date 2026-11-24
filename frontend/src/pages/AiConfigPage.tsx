@@ -16,7 +16,7 @@ import type {
 } from '../types';
 import { Button, IconButton, Input, Textarea, FormLabel, Select, Modal, ConfirmDialog, Toast } from '../components';
 import Page from '../components/Page';
-import { AiTokenUsageCard, McpServerConfigCard } from '@enterprise';
+import { AiConfigExtraSections, AiTokenUsageCard, McpServerConfigCard } from '@enterprise';
 import {
   Bot,
   CheckCircle2,
@@ -250,6 +250,11 @@ export default function AiConfigPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const reloadProviders = () => {
+    loadProviders();
+    aiConfigApi.getDelegatedKinds().then(res => setDelegatedKinds(res.data || [])).catch(() => setDelegatedKinds([]));
   };
 
   const openCreate = () => {
@@ -891,6 +896,8 @@ export default function AiConfigPage() {
           )}
         </div>
       </div>
+
+      <AiConfigExtraSections onChanged={reloadProviders} />
 
       <div className="ai-config-card">
         <div className="ai-config-card-header">

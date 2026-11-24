@@ -11,7 +11,7 @@
  * inconsistent version of that screen. Returning null keeps one upgrade experience.
  */
 import { forwardRef } from 'react';
-import type { AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, DelegatedAiActionProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
+import type { AiConfigExtraSectionsProps, ApplicationExtraSectionsProps, AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, DelegatedAiActionProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
 
 const Unavailable = () => null;
 
@@ -36,3 +36,9 @@ export const UserFieldValuesSection = forwardRef<UserFieldValuesSectionHandle, U
 export const DelegatedAiAction: (props: DelegatedAiActionProps) => null = () => null;
 /** Profile card for connecting the user's own account to a delegated AI provider. */
 export const DelegatedAiProfileCard = Unavailable;
+/** Extra sections below an application's URLs; empty here. */
+export const ApplicationExtraSections: (props: ApplicationExtraSectionsProps) => null = () => null;
+export type { ApplicationExtraSectionsProps };
+/** Extra sections on the AI configuration page, after Web Search; empty here. */
+export const AiConfigExtraSections: (props: AiConfigExtraSectionsProps) => null = () => null;
+export type { AiConfigExtraSectionsProps };
