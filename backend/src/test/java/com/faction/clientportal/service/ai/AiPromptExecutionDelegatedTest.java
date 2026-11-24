@@ -81,6 +81,8 @@ class AiPromptExecutionDelegatedTest {
 
     // What the fake extension offers and answers, and what it was handed
     private List<AiToolDefinition> extOffered;
+    private RuntimeException extDefinitionsFailure;
+    private String extClause = EXT_CLAUSE;
     private Function<AiToolCall, String> extAnswer;
     private final List<AiToolExtension.RunContext> extContexts = new ArrayList<>();
     private final List<AiToolCall> extCalls = new ArrayList<>();
@@ -89,9 +91,10 @@ class AiPromptExecutionDelegatedTest {
         @Override public Set<String> toolNames() { return Set.of("ext_tool"); }
         @Override public List<AiToolDefinition> definitions(RunContext ctx) {
             extContexts.add(ctx);
+            if (extDefinitionsFailure != null) throw extDefinitionsFailure;
             return extOffered;
         }
-        @Override public String systemPromptClause(RunContext ctx) { return EXT_CLAUSE; }
+        @Override public String systemPromptClause(RunContext ctx) { return extClause; }
         @Override public String execute(AiToolCall call, RunContext ctx) {
             extCalls.add(call);
             return extAnswer.apply(call);
@@ -527,6 +530,82 @@ class AiPromptExecutionDelegatedTest {
         assertThat(asked.provider()).isSameAs(delegated);
         assertThat(asked.promptTemplateId()).isNull();
         assertThat(asked.action()).isEqualTo("ASK");
+    }
+
+    @Test
+    void runContext_carriesWhetherWebToolsAreOffered_forPrompts() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+
+        template.setAllowWebAccess(true);
+        executeTemplate();
+        template.setAllowWebAccess(false);
+        executeTemplate();
+
+        assertThat(extContexts).hasSize(2);
+        assertThat(extContexts.get(0).webAccess()).isTrue();
+        assertThat(extContexts.get(1).webAccess()).isFalse();
+        verify(toolExecutor).buildToolDefinitions(true);
+        verify(toolExecutor).buildToolDefinitions(false);
+    }
+
+    @Test
+    void runContext_carriesWhetherWebToolsAreOffered_forAsk() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+
+        when(webSearch.getOrCreate()).thenReturn(WebSearchConfig.builder().allowInAskAi(true).build());
+        service.ask(askRequest(), auth);
+        when(webSearch.getOrCreate()).thenReturn(WebSearchConfig.builder().allowInAskAi(false).build());
+        service.ask(askRequest(), auth);
+
+        assertThat(extContexts).hasSize(2);
+        assertThat(extContexts.get(0).webAccess()).isTrue();
+        assertThat(extContexts.get(1).webAccess()).isFalse();
+    }
+
+    @Test
+    void extensionDefinitionsThrowing_runCompletesWithoutExtensionTools() {
+        when(toolExecutor.buildToolDefinitions(anyBoolean())).thenReturn(List.of(
+                new AiToolDefinition("get_vulnerability", "d", Map.of(), List.of())));
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        extDefinitionsFailure = new IllegalStateException("boom");
+
+        AiGenerationResponse response = executeTemplate();
+
+        assertThat(response.isSuccess()).isTrue();
+        assertThat(toolNames(seen.get(0).tools())).containsExactly("get_vulnerability");
+        assertThat(seen.get(0).systemPrompt()).doesNotContain(EXT_CLAUSE);
+    }
+
+    @Test
+    void extensionDefinitionsNull_runCompletesWithoutExtensionTools() {
+        when(toolExecutor.buildToolDefinitions(anyBoolean())).thenReturn(List.of(
+                new AiToolDefinition("get_vulnerability", "d", Map.of(), List.of())));
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        extOffered = null;
+        List<String> results = new ArrayList<>();
+        behavior = r -> {
+            results.add(r.maskedToolHandler().apply(new AiToolCall("c1", "ext_tool", "{\"path\":\"x\"}")));
+            return new DelegatedAiRunner.RunResult("<p>ok</p>", "m", AiTokenUsage.NONE, List.of());
+        };
+
+        AiGenerationResponse response = executeTemplate();
+
+        assertThat(response.isSuccess()).isTrue();
+        assertThat(toolNames(seen.get(0).tools())).containsExactly("get_vulnerability");
+        assertThat(seen.get(0).systemPrompt()).doesNotContain(EXT_CLAUSE);
+        assertThat(results).containsExactly(NOT_OFFERED);
+        assertThat(extCalls).isEmpty();
+    }
+
+    @Test
+    void extensionClauseNull_isTreatedAsEmpty() {
+        service = newService(toolExecutor, anonymization, fakeExtension);
+        extClause = null;
+
+        assertThat(executeTemplate().isSuccess()).isTrue();
+
+        assertThat(toolNames(seen.get(0).tools())).contains("ext_tool");
+        assertThat(seen.get(0).systemPrompt()).doesNotContain("null");
     }
 
     @Test

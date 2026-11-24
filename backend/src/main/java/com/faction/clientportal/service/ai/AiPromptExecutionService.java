@@ -280,12 +280,13 @@ public class AiPromptExecutionService {
             AiProviderConfig provider = resolveProvider(providerId);
             if (isDelegated(provider)) {
                 AiToolExtension.RunContext ctx = new AiToolExtension.RunContext(assessment, logCtx.username(),
-                        provider, logCtx.promptId(), logCtx.action());
-                List<AiToolDefinition> extensionTools = aiToolExtension.definitions(ctx);
+                        provider, logCtx.promptId(), logCtx.action(), allowWeb);
+                List<AiToolDefinition> extensionTools = extensionDefinitions(ctx);
                 List<AiToolDefinition> tools = new ArrayList<>(aiToolExecutor.buildToolDefinitions(allowWeb));
                 tools.addAll(extensionTools);
-                String delegatedPrompt = extensionTools.isEmpty()
-                        ? systemPrompt : systemPrompt + "\n\n" + aiToolExtension.systemPromptClause(ctx);
+                String clause = extensionTools.isEmpty() ? null : aiToolExtension.systemPromptClause(ctx);
+                String delegatedPrompt = clause == null || clause.isBlank()
+                        ? systemPrompt : systemPrompt + "\n\n" + clause;
                 Set<String> offered = extensionTools.stream().map(AiToolDefinition::getName)
                         .collect(Collectors.toUnmodifiableSet());
                 Function<AiToolCall, String> handler = call -> {
@@ -359,6 +360,18 @@ public class AiPromptExecutionService {
                 systemPrompt, messages, rawResponse, ok, error, System.currentTimeMillis() - start, usage);
         aiTokenUsageService.record(logCtx.username(), providerName, usedModel, usage);
         return result;
+    }
+
+    /** The extension's tools for this run; a failing extension offers none rather than failing the run. */
+    private List<AiToolDefinition> extensionDefinitions(AiToolExtension.RunContext ctx) {
+        try {
+            List<AiToolDefinition> definitions = aiToolExtension.definitions(ctx);
+            return definitions != null ? definitions : List.of();
+        } catch (RuntimeException e) {
+            log.warn("AI tool extension failed to list its tools ({}); continuing without them",
+                    e.getClass().getName());
+            return List.of();
+        }
     }
 
     private static boolean isDelegated(AiProviderConfig provider) {

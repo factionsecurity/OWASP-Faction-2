@@ -14,14 +14,24 @@ import java.util.Set;
  * must only send their arguments to systems that already hold the real values. Results are masked by
  * the caller before the provider sees them.
  *
+ * <p>Tool names must not collide with the built-in tool names. Nothing filters a collision: the provider
+ * is offered both definitions under the same name, and while the extension offers that name every call to
+ * it is dispatched to the extension (with restored arguments), never to the built-in tool.
+ *
+ * <p>If {@link #definitions} throws or returns null, the run continues with no extension tools and no
+ * clause; a null {@link #systemPromptClause} is treated as empty.
+ *
  * <p>The open source edition ships {@link NoOpAiToolExtension}, which offers nothing; an extension
  * supplies a {@code @Primary} bean to add tools.
  */
 public interface AiToolExtension {
 
-    /** action is the run's kind: "EXECUTE_PROMPT" or "ASK". promptTemplateId is null for "ASK". */
+    /**
+     * action is the run's kind: "EXECUTE_PROMPT" or "ASK". promptTemplateId is null for "ASK".
+     * webAccess is whether this run also offers web tools.
+     */
     record RunContext(Assessment assessment, String username, AiProviderConfig provider,
-                      String promptTemplateId, String action) {}
+                      String promptTemplateId, String action, boolean webAccess) {}
 
     /** Every tool name this extension can ever handle. */
     Set<String> toolNames();

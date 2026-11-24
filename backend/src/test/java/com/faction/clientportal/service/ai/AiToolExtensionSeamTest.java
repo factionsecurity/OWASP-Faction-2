@@ -20,7 +20,7 @@ class AiToolExtensionSeamTest extends TestContainersConfig {
     @Test
     void noOp_isTheDefaultBean_andOffersNothing() {
         AiToolExtension.RunContext ctx = new AiToolExtension.RunContext(new Assessment(), "alice",
-                new AiProviderConfig(), "t1", "EXECUTE_PROMPT");
+                new AiProviderConfig(), "t1", "EXECUTE_PROMPT", false);
 
         assertThat(aiToolExtension).isInstanceOf(NoOpAiToolExtension.class);
         assertThat(aiToolExtension.toolNames()).isEmpty();
