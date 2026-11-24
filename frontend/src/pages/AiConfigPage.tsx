@@ -233,28 +233,32 @@ export default function AiConfigPage() {
   useEffect(() => {
     setPageTitle('AI Configuration');
     loadProviders();
-    aiConfigApi.getDelegatedKinds().then(res => setDelegatedKinds(res.data || [])).catch(() => setDelegatedKinds([]));
+    loadDelegatedKinds();
     loadPrompts();
     loadWebSearch();
     loadAnonymization();
     if (hasAiObservability) loadLogging();
   }, []);
 
-  const loadProviders = async () => {
-    setLoading(true);
+  const loadDelegatedKinds = () =>
+    aiConfigApi.getDelegatedKinds().then(res => setDelegatedKinds(res.data || [])).catch(() => setDelegatedKinds([]));
+
+  const loadProviders = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await aiConfigApi.getProviders();
       setProviders(res.data || []);
     } catch {
       setToast({ type: 'danger', message: 'Failed to load AI providers.' });
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
+  // Silent: must not flip the page-level loading flag, which would unmount the extension sections.
   const reloadProviders = () => {
-    loadProviders();
-    aiConfigApi.getDelegatedKinds().then(res => setDelegatedKinds(res.data || [])).catch(() => setDelegatedKinds([]));
+    loadProviders(true);
+    loadDelegatedKinds();
   };
 
   const openCreate = () => {
