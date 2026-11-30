@@ -122,8 +122,7 @@ public class AuthController {
         // another role the token's name is still the administrator's, which is who signed out.
         if (authentication != null && authentication.isAuthenticated()
                 && !(authentication instanceof AnonymousAuthenticationToken)) {
-            userService.findByUsername(authentication.getName())
-                    .ifPresent(user -> accessLog.signedOut(user, ClientInfo.from(servletRequest)));
+            accessLog.signedOut(authentication.getName(), ClientInfo.from(servletRequest));
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, mediaAccessCookie.clear(servletRequest).toString())

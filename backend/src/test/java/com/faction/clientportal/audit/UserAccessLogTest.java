@@ -46,7 +46,8 @@ class UserAccessLogTest extends TestContainersConfig {
     @Autowired private UserAccessLogPurgeJob purgeJob;
     @Autowired private LogRetentionService retention;
     @Autowired private LogRetentionConfigRepository retentionConfig;
-    @Autowired private UserRepository userRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @MockitoSpyBean private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
@@ -155,8 +156,11 @@ class UserAccessLogTest extends TestContainersConfig {
         login("alice", "Sup3rSecret!").andExpect(status().isUnauthorized());
         login("ghost", "Sup3rSecret!").andExpect(status().isUnauthorized());
 
-        assertThat(logs.findAll()).hasSize(2).allSatisfy(row ->
-                assertThat(row.toString()).doesNotContain("Sup3rSecret!"));
+        // Every column of every stored row, read straight from the table so a new column is covered too.
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM user_access_log");
+        assertThat(rows).hasSize(2);
+        rows.forEach(row -> row.values().forEach(value ->
+                assertThat(String.valueOf(value)).doesNotContain("Sup3rSecret!")));
     }
 
     @Test
@@ -253,6 +257,24 @@ class UserAccessLogTest extends TestContainersConfig {
         retention.setDays(5);
         assertThat(purgeJob.purge()).isEqualTo(1);
         assertThat(logs.findAll()).isEmpty();
+    }
+
+    @Test
+    void scheduledPurgeRemovesRows() {
+        logs.save(row(UserAccessLog.Event.SIGN_IN, "old", LocalDateTime.now(ZoneOffset.UTC).minusDays(40)));
+
+        purgeJob.scheduledPurge();
+
+        assertThat(logs.findAll()).isEmpty();
+    }
+
+    @Test
+    void signOutStillWorksWhenUserLookupFails() throws Exception {
+        String token = tokenFor(alice);
+        Mockito.doThrow(new IllegalStateException("database down")).when(userRepository).findByUsername("alice");
+
+        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

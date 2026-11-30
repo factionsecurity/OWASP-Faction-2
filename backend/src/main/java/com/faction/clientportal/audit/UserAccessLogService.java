@@ -1,6 +1,7 @@
 package com.faction.clientportal.audit;
 
 import com.faction.clientportal.model.User;
+import com.faction.clientportal.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -31,10 +32,13 @@ public class UserAccessLogService {
     static final int MAX_USERNAME = 255;
 
     private final UserAccessLogRepository repository;
+    private final UserRepository userRepository;
     private final TransactionTemplate newTransaction;
 
-    public UserAccessLogService(UserAccessLogRepository repository, PlatformTransactionManager transactionManager) {
+    public UserAccessLogService(UserAccessLogRepository repository, UserRepository userRepository,
+                                PlatformTransactionManager transactionManager) {
         this.repository = repository;
+        this.userRepository = userRepository;
         this.newTransaction = new TransactionTemplate(transactionManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -54,6 +58,18 @@ public class UserAccessLogService {
     public void signedOut(User user, ClientInfo client) {
         write(UserAccessLog.Event.SIGN_OUT, null, user == null ? null : user.getId(),
                 user == null ? null : user.getUsername(), null, client);
+    }
+
+    /**
+     * Sign-out for the name on a token. The account lookup is part of the never-throws path, so a
+     * failure there cannot break the logout. An unknown name (a system key, say) records nothing.
+     */
+    public void signedOut(String username, ClientInfo client) {
+        try {
+            userRepository.findByUsername(username).ifPresent(user -> signedOut(user, client));
+        } catch (Exception e) {
+            log.error("Could not record SIGN_OUT in the user access log", e);
+        }
     }
 
     private void write(UserAccessLog.Event event, UserAccessLog.Method method, String userId, String username,
