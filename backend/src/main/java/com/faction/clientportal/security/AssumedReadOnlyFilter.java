@@ -29,7 +29,10 @@ import java.util.Set;
  *
  * <p>Registered right after {@link JwtAuthenticationFilter}, which is where an assumed JWT becomes an
  * {@link AssumedRoleAuthenticationToken} — whether it came from the Authorization header or the
- * media cookie.
+ * media cookie. It is added explicitly to every security chain that accepts JWTs: core's
+ * {@code SecurityConfig} and enterprise's {@code McpSecurityConfig}. A new chain that accepts JWTs
+ * must add it too; do not rely on Spring Boot also registering this {@code @Component} as a plain
+ * servlet filter.
  */
 @Component
 public class AssumedReadOnlyFilter extends OncePerRequestFilter {
