@@ -6,6 +6,7 @@ import com.faction.clientportal.dto.ExecuteAiPromptRequest;
 import com.faction.clientportal.dto.SuggestAiTitleRequest;
 import com.faction.clientportal.model.AiPromptTemplate;
 import com.faction.clientportal.model.AiProviderConfig;
+import com.faction.clientportal.model.AiProviderType;
 import com.faction.clientportal.model.Assessment;
 import com.faction.clientportal.repository.AiPromptTemplateRepository;
 import com.faction.clientportal.repository.AiProviderConfigRepository;
@@ -13,6 +14,12 @@ import com.faction.clientportal.repository.AssessmentRepository;
 import com.faction.clientportal.service.AiProviderConfigService;
 import com.faction.clientportal.service.AssessmentService;
 import com.faction.clientportal.service.WebSearchConfigService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
@@ -22,6 +29,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 /**
  * Runs admin-defined prompt templates and freeform "Ask AI" requests against a
@@ -34,6 +46,17 @@ public class AiPromptExecutionService {
 
     private static final int MAX_TOOL_ITERATIONS = 6;
 
+    /**
+     * Tool calls a delegated run may make in total. {@link #MAX_TOOL_ITERATIONS} counts model turns, each of
+     * which may call several tools at once; a delegated runner reports every call singly, so it gets its own,
+     * larger cap (an executive summary needs one call per finding). Still bounded by the runner's own request
+     * and stall timeouts, and counted on both sides.
+     */
+    static final int MAX_DELEGATED_TOOL_CALLS = 30;
+
+    private static final String TOOL_NOT_OFFERED = "{\"error\":\"That tool is not available for this request.\"}";
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final AiPromptTemplateRepository aiPromptTemplateRepository;
     private final AiProviderConfigRepository aiProviderConfigRepository;
     private final AiProviderConfigService aiProviderConfigService;
@@ -45,6 +68,8 @@ public class AiPromptExecutionService {
     private final AnonymizationService anonymizationService;
     private final AiCallObserver aiCallObserver;
     private final AiTokenUsageService aiTokenUsageService;
+    private final DelegatedAiRunner delegatedAiRunner;
+    private final AiToolExtension aiToolExtension;
 
     public AiGenerationResponse executePrompt(ExecuteAiPromptRequest request, Authentication authentication) {
         if (request.getPromptId() == null || request.getPromptId().isBlank()) {
@@ -65,6 +90,10 @@ public class AiPromptExecutionService {
                 template.isAllowWebAccess(), logCtx);
     }
 
+    /** Sent when the editor appends the answer: without it the model rewrites the whole field. */
+    static final String APPEND_CLAUSE = "\n\nYour answer will be added below the current content of the "
+            + "text field. Write only the new content. Do not repeat or rewrite what is already there.";
+
     public AiGenerationResponse ask(AskAiRequest request, Authentication authentication) {
         if (request.getQuestion() == null || request.getQuestion().isBlank()) {
             return AiGenerationResponse.failure("A question or instruction is required.");
@@ -73,7 +102,8 @@ public class AiPromptExecutionService {
 
         String userMessage = "This request is part of an authorized security assessment; the user is "
                 + "writing penetration test report content.\n\nInstruction: " + request.getQuestion().trim()
-                + editingContext(assessment, request.getVulnerabilityId(), request.getCurrentText());
+                + editingContext(assessment, request.getVulnerabilityId(), request.getCurrentText())
+                + (request.isAppendResult() ? APPEND_CLAUSE : "");
         // Freeform Ask AI gets web access only when an admin has opted it in globally.
         boolean allowWeb = webSearchConfigService.getOrCreate().isAllowInAskAi();
         AiCallObserver.CallContext logCtx = new AiCallObserver.CallContext(
@@ -107,15 +137,6 @@ public class AiPromptExecutionService {
             return AiGenerationResponse.failure(e.getMessage());
         }
 
-        String apiKey;
-        try {
-            apiKey = aiProviderConfigService.getDecryptedApiKey(provider);
-        } catch (Exception e) {
-            log.warn("Failed to decrypt API key for AI provider {}: {}", provider.getId(), e.getMessage());
-            return AiGenerationResponse.failure(
-                    "The stored API key for provider \"" + provider.getName() + "\" could not be decrypted.");
-        }
-
         String systemPrompt = "You are a penetration tester naming vulnerability findings for a report. "
                 + "Given a finding's description and technical details, respond with ONLY a concise, specific "
                 + "title in plain text — no quotes, no HTML, no markdown, no trailing period. Aim for 4 to 12 "
@@ -135,6 +156,19 @@ public class AiPromptExecutionService {
                 username(authentication), "SUGGEST_TITLE", request.getAssessmentId(),
                 request.getVulnerabilityId(), null, null);
         AnonymizationService.Session anon = anonymizationService.newSession();
+        if (isDelegated(provider)) {
+            return runDelegated(provider, systemPrompt, userMessage.toString(), List.of(),
+                    call -> { throw new IllegalStateException("No tools are available for title suggestions."); },
+                    Set.of(), AiPromptExecutionService::cleanTitle, logCtx, anon, start);
+        }
+        String apiKey;
+        try {
+            apiKey = aiProviderConfigService.getDecryptedApiKey(provider);
+        } catch (Exception e) {
+            log.warn("Failed to decrypt API key for AI provider {}: {}", provider.getId(), e.getMessage());
+            return AiGenerationResponse.failure(
+                    "The stored API key for provider \"" + provider.getName() + "\" could not be decrypted.");
+        }
         List<AiChatMessage> messages;
         String rawResponse = null;
         boolean ok = false;
@@ -249,6 +283,29 @@ public class AiPromptExecutionService {
 
         try {
             AiProviderConfig provider = resolveProvider(providerId);
+            if (isDelegated(provider)) {
+                AiToolExtension.RunContext ctx = new AiToolExtension.RunContext(assessment, logCtx.username(),
+                        provider, logCtx.promptId(), logCtx.action(), allowWeb);
+                List<AiToolDefinition> extensionTools = extensionDefinitions(ctx);
+                List<AiToolDefinition> tools = new ArrayList<>(aiToolExecutor.buildToolDefinitions(allowWeb));
+                tools.addAll(extensionTools);
+                String clause = extensionTools.isEmpty() ? null : aiToolExtension.systemPromptClause(ctx);
+                String delegatedPrompt = clause == null || clause.isBlank()
+                        ? systemPrompt : systemPrompt + "\n\n" + clause;
+                Set<String> offered = extensionTools.stream().map(AiToolDefinition::getName)
+                        .collect(Collectors.toUnmodifiableSet());
+                Function<AiToolCall, String> handler = call -> {
+                    if (offered.contains(call.getName())) {
+                        return aiToolExtension.execute(call, ctx);
+                    }
+                    if (aiToolExtension.toolNames().contains(call.getName())) {
+                        return TOOL_NOT_OFFERED;
+                    }
+                    return aiToolExecutor.execute(call, assessment, allowWeb);
+                };
+                return runDelegated(provider, delegatedPrompt, userMessage, tools, handler, offered,
+                        AiPromptExecutionService::cleanOutput, logCtx, anon, start);
+            }
             String resolvedModel = resolveModel(provider, model);
             providerName = provider.getName();
             usedModel = resolvedModel;
@@ -310,6 +367,129 @@ public class AiPromptExecutionService {
         return result;
     }
 
+    /** The extension's tools for this run; a failing extension offers none rather than failing the run. */
+    private List<AiToolDefinition> extensionDefinitions(AiToolExtension.RunContext ctx) {
+        try {
+            List<AiToolDefinition> definitions = aiToolExtension.definitions(ctx);
+            return definitions != null ? definitions : List.of();
+        } catch (RuntimeException e) {
+            log.warn("AI tool extension failed to list its tools ({}); continuing without them",
+                    e.getClass().getName());
+            return List.of();
+        }
+    }
+
+    private static boolean isDelegated(AiProviderConfig provider) {
+        return provider.getProviderType() == AiProviderType.DELEGATED;
+    }
+
+    /**
+     * Runs one request through a delegated provider, which owns its own model, credentials and
+     * tool loop. Everything handed over is masked, and the answer is restored before returning.
+     * Records the observer entry and token usage itself, using the model the runner reports.
+     *
+     * <p>Calls to a tool named in {@code restoredArgumentTools} get their argument values restored
+     * before the handler runs; every other tool sees the masked arguments the provider sent.
+     */
+    private AiGenerationResponse runDelegated(AiProviderConfig provider, String systemPrompt, String userMessage,
+                                              List<AiToolDefinition> tools,
+                                              Function<AiToolCall, String> rawToolHandler,
+                                              Set<String> restoredArgumentTools,
+                                              UnaryOperator<String> cleaner, AiCallObserver.CallContext logCtx,
+                                              AnonymizationService.Session anon, long start) {
+        List<AiChatMessage> transcript = List.of();
+        String model = null;
+        String rawResponse = null;
+        boolean ok = false;
+        String error;
+        AiTokenUsage usage = AiTokenUsage.NONE;
+        AiGenerationResponse result;
+        try {
+            String masked = anonymizationService.mask(userMessage, anon);
+            AtomicInteger toolCalls = new AtomicInteger();
+            // The runner's own loop is bounded too, but never rely on it: count here as well.
+            Function<AiToolCall, String> maskedHandler = call -> {
+                if (toolCalls.incrementAndGet() > MAX_DELEGATED_TOOL_CALLS) {
+                    throw new IllegalStateException(
+                            "The AI exceeded the allowed number of tool calls (" + MAX_DELEGATED_TOOL_CALLS + ").");
+                }
+                AiToolCall dispatched = restoredArgumentTools.contains(call.getName())
+                        ? withRestoredArguments(call, anon) : call;
+                return anonymizationService.mask(rawToolHandler.apply(dispatched), anon);
+            };
+            DelegatedAiRunner.RunResult run = delegatedAiRunner.run(new DelegatedAiRunner.RunRequest(
+                    provider.getDelegateKey(), logCtx.username(), systemPrompt, masked, tools, maskedHandler,
+                    MAX_DELEGATED_TOOL_CALLS));
+            model = run.model();
+            usage = usage.plus(run.usage());
+            transcript = run.transcript() != null ? run.transcript() : List.of();
+            rawResponse = cleaner.apply(run.rawContent());
+            String content = anonymizationService.restore(rawResponse, anon);
+            if (content.isBlank()) {
+                error = "The AI returned an empty response.";
+                result = AiGenerationResponse.failure(error);
+            } else {
+                ok = true;
+                error = null;
+                result = AiGenerationResponse.ok(content);
+            }
+        } catch (DelegatedAiActionRequiredException e) {
+            error = e.getMessage();
+            result = AiGenerationResponse.actionRequired(e.getMessage(), e.getAction().name(), e.getDelegateKey());
+        } catch (AnonymizationService.AnonymizationUnavailableException | IllegalStateException e) {
+            error = e.getMessage();
+            result = AiGenerationResponse.failure(e.getMessage());
+        } catch (Exception e) {
+            log.warn("AI generation failed", e);
+            error = "AI generation failed: " + e.getMessage();
+            result = AiGenerationResponse.failure(error);
+        }
+        aiCallObserver.record(logCtx, provider.getName(), model, anon.isEnabled(),
+                systemPrompt, transcript, rawResponse, ok, error, System.currentTimeMillis() - start, usage);
+        aiTokenUsageService.record(logCtx.username(), provider.getName(), model, usage);
+        return result;
+    }
+
+    /**
+     * A copy of the call whose string argument values have their placeholders restored. Works on the
+     * parsed tree rather than the raw text, so a restored value containing a quote stays valid JSON.
+     * Arguments that are not valid JSON are passed through unchanged.
+     */
+    private AiToolCall withRestoredArguments(AiToolCall call, AnonymizationService.Session anon) {
+        String args = call.getArgumentsJson();
+        if (!anon.isEnabled() || args == null || args.isBlank()) {
+            return call;
+        }
+        try {
+            JsonNode tree = JSON.readTree(args);
+            if (tree == null || tree.isMissingNode()) {
+                return call;
+            }
+            return new AiToolCall(call.getId(), call.getName(),
+                    JSON.writeValueAsString(restoreStrings(tree, anon)));
+        } catch (JsonProcessingException e) {
+            return call;
+        }
+    }
+
+    private JsonNode restoreStrings(JsonNode node, AnonymizationService.Session anon) {
+        if (node.isTextual()) {
+            return TextNode.valueOf(anonymizationService.restore(node.asText(), anon));
+        }
+        if (node instanceof ObjectNode object) {
+            List<String> names = new ArrayList<>();
+            object.fieldNames().forEachRemaining(names::add);
+            for (String name : names) {
+                object.set(name, restoreStrings(object.get(name), anon));
+            }
+        } else if (node instanceof ArrayNode array) {
+            for (int i = 0; i < array.size(); i++) {
+                array.set(i, restoreStrings(array.get(i), anon));
+            }
+        }
+        return node;
+    }
+
     private String systemPrompt(Assessment assessment, boolean allowWeb) {
         String webClause = allowWeb
                 ? " You may also use web_search and fetch_url to find authoritative public sources "
@@ -348,7 +528,12 @@ public class AiPromptExecutionService {
             throw new IllegalStateException("No enabled AI provider is configured. "
                     + "Add one under Administration > AI Configuration.");
         }
-        // Prefer a provider with a default model chosen
+        // An admin's explicit choice ("Make default") wins, whatever its type, delegated included
+        Optional<AiProviderConfig> explicit = enabled.stream().filter(AiProviderConfig::isDefaultProvider).findFirst();
+        if (explicit.isPresent()) {
+            return explicit.get();
+        }
+        // None chosen: prefer a provider with a default model chosen
         Optional<AiProviderConfig> withDefault = enabled.stream()
                 .filter(p -> p.getDefaultModel() != null && !p.getDefaultModel().isBlank())
                 .findFirst();
@@ -356,6 +541,9 @@ public class AiPromptExecutionService {
     }
 
     private String resolveModel(AiProviderConfig provider, String model) {
+        if (isDelegated(provider)) {
+            return null; // the delegate chooses the model
+        }
         if (model != null && !model.isBlank()) {
             return model;
         }

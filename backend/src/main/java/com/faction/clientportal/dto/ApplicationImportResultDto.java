@@ -37,6 +37,46 @@ public class ApplicationImportResultDto {
     @Builder.Default
     private List<String> createdSubOrganizations = new ArrayList<>();
 
+    /** Internal user accounts a format created while provisioning remediation owners. */
+    @Builder.Default
+    private List<String> createdInternalUsers = new ArrayList<>();
+
+    /** External user accounts a format created while provisioning stakeholders. */
+    @Builder.Default
+    private List<String> createdExternalUsers = new ArrayList<>();
+
+    public List<String> getCreatedInternalUsers() {
+        return new ArrayList<>(createdInternalUsers);
+    }
+
+    public void setCreatedInternalUsers(List<String> createdInternalUsers) {
+        this.createdInternalUsers = createdInternalUsers == null
+                ? new ArrayList<>()
+                : new ArrayList<>(createdInternalUsers);
+    }
+
+    /** Records an internal account created to satisfy a row. */
+    public void addCreatedInternalUser(String name) {
+        if (name == null) return;
+        createdInternalUsers.add(name);
+    }
+
+    public List<String> getCreatedExternalUsers() {
+        return new ArrayList<>(createdExternalUsers);
+    }
+
+    public void setCreatedExternalUsers(List<String> createdExternalUsers) {
+        this.createdExternalUsers = createdExternalUsers == null
+                ? new ArrayList<>()
+                : new ArrayList<>(createdExternalUsers);
+    }
+
+    /** Records an external account created to satisfy a row. */
+    public void addCreatedExternalUser(String name) {
+        if (name == null) return;
+        createdExternalUsers.add(name);
+    }
+
     public List<String> getCreatedSubOrganizations() {
         return new ArrayList<>(createdSubOrganizations);
     }
@@ -87,6 +127,30 @@ public class ApplicationImportResultDto {
         if (error == null) return;
         errors.add(error);
     }
+
+    /**
+     * Rows that were applied but with something left out — a remediation owner who matched no
+     * internal user, say. Same shape as {@link #errors}; the row still counts as created or updated.
+     */
+    @Builder.Default
+    private List<RowError> warnings = new ArrayList<>();
+
+    public List<RowError> getWarnings() {
+        return Collections.unmodifiableList(warnings);
+    }
+
+    public void setWarnings(List<RowError> warnings) {
+        this.warnings = (warnings == null) ? new ArrayList<>() : new ArrayList<>(warnings);
+    }
+
+    /** Records one applied-with-caveats row; see {@link #addError} for why this exists. */
+    public void addWarning(RowError warning) {
+        if (warning == null) return;
+        warnings.add(warning);
+    }
+
+    /** The alternate layout the file was recognized as, or null for the standard template. */
+    private String format;
 
     /** One rejected row, identified by its line in the uploaded file. */
     @Data

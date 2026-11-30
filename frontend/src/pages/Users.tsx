@@ -1,10 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useEdition } from '../context/EditionContext';
-import { Edit2, Trash2, Plus, X, Search, Mail, Check, UserX, UserCheck } from 'lucide-react';
+import { usePermissions } from '../utils/permissions';
+import { initialSearchFromUrl } from '../utils/searchParam';
+import { Edit2, Trash2, Plus, X, Search, Mail, Check, UserX, UserCheck, CalendarOff } from 'lucide-react';
 import { usersApi, rolesApi, teamsApi, organizationsApi, subOrganizationsApi, applicationsApi, azureUsersApi } from '../api';
-import type { User, Role, Team, Organization, SubOrganization, Application, CreateUserRequest, UpdateUserRequest, AzureDirectoryUser } from '../types';
+import type { User, Role, Team, Organization, SubOrganization, Application, CreateUserRequest, UpdateUserRequest, AzureDirectoryUser, UserFieldValuesSectionHandle } from '../types';
+import { AvailabilityProfileCard, UserFieldValuesSection } from '@enterprise';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
-import { usePersistedState } from '../hooks/usePersistedState';
 import SearchableSelect, { SelectOption } from '../components/SearchableSelect';
 import {
   Modal,
@@ -26,12 +28,12 @@ import Page from '../components/Page';
 import './Users.css';
 import { useTerminology } from '../context/TerminologyContext';
 
-// Table view state (search, filters, sort, page) is remembered under this key across navigation.
-const TABLE_KEY = 'users';
-
 export default function Users() {
   const { organizationLower, organizationPlural, organizationSingular } = useTerminology();
-  const hasExternalOwners = useEdition().hasFeature('external_owners');
+  const { hasFeature } = useEdition();
+  const hasExternalOwners = hasFeature('external_owners');
+  const { permissions } = usePermissions();
+  const [availabilityUserId, setAvailabilityUserId] = useState<string | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -50,20 +52,20 @@ export default function Users() {
   const [roleSearchQuery, setRoleSearchQuery] = useState('');
   const [teamSearchQuery, setTeamSearchQuery] = useState('');
 
-  const [pagination, setPagination] = usePersistedState<PaginationInfo>(TABLE_KEY, 'pagination', {
+  const [pagination, setPagination] = useState<PaginationInfo>({
     page: 0,
     pageSize: 10,
     total: 0,
     totalPages: 0,
   });
 
-  const [searchQuery, setSearchQuery] = usePersistedState(TABLE_KEY, 'searchQuery', '');
-  const [sort, setSort] = usePersistedState<SortState | null>(TABLE_KEY, 'sort', null);
+  const [searchQuery, setSearchQuery] = useState(initialSearchFromUrl);
+  const [sort, setSort] = useState<SortState | null>(null);
   // Table filters, mirroring the vulnerabilities page: each narrows the server-side query.
-  const [filterRoleId, setFilterRoleId] = usePersistedState(TABLE_KEY, 'filterRoleId', '');
-  const [filterTeamId, setFilterTeamId] = usePersistedState(TABLE_KEY, 'filterTeamId', '');
-  const [filterOrganizationId, setFilterOrganizationId] = usePersistedState(TABLE_KEY, 'filterOrganizationId', '');
-  const [filterType, setFilterType] = usePersistedState<'INTERNAL' | 'EXTERNAL' | ''>(TABLE_KEY, 'filterType', '');
+  const [filterRoleId, setFilterRoleId] = useState('');
+  const [filterTeamId, setFilterTeamId] = useState('');
+  const [filterOrganizationId, setFilterOrganizationId] = useState('');
+  const [filterType, setFilterType] = useState<'INTERNAL' | 'EXTERNAL' | ''>('');
   const [resetSentId, setResetSentId] = useState<string | null>(null);
 
   // Azure (Entra ID) directory typeahead — active when Graph lookup is
@@ -72,6 +74,7 @@ export default function Users() {
   const [azureSuggestions, setAzureSuggestions] = useState<AzureDirectoryUser[]>([]);
   const [azureOpen, setAzureOpen] = useState(false);
   const appliedAzureEmail = useRef('');
+  const userFieldsRef = useRef<UserFieldValuesSectionHandle>(null);
   const [confirmResetUser, setConfirmResetUser] = useState<User | null>(null);
   // Disable / re-enable, and delete — both confirmed, both acting on one row.
   const [confirmToggleUser, setConfirmToggleUser] = useState<User | null>(null);
@@ -399,6 +402,7 @@ export default function Users() {
           subOrganizationIds,
         };
         await usersApi.update(selectedUser.id, updateData);
+        await userFieldsRef.current?.save();
       }
 
       // Sync application assignments for external users. Application scope sends
@@ -651,6 +655,17 @@ export default function Users() {
               className={user.disabledAt ? 'user-toggle--disabled' : ''}
               title={user.disabledAt ? 'Re-enable account' : 'Disable account'}
               onClick={() => setConfirmToggleUser(user)}
+            />
+          )}
+          {/* Availability is for live staff: external and deleted accounts have none to manage
+              (the API answers 404 for them). A team manager may still see it on an out-of-team
+              row — the signed-in user's teams aren't loaded here — and gets the API's 404. */}
+          {permissions.canManageAvailability && hasFeature('team_scheduling') && user.isInternal && !user.deletedAt && (
+            <IconButton
+              icon={CalendarOff}
+              variant="edit"
+              title="Availability"
+              onClick={() => setAvailabilityUserId(user.id)}
             />
           )}
           <IconButton
@@ -1124,6 +1139,10 @@ export default function Users() {
           }}
         />
         )}
+
+        {selectedUser && hasFeature('user_fields') && (
+          <UserFieldValuesSection ref={userFieldsRef} userId={selectedUser.id} />
+        )}
       </Modal>
 
       <ConfirmDialog
@@ -1160,6 +1179,10 @@ export default function Users() {
         variant="danger"
         isLoading={deletingUser}
       />
+
+      <Modal isOpen={!!availabilityUserId} onClose={() => setAvailabilityUserId(null)} title="Availability" size="md">
+        {availabilityUserId && <AvailabilityProfileCard userId={availabilityUserId} />}
+      </Modal>
     </Page>
   );
 }

@@ -53,10 +53,14 @@ public class AccessScopeService {
     private final ApplicationRepository applicationRepository;
     private final AssessmentRepository assessmentRepository;
     private final SubOrganizationRepository subOrganizationRepository;
+    private final EffectiveUserService effectiveUserService;
 
+    /**
+     * The caller, effectively — their own row, or under an assumed client role a detached copy
+     * scoped to the chosen organization. See {@link EffectiveUserService}.
+     */
     public Optional<User> currentUser(Authentication authentication) {
-        if (authentication == null) return Optional.empty();
-        return userRepository.findByUsername(authentication.getName());
+        return effectiveUserService.resolve(authentication);
     }
 
     /**
@@ -124,67 +128,92 @@ public class AccessScopeService {
         return ids;
     }
 
-    /** True when the user has application-level assignments (restricted mode). */
+    /**
+     * True when the user has application-level assignments (restricted mode). Takes the effective
+     * user for the caller (see {@link #currentUser}); only the id is read.
+     */
+    public boolean isAppLevelRestricted(User user) {
+        return !assignedApplications(user).isEmpty();
+    }
+
+    /** {@link #isAppLevelRestricted(User)} for another user, by id. */
     public boolean isAppLevelRestricted(String userId) {
-        return !applicationRepository.findByAssignedUsersUserId(userId).isEmpty();
+        return userRepository.findById(userId).map(this::isAppLevelRestricted).orElse(false);
     }
 
     /**
      * Application ids the user owns: their assigned applications when app-level restricted,
-     * otherwise everything their organization and sub-organization memberships grant.
+     * otherwise everything their organization and sub-organization memberships grant. For the
+     * caller, pass the effective user, so an assumed client role is honoured.
      */
-    public Set<String> ownedApplicationIds(String userId) {
-        List<Application> assigned = applicationRepository.findByAssignedUsersUserId(userId);
+    public Set<String> ownedApplicationIds(User user) {
+        List<Application> assigned = assignedApplications(user);
         if (!assigned.isEmpty()) {
             return assigned.stream().map(Application::getId).collect(Collectors.toSet());
         }
-        return userRepository.findById(userId)
-                .map(u -> applicationIdsFor(resolveOrgAccess(u)))
-                .orElse(Set.of());
+        return applicationIdsFor(resolveOrgAccess(user));
     }
 
-    public boolean ownsApplication(String userId, Application application) {
-        List<Application> assigned = applicationRepository.findByAssignedUsersUserId(userId);
+    /** {@link #ownedApplicationIds(User)} for another user, by id; nothing for an unknown id. */
+    public Set<String> ownedApplicationIds(String userId) {
+        return userRepository.findById(userId).map(this::ownedApplicationIds).orElse(Set.of());
+    }
+
+    public boolean ownsApplication(User user, Application application) {
+        List<Application> assigned = assignedApplications(user);
         if (!assigned.isEmpty()) {
             return assigned.stream().anyMatch(a -> a.getId().equals(application.getId()));
         }
-        return userRepository.findById(userId)
-                .map(u -> resolveOrgAccess(u).permits(application))
-                .orElse(false);
+        return resolveOrgAccess(user).permits(application);
+    }
+
+    /** {@link #ownsApplication(User, Application)} for another user, by id. */
+    public boolean ownsApplication(String userId, Application application) {
+        return userRepository.findById(userId).map(u -> ownsApplication(u, application)).orElse(false);
     }
 
     /**
      * Edit rights on the application: WRITE assignment when app-level restricted; membership
      * users have full access to the applications their memberships grant.
      */
-    public boolean canWriteApplication(String userId, Application application) {
-        List<Application> assigned = applicationRepository.findByAssignedUsersUserId(userId);
-        if (!assigned.isEmpty()) {
-            return assignment(application.getAssignedUsers(), userId)
+    public boolean canWriteApplication(User user, Application application) {
+        if (isAppLevelRestricted(user)) {
+            return assignment(application.getAssignedUsers(), user.getId())
                     .map(a -> ACCESS_WRITE.equals(a.getAccessLevel()))
                     .orElse(false);
         }
-        return userRepository.findById(userId)
-                .map(u -> resolveOrgAccess(u).permits(application))
-                .orElse(false);
+        return resolveOrgAccess(user).permits(application);
+    }
+
+    /** {@link #canWriteApplication(User, Application)} for another user, by id. */
+    public boolean canWriteApplication(String userId, Application application) {
+        return userRepository.findById(userId).map(u -> canWriteApplication(u, application)).orElse(false);
     }
 
     /**
      * Organizations visible to an owned-scope user: the ones they belong to and the parents of
      * their sub-organizations; none when app-level restricted (they work app-by-app).
      */
-    public Set<String> ownedOrganizationIds(String userId) {
-        if (isAppLevelRestricted(userId)) return Set.of();
-        return userRepository.findById(userId)
-                .map(u -> visibleOrganizationIds(resolveOrgAccess(u)))
-                .orElse(Set.of());
+    public Set<String> ownedOrganizationIds(User user) {
+        if (isAppLevelRestricted(user)) return Set.of();
+        return visibleOrganizationIds(resolveOrgAccess(user));
     }
 
-    public boolean ownsAssessment(String userId, Assessment assessment) {
+    /** {@link #ownedOrganizationIds(User)} for another user, by id. */
+    public Set<String> ownedOrganizationIds(String userId) {
+        return userRepository.findById(userId).map(this::ownedOrganizationIds).orElse(Set.of());
+    }
+
+    public boolean ownsAssessment(User user, Assessment assessment) {
         if (assessment.getApplicationId() == null) return false;
         return applicationRepository.findById(assessment.getApplicationId())
-                .map(app -> ownsApplication(userId, app))
+                .map(app -> ownsApplication(user, app))
                 .orElse(false);
+    }
+
+    /** {@link #ownsAssessment(User, Assessment)} for another user, by id. */
+    public boolean ownsAssessment(String userId, Assessment assessment) {
+        return userRepository.findById(userId).map(u -> ownsAssessment(u, assessment)).orElse(false);
     }
 
     // ── Assessment read scope ───────────────────────────────────────────────────
@@ -278,7 +307,7 @@ public class AccessScopeService {
         }
         if (authorities.contains(Permission.ASSESSMENTS_READ_OWNED.getPermission())) {
             return currentUser(authentication)
-                    .map(u -> AssessmentScope.owned(ownedApplicationIds(u.getId())))
+                    .map(u -> AssessmentScope.owned(ownedApplicationIds(u)))
                     .orElseGet(AssessmentScope::deny);
         }
         if (authorities.contains(Permission.ASSESSMENTS_READ_TEAM.getPermission())) {
@@ -291,10 +320,19 @@ public class AccessScopeService {
         }
         if (authorities.contains(Permission.ASSESSMENTS_READ_ASSIGNED.getPermission())) {
             return currentUser(authentication)
-                    .map(u -> AssessmentScope.assigned(u.getId()))
+                    .map(AccessScopeService::assignedScope)
                     .orElseGet(AssessmentScope::deny);
         }
         return AssessmentScope.deny();
+    }
+
+    /**
+     * The assigned tier for {@code user}: the assessments they are an assessor on. Nothing in an
+     * assumed client view — the assignments are the admin's own, and a member of the chosen
+     * organization would have none of them.
+     */
+    private static AssessmentScope assignedScope(User user) {
+        return user.isAssumedExternalView() ? AssessmentScope.deny() : AssessmentScope.assigned(user.getId());
     }
 
     /**
@@ -323,9 +361,13 @@ public class AccessScopeService {
                     .map(u -> AssessmentScope.team(u.getTeamIds() == null ? Set.<String>of() : Set.copyOf(u.getTeamIds())))
                     .orElseGet(AssessmentScope::deny);
         }
-        if (authorities.contains(Permission.ASSESSMENTS_EDIT_ASSIGNED.getPermission())) {
+        if (authorities.contains(Permission.ASSESSMENTS_EDIT_ASSIGNED.getPermission())
+                || authorities.contains(Permission.ASSESSMENTS_EDIT_SELF.getPermission())) {
+            // edit:self ("Edit own assessments") is the assigned tier: the assessments you are an
+            // assessor on. It used to fall through to deny, which only went unnoticed because the
+            // endpoints that accept it never checked scope.
             return currentUser(authentication)
-                    .map(u -> AssessmentScope.assigned(u.getId()))
+                    .map(AccessScopeService::assignedScope)
                     .orElseGet(AssessmentScope::deny);
         }
         return AssessmentScope.deny();
@@ -395,11 +437,21 @@ public class AccessScopeService {
         }
     }
 
+    /**
+     * Overload for callers holding only an assessment id. A missing assessment is denied rather
+     * than reported as absent, so the endpoint cannot be used to probe which ids exist.
+     */
+    public void checkAssessmentEditAccess(Authentication authentication, String assessmentId) {
+        Assessment assessment = assessmentRepository.findByIdAndDeletedAtIsNull(assessmentId)
+                .orElseThrow(() -> new AccessDeniedException("Access denied"));
+        checkAssessmentEditAccess(authentication, assessment);
+    }
+
     /** Guard for interactions tied to an application (comments, edits by scope). */
     public void checkApplicationAccess(Authentication authentication, Application application) {
         checkScope(authentication,
                 user -> resolveOrgAccess(user).permits(application),
-                user -> ownsApplication(user.getId(), application));
+                user -> ownsApplication(user, application));
     }
 
     private void checkScope(Authentication authentication,
@@ -423,6 +475,15 @@ public class AccessScopeService {
     public boolean hasOwnedScope(Authentication authentication) {
         return authentication != null && authentication.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().endsWith(":owned"));
+    }
+
+    /**
+     * The applications the user is individually assigned to. None for an assumed client view: the
+     * admin's own assignments must neither restrict nor widen the chosen organization's view.
+     */
+    private List<Application> assignedApplications(User user) {
+        if (user.isAssumedExternalView()) return List.of();
+        return applicationRepository.findByAssignedUsersUserId(user.getId());
     }
 
     private Optional<AssignedUser> assignment(List<AssignedUser> assignedUsers, String userId) {

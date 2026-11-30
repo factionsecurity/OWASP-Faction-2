@@ -66,6 +66,13 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- /actuator/prometheus, served only on the management port (management.server.port). -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-mail</artifactId>
@@ -160,14 +167,14 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- Pin commons-compress to the version docx4j-core 11.4.11 was compiled against.
+        <!-- Pin commons-compress to the version docx4j-core 11.5.14 was compiled against.
              Without this, Maven resolves 1.24.0 from testcontainers (nearest-wins), which
              lacks the ZipArchiveInputStream.getNextEntry()->ZipArchiveEntry covariant return
              that docx4j requires, causing NoSuchMethodError at runtime. -->
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-compress</artifactId>
-            <version>1.26.0</version>
+            <version>1.28.0</version>
         </dependency>
 
         <!--Reporting -->
@@ -179,32 +186,17 @@
 		<dependency>
 			<groupId>org.docx4j</groupId>
 			<artifactId>docx4j-ImportXHTML-core</artifactId>
-			<version>11.4.10</version>
+			<version>11.5.14</version>
 		</dependency>
 		<dependency>
 			<groupId>org.docx4j</groupId>
 			<artifactId>docx4j-JAXB-ReferenceImpl</artifactId>
-			<version>11.4.11</version>
+			<version>11.5.14</version>
 		</dependency>
 		<dependency>
 			<groupId>org.docx4j</groupId>
 			<artifactId>docx4j-JAXB-ReferenceImpl</artifactId>
-			<version>11.4.11</version>
-		</dependency>
-		<dependency>
-			<groupId>com.openhtmltopdf</groupId>
-			<artifactId>openhtmltopdf-pdfbox</artifactId>
-			<version>1.0.10</version>
-		</dependency>
-		<dependency>
-			<groupId>com.openhtmltopdf</groupId>
-			<artifactId>openhtmltopdf-core</artifactId>
-			<version>1.0.10</version>
-		</dependency>
-		<dependency>
-			<groupId>com.openhtmltopdf</groupId>
-			<artifactId>openhtmltopdf-objects</artifactId>
-			<version>1.0.10</version>
+			<version>11.5.14</version>
 		</dependency>
 		<dependency>
 			<groupId>org.docx4j</groupId>
@@ -217,18 +209,11 @@
 			<version>4.0.0</version>
 		</dependency>
 
-		<!-- PDF password protection for the encrypted report variant.
-		     Pinned explicitly (openhtmltopdf-pdfbox only pulls it transitively). -->
-		<dependency>
-			<groupId>org.apache.pdfbox</groupId>
-			<artifactId>pdfbox</artifactId>
-			<version>2.0.30</version>
-		</dependency>
 		<!-- Required by PDFBox for the standard security handler (encryption). -->
 		<dependency>
 			<groupId>org.bouncycastle</groupId>
 			<artifactId>bcprov-jdk18on</artifactId>
-			<version>1.85</version>
+			<version>1.87</version>
 		</dependency>
 
         <!-- OWASP Java HTML Sanitizer: strip XSS from rich-text content -->

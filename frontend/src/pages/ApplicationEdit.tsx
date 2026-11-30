@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { ApplicationExtraSections } from '@enterprise';
 import UserAvatar from '../components/UserAvatar';
 import {
   X, Pencil, MessageSquare, Trash2, Send, Eye,
   CalendarClock, CheckCircle2, ClipboardList, ClipboardCheck, Info,
-  Copy, Check, ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp,
   type LucideIcon,
 } from 'lucide-react';
 import { marked } from 'marked';
-import { applicationsApi, organizationsApi, subOrganizationsApi, entityFieldsApi, regionConfigApi, assessmentsApi, vulnerabilitiesApi, workflowConfigApi, assessmentSurveysApi } from '../api';
+import { applicationsApi, organizationsApi, subOrganizationsApi, entityFieldsApi, regionConfigApi, assessmentsApi, vulnerabilitiesApi, assessmentSurveysApi } from '../api';
 import type {
   UpdateApplicationRequest,
   ApplicationStatus,
@@ -36,6 +37,8 @@ import VulnSummaryPanel from '../components/VulnSummaryPanel';
 import ReportPreviewDrawer from '../components/ReportPreviewDrawer';
 import SurveyDrawer from '../components/SurveyDrawer';
 import ResourceUserManager from './ResourceUserManager';
+import UserSelector from '../components/UserSelector';
+import { usePermissions } from '../utils/permissions';
 import './ResourceUserManager.css';
 import {
   Button,
@@ -53,21 +56,12 @@ import {
 } from '../components';
 import { usePageTitle } from '../context/PageTitleContext';
 import { vulnStatusBadgeVariant } from '../utils/vulnStatus';
+import { useWorkflowsContext } from '../context/WorkflowsContext';
+import { colorFor, statusLabel } from '../utils/workflowLookup';
 import './Applications.css';
 import './ApplicationEdit.css';
+import { CopyableEmail, CopyAllEmailsButton } from '../components/CopyEmail';
 import { useTerminology } from '../context/TerminologyContext';
-
-// Same palette as the main Vulnerabilities tab
-// Same fallback mapping as the main Assessments tab
-const ASSESSMENT_STATUS_COLORS: Record<string, 'success' | 'warning' | 'info' | 'danger' | 'secondary'> = {
-  DRAFT: 'secondary',
-  IN_PROGRESS: 'info',
-  ON_HOLD: 'warning',
-  PENDING_REVIEW: 'info',
-  COMPLETED: 'success',
-  APPROVED: 'success',
-  ARCHIVED: 'secondary',
-};
 
 const VULN_PAGE_SIZE = 10;
 
@@ -121,27 +115,6 @@ function SystemEventIcon({ content }: { content: string }) {
     <span className={`app-chat-event-icon app-chat-event-icon--${event?.variant ?? 'info'}`}>
       <Icon size={18} />
     </span>
-  );
-}
-
-// Small inline copy-to-clipboard button rendered next to email addresses.
-function CopyEmailButton({ email, title = 'Copy email' }: { email: string; title?: string }) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
-    navigator.clipboard.writeText(email).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-  return (
-    <button
-      type="button"
-      className={`app-detail-copy-email${copied ? ' copied' : ''}`}
-      onClick={handleCopy}
-      title={copied ? 'Copied!' : title}
-    >
-      {copied ? <Check size={13} /> : <Copy size={13} />}
-    </button>
   );
 }
 
@@ -211,6 +184,8 @@ interface AppFormSnapshot {
     applicationType: string;
     assessmentFrequency: string;
     customFrequencyMonths?: number;
+    /** Internal user owning remediation; '' when unset (saving '' clears it). */
+    remediationOwnerId: string;
   };
   urls: ApplicationUrl[];
   stakeholders: Stakeholder[];
@@ -223,6 +198,7 @@ export default function ApplicationEdit() {
   const { organizationArticle, organizationLower, organizationSingular, subOrganizationSingular, subOrganizationsLower } = useTerminology();
   const { id } = useParams<{ id: string }>();
   const { setBreadcrumbs } = usePageTitle();
+  const { workflows } = useWorkflowsContext();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -239,7 +215,11 @@ export default function ApplicationEdit() {
     applicationType: '',
     assessmentFrequency: '',
     customFrequencyMonths: undefined,
+    remediationOwnerId: '',
   });
+  const [remediationOwnerName, setRemediationOwnerName] = useState('');
+  // Remediation owners are security staff; app owners (external) see the value but can't change it.
+  const { isExternal } = usePermissions();
   const [urls, setUrls] = useState<ApplicationUrl[]>([]);
   const [newUrl, setNewUrl] = useState({ url: '', title: '' });
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>([]);
@@ -274,7 +254,6 @@ export default function ApplicationEdit() {
   const [assessmentSearch, setAssessmentSearch] = useState('');
   const [assessmentPage, setAssessmentPage] = useState(0);
   const [assessmentSort, setAssessmentSort] = useState<SortState | null>(null);
-  const [assessmentStatusColors, setAssessmentStatusColors] = useState<Record<string, string>>({});
   const [assessmentSurveyMap, setAssessmentSurveyMap] = useState<Record<string, AssessmentSurvey[]>>({});
   const [surveyAssessment, setSurveyAssessment] = useState<Assessment | null>(null);
   const [previewAssessment, setPreviewAssessment] = useState<Assessment | null>(null);
@@ -342,7 +321,9 @@ export default function ApplicationEdit() {
           applicationType: app.applicationType || '',
           assessmentFrequency: app.assessmentFrequency || '',
           customFrequencyMonths: app.customFrequencyMonths,
+          remediationOwnerId: app.remediationOwnerId || '',
         };
+        setRemediationOwnerName(app.remediationOwnerName || '');
         const loadedUrls = app.urls || [];
         const loadedStakeholders = app.stakeHolders || [];
         const loadedTechnologies = app.technologies || [];
@@ -419,9 +400,6 @@ export default function ApplicationEdit() {
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
-    workflowConfigApi.getConfig().then((res) => {
-      if (!cancelled && res.success && res.data?.statusColors) setAssessmentStatusColors(res.data.statusColors);
-    }).catch(() => {});
     (async () => {
       setVulnsLoading(true);
       try {
@@ -556,7 +534,8 @@ export default function ApplicationEdit() {
         appOwner: appOwner.fullName && appOwner.email ? appOwner : undefined,
         fieldValues: Object.keys(fieldValues).length > 0 ? fieldValues : undefined,
       };
-      await applicationsApi.update(id, requestData);
+      const saved = await applicationsApi.update(id, requestData);
+      setRemediationOwnerName(saved.data?.remediationOwnerName || '');
       setSavedSnapshot({ appId, formData, urls, stakeholders, technologies, appOwner, fieldValues });
       setEditingSections((prev) => {
         const next = new Set(prev);
@@ -748,13 +727,13 @@ export default function ApplicationEdit() {
       header: 'Status',
       sortKey: 'status',
       render: (a) => {
-        const custom = assessmentStatusColors[a.status];
+        const custom = colorFor(workflows, a.workflowId, a.status);
         return (
           <Badge
-            variant={custom ? undefined : (ASSESSMENT_STATUS_COLORS[a.status] || 'secondary')}
+            variant={custom ? undefined : 'secondary'}
             customColor={custom}
           >
-            {a.status}
+            {statusLabel(workflows, a.workflowId, a.status)}
           </Badge>
         );
       },
@@ -874,12 +853,17 @@ export default function ApplicationEdit() {
                         {appOwner.email && (
                           <>
                             {' · '}
-                            <a href={`mailto:${appOwner.email}`} className="link">{appOwner.email}</a>
-                            <CopyEmailButton email={appOwner.email} />
+                            <CopyableEmail email={appOwner.email} />
                           </>
                         )}
                       </>
                     ) : '—'}
+                  </span>
+                </div>
+                <div className="app-detail-field">
+                  <span className="app-detail-field-label">Remediation Owner</span>
+                  <span className="app-detail-field-value">
+                    {formData.remediationOwnerId ? (remediationOwnerName || 'Unknown user') : '—'}
                   </span>
                 </div>
                 {showMoreDetails && (
@@ -916,25 +900,19 @@ export default function ApplicationEdit() {
                 <div className="app-detail-field">
                   <span className="app-detail-field-label">
                     Stakeholders
-                    {stakeholders.length > 0 && (
-                      <CopyEmailButton
-                        email={stakeholders.map((s) => s.email).join(', ')}
-                        title="Copy all emails"
-                      />
-                    )}
+                    <CopyAllEmailsButton emails={stakeholders.map((s) => s.email)} />
                   </span>
                   {stakeholders.length === 0 ? (
                     <span className="app-detail-field-value">—</span>
                   ) : (
                     <div className="app-detail-simple-list">
                       {stakeholders.map((stakeholder, index) => (
-                        <div key={index} className="app-detail-simple-list-item">
-                          {stakeholder.name}
-                          {' - '}
-                          <a href={`mailto:${stakeholder.email}`} className="link">{stakeholder.email}</a>
-                          <CopyEmailButton email={stakeholder.email} />
-                          {' - '}
-                          {stakeholder.role}
+                        <div key={index} className="app-detail-simple-list-item app-detail-stakeholder">
+                          <span>
+                            {stakeholder.name}
+                            {stakeholder.role && <span className="app-detail-stakeholder-role"> · {stakeholder.role}</span>}
+                          </span>
+                          <CopyableEmail email={stakeholder.email} />
                         </div>
                       ))}
                     </div>
@@ -955,6 +933,7 @@ export default function ApplicationEdit() {
                       ))}
                     </div>
                   )}
+                  {id && <ApplicationExtraSections applicationId={id} canEdit={false} />}
                 </div>
                 <div className="app-detail-field app-detail-field--full">
                   <span className="app-detail-field-label">Description</span>
@@ -1112,6 +1091,23 @@ export default function ApplicationEdit() {
                 </FormRow>
                 <FormRow columns={3}>
                   <FormGroup>
+                    <UserSelector
+                      label="Remediation Owner"
+                      placeholder="Search staff..."
+                      selectedUserIds={formData.remediationOwnerId ? [formData.remediationOwnerId] : []}
+                      onChange={(ids) => setFormData({ ...formData, remediationOwnerId: ids[0] || '' })}
+                      multiple={false}
+                      internalOnly
+                      disabled={isExternal}
+                    />
+                    <FormHint>
+                      Security team member who owns remediation. Copied onto each new assessment as
+                      its remediation manager. Internal users only.
+                    </FormHint>
+                  </FormGroup>
+                </FormRow>
+                <FormRow columns={3}>
+                  <FormGroup>
                     <FormLabel>Application Owner</FormLabel>
                     <Input
                       placeholder="Full Name"
@@ -1256,6 +1252,7 @@ export default function ApplicationEdit() {
                         Add
                       </Button>
                     </div>
+                    {id && <ApplicationExtraSections applicationId={id} canEdit={canWrite} />}
                   </div>
                 </FormRow>
                 <FormGroup>

@@ -1,6 +1,7 @@
 package com.faction.clientportal.service;
 
 import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.model.AppOwner;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.ApplicationStatus;
 import com.faction.clientportal.model.ApplicationUrl;
@@ -9,6 +10,14 @@ import com.faction.clientportal.model.Organization;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.SubOrganizationRepository;
+import com.faction.clientportal.model.FieldScope;
+import com.faction.clientportal.model.FieldType;
+import com.faction.clientportal.model.LoginOption;
+import com.faction.clientportal.model.User;
+import com.faction.clientportal.model.UserDefinedField;
+import com.faction.clientportal.repository.EntityFieldConfigRepository;
+import com.faction.clientportal.repository.UserRepository;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +27,9 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,12 +47,79 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
     @Autowired private ApplicationRepository applicationRepository;
     @Autowired private OrganizationRepository organizationRepository;
     @Autowired private SubOrganizationRepository subOrganizationRepository;
+    @Autowired private UserRepository userRepository;
+    @Autowired private EntityFieldConfigRepository entityFieldConfigRepository;
+    @Autowired private EntityFieldConfigService entityFieldConfigService;
+    @Autowired private SubOrganizationService subOrganizationService;
+
+    private static final String USER_PREFIX = "csvsync-";
+
+    /**
+     * An alternate layout for the format hook: "Legacy_Name" and "Legacy_Tier" become the name and
+     * a {@code legacy_tier} custom field, and every row gets a fixed region. Wired by hand rather
+     * than as a test bean, so this class shares the cached application context.
+     */
+    private ApplicationCsvImportService withLegacyFormat() {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("legacyFormat", legacyFormat());
+        return new ApplicationCsvImportService(applicationRepository, organizationRepository,
+                subOrganizationRepository, subOrganizationService, entityFieldConfigService, userRepository,
+                beans.getBeanProvider(ApplicationCsvFormat.class));
+    }
+
+    private static ApplicationCsvFormat legacyFormat() {
+        return new ApplicationCsvFormat() {
+            @Override public String name() { return "Legacy export"; }
+
+            @Override public boolean recognizes(List<String> header) {
+                return header.contains("Legacy_Name");
+            }
+
+            @Override public List<UserDefinedField> customFields() {
+                return List.of(UserDefinedField.builder()
+                        .variableName("legacy_tier").displayName("Legacy Tier")
+                        .fieldType(FieldType.STRING).build());
+            }
+
+            @Override public List<List<String>> toTemplate(List<List<String>> rows) {
+                List<List<String>> out = new ArrayList<>();
+                out.add(List.of("name", FIELD_COLUMN_PREFIX + "legacy_tier", "region"));
+                for (List<String> row : rows.subList(1, rows.size())) {
+                    out.add(List.of(row.get(0), row.get(1), "LATAM"));
+                }
+                return out;
+            }
+        };
+    }
 
     @BeforeEach
     void setUp() {
         applicationRepository.deleteAll();
         subOrganizationRepository.deleteAll();
         organizationRepository.deleteAll();
+        entityFieldConfigRepository.findByScope(FieldScope.APPLICATION)
+                .ifPresent(entityFieldConfigRepository::delete);
+        userRepository.deleteAll(userRepository.findAll().stream()
+                .filter(u -> u.getUsername().startsWith(USER_PREFIX)).toList());
+    }
+
+    private User user(String username, String first, String last, boolean internal) {
+        return userRepository.save(User.builder()
+                .username(USER_PREFIX + username)
+                .email(username + "@csvsync.test")
+                .firstName(first)
+                .lastName(last)
+                .password("hashed")
+                .loginOption(LoginOption.NATIVE)
+                .roleIds(List.of())
+                .isInternal(internal)
+                .build());
+    }
+
+    private UserDefinedField field(String variable, FieldType type, String... options) {
+        return UserDefinedField.builder()
+                .variableName(variable).displayName(variable).fieldType(type)
+                .dropdownOptions(new ArrayList<>(List.of(options))).build();
     }
 
     private com.faction.clientportal.dto.ApplicationImportResultDto upload(String csv) throws IOException {
@@ -128,6 +207,22 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         // A three-column sync file must not blank out everything it doesn't mention.
         assertThat(app.getDescription()).isEqualTo("Keep me");
         assertThat(app.getStatus()).isEqualTo(ApplicationStatus.PRODUCTION);
+    }
+
+    @Test
+    void ownerColumnsReplaceTheAppOwner() throws IOException {
+        applicationRepository.save(Application.builder()
+                .name("Payments").appOwner(new AppOwner("Old Owner", "old@x.test")).build());
+
+        upload("""
+                name,ownerName,ownerEmail
+                Payments,Jane Doe,jane.doe@x.test
+                """);
+
+        Application app = applicationRepository.findByName("Payments").orElseThrow();
+        assertThat(app.getAppOwner().getFullName()).isEqualTo("Jane Doe");
+        assertThat(app.getAppOwner().getEmail()).isEqualTo("jane.doe@x.test");
+        assertThat(app.getOwnerEmail()).isEqualTo("jane.doe@x.test");
     }
 
     @Test
@@ -227,6 +322,54 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
                     assertThat(app.getRegion()).isEqualTo("EMEA");
                 });
         assertThat(applicationRepository.findAll()).hasSize(2);
+    }
+
+    @Test
+    void aNewAppIdDoesNotTakeOverAnApplicationKnownByAnotherAppId() throws IOException {
+        applicationRepository.save(Application.builder().appId("APP-1").name("Payroll").region("APAC").build());
+
+        var result = upload("""
+                appId,name,region
+                APP-99,Payroll,EMEA
+                """);
+
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(result.getUpdated()).isZero();
+        assertThat(applicationRepository.findByAppId("APP-1").orElseThrow().getRegion()).isEqualTo("APAC");
+        assertThat(applicationRepository.findByAppId("APP-99").orElseThrow().getName()).isEqualTo("Payroll");
+    }
+
+    @Test
+    void anAppIdClaimsASameNamedApplicationThatHasNoAppIdYet() throws IOException {
+        applicationRepository.save(Application.builder().name("Payroll").build());
+
+        var result = upload("""
+                appId,name
+                APP-7,payroll
+                """);
+
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(applicationRepository.findAll()).singleElement()
+                .satisfies(app -> assertThat(app.getAppId()).isEqualTo("APP-7"));
+    }
+
+    @Test
+    void anAmbiguousNameFailsOnlyThatRow() throws IOException {
+        applicationRepository.save(Application.builder().name("Payroll").build());
+        applicationRepository.save(Application.builder().name("Payroll").build());
+
+        var result = upload("""
+                name,region
+                Payroll,EMEA
+                Ledger,APAC
+                """);
+
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(result.getErrors()).singleElement().satisfies(error -> {
+            assertThat(error.getLine()).isEqualTo(2);
+            assertThat(error.getMessage()).contains("matches 2 applications");
+        });
     }
 
     @Test
@@ -358,5 +501,370 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         assertThat(result.getCreated()).isEqualTo(1);
         assertThat(result.getErrors()).isEmpty();
         assertThat(applicationRepository.findByAppId("APP-001")).isPresent();
+    }
+    // ── Remediation owner ────────────────────────────────────────────────────
+
+    @Test
+    void remediationOwnerMatchesInternalUserByEmailUsernameOrName() throws IOException {
+        User priya = user("priya", "Priya", "Raman", true);
+        User tom = user("tom", "Tom", "Okafor", true);
+        User ana = user("ana", "Ana", "Silva", true);
+
+        var result = upload("""
+                name,remediationOwner
+                By Email,PRIYA@csvsync.test
+                By Username,csvsync-tom
+                By Name,"Silva, Ana"
+                """);
+
+        assertThat(result.getWarnings()).isEmpty();
+        assertThat(applicationRepository.findByNameIgnoreCase("By Email").orElseThrow().getRemediationOwnerId())
+                .isEqualTo(priya.getId());
+        assertThat(applicationRepository.findByNameIgnoreCase("By Username").orElseThrow().getRemediationOwnerId())
+                .isEqualTo(tom.getId());
+        assertThat(applicationRepository.findByNameIgnoreCase("By Name").orElseThrow().getRemediationOwnerId())
+                .isEqualTo(ana.getId());
+    }
+
+    @Test
+    void unmatchedOrExternalRemediationOwnerIsAWarningNotAFailure() throws IOException {
+        user("client", "Casey", "Client", false);
+        user("twin1", "Sam", "Lee", true);
+        user("twin2", "Sam", "Lee", true);
+
+        var result = upload("""
+                name,remediationOwner
+                External,client@csvsync.test
+                Nobody,ghost@csvsync.test
+                Ambiguous,Sam Lee
+                """);
+
+        // Every row is still written; the owner is just left unset.
+        assertThat(result.getCreated()).isEqualTo(3);
+        assertThat(result.getFailed()).isZero();
+        assertThat(result.getWarnings())
+                .extracting(e -> e.getLine(), e -> e.getIdentifier())
+                .containsExactly(tuple(2, "External"), tuple(3, "Nobody"), tuple(4, "Ambiguous"));
+        assertThat(result.getWarnings().get(2).getMessage()).contains("matches 2 internal users");
+        assertThat(applicationRepository.findByNameIgnoreCase("External").orElseThrow().getRemediationOwnerId())
+                .isNull();
+    }
+
+    // ── Custom field columns ─────────────────────────────────────────────────
+
+    @Test
+    void fieldColumnsSetCustomFieldsAndDropdownsTakeTheOptionSpelling() throws IOException {
+        List<UserDefinedField> defs = entityFieldConfigService.ensureFields(FieldScope.APPLICATION,
+                List.of(field("tier", FieldType.STRING),
+                        field("lifecycle", FieldType.DROPDOWN, "Operational", "Draft")), "admin");
+        String tierId = defs.get(0).getId();
+        String lifecycleId = defs.get(1).getId();
+
+        var result = upload("""
+                name,field:tier,field:lifecycle
+                Checkout,Tier 1,OPERATIONAL
+                Billing,Tier 2,Retired
+                """);
+
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(result.getErrors()).singleElement().satisfies(e -> {
+            assertThat(e.getLine()).isEqualTo(3);
+            assertThat(e.getMessage()).contains("'Retired' is not an option for lifecycle");
+        });
+        Application app = applicationRepository.findByNameIgnoreCase("Checkout").orElseThrow();
+        assertThat(app.getFieldValues())
+                .containsEntry(tierId, "Tier 1")
+                .containsEntry(lifecycleId, "Operational");
+    }
+
+    @Test
+    void unknownCustomFieldColumnRejectsTheFile() {
+        assertThatThrownBy(() -> upload("""
+                name,field:nope
+                Checkout,x
+                """))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unknown application custom field(s): nope");
+    }
+
+    // ── Alternate formats ────────────────────────────────────────────────────
+
+    private com.faction.clientportal.dto.ApplicationImportResultDto uploadLegacy(String csv) throws IOException {
+        return withLegacyFormat().importCsv(new MockMultipartFile(
+                "file", "apps.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)), "admin");
+    }
+
+    @Test
+    void recognizedFormatIsTranslatedAndCreatesItsCustomFields() throws IOException {
+        var result = uploadLegacy("""
+                Legacy_Name,Legacy_Tier
+                Payroll,Gold
+                """);
+
+        assertThat(result.getFormat()).isEqualTo("Legacy export");
+        assertThat(result.getCreated()).isEqualTo(1);
+        UserDefinedField tier = entityFieldConfigService.getFieldDefinitions(FieldScope.APPLICATION).stream()
+                .filter(f -> f.getVariableName().equals("legacy_tier")).findFirst().orElseThrow();
+        Application app = applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow();
+        assertThat(app.getRegion()).isEqualTo("LATAM");
+        assertThat(app.getFieldValues()).containsEntry(tier.getId(), "Gold");
+
+        // A second upload reuses the field rather than adding another.
+        uploadLegacy("""
+                Legacy_Name,Legacy_Tier
+                Payroll,Silver
+                """);
+        assertThat(entityFieldConfigService.getFieldDefinitions(FieldScope.APPLICATION)).hasSize(1);
+    }
+
+    @Test
+    void templateUploadReportsNoFormat() throws IOException {
+        var result = upload("""
+                name
+                Checkout
+                """);
+        assertThat(result.getFormat()).isNull();
+    }
+
+    /** A format whose rows are "name,status" and whose hook resolves the owner itself. */
+    private ApplicationCsvImportService withProvisioningFormat(AtomicInteger calls, String ownerId) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("provisioningFormat", new ApplicationCsvFormat() {
+            @Override public String name() { return "Provisioning export"; }
+
+            @Override public boolean recognizes(List<String> header) {
+                return header.contains("Prov_Name");
+            }
+
+            @Override public List<List<String>> toTemplate(List<List<String>> rows) {
+                List<List<String>> out = new ArrayList<>();
+                out.add(List.of("name", "status"));
+                for (List<String> row : rows.subList(1, rows.size())) {
+                    out.add(List.of(row.get(0), row.get(1)));
+                }
+                return out;
+            }
+
+            @Override public String provisionOwners(RowValues row, int line,
+                    com.faction.clientportal.dto.ApplicationImportResultDto result) {
+                calls.incrementAndGet();
+                result.addCreatedInternalUser("x");
+                return ownerId;
+            }
+        });
+        return new ApplicationCsvImportService(applicationRepository, organizationRepository,
+                subOrganizationRepository, subOrganizationService, entityFieldConfigService, userRepository,
+                beans.getBeanProvider(ApplicationCsvFormat.class));
+    }
+
+    private com.faction.clientportal.dto.ApplicationImportResultDto uploadProvisioning(
+            ApplicationCsvImportService svc, String csv) throws IOException {
+        return svc.importCsv(new MockMultipartFile(
+                "file", "apps.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)), "admin");
+    }
+
+    @Test
+    void aFormatCanResolveTheRemediationOwnerItself() throws IOException {
+        User owner = user("provowner", "Pro", "Vowner", true);
+        AtomicInteger calls = new AtomicInteger();
+
+        var result = uploadProvisioning(withProvisioningFormat(calls, owner.getId()), """
+                Prov_Name,Prov_Status
+                Payroll,PRODUCTION
+                """);
+
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(calls.get()).isEqualTo(1);
+        assertThat(applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow().getRemediationOwnerId())
+                .isEqualTo(owner.getId());
+        assertThat(result.getCreatedInternalUsers()).containsExactly("x");
+    }
+
+    @Test
+    void provisioningIsSkippedForARowThatFails() throws IOException {
+        User owner = user("provowner", "Pro", "Vowner", true);
+        AtomicInteger calls = new AtomicInteger();
+
+        var result = uploadProvisioning(withProvisioningFormat(calls, owner.getId()), """
+                Prov_Name,Prov_Status
+                Payroll,NOPE
+                """);
+
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(calls.get()).isZero();
+        assertThat(result.getCreatedInternalUsers()).isEmpty();
+    }
+
+    /** Rows are "name,tier[,status]"; the format declares Application Tier as an open dropdown. */
+    private ApplicationCsvImportService withOpenDropdownFormat() {
+        return withOpenDropdownFormat(false);
+    }
+
+    /** With {@code failAfterFields}, provisioning throws: after custom fields are applied, before save. */
+    private ApplicationCsvImportService withOpenDropdownFormat(boolean failAfterFields) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("openFormat", new ApplicationCsvFormat() {
+            @Override public String name() { return "Open dropdown export"; }
+
+            @Override public boolean recognizes(List<String> header) {
+                return header.contains("Open_Name");
+            }
+
+            @Override public List<UserDefinedField> openDropdowns() {
+                return List.of(UserDefinedField.builder()
+                        .variableName("application_tier").displayName("Application Tier")
+                        .fieldType(FieldType.DROPDOWN).build());
+            }
+
+            @Override public List<List<String>> toTemplate(List<List<String>> rows) {
+                List<List<String>> out = new ArrayList<>();
+                out.add(List.of("name", FIELD_COLUMN_PREFIX + "application_tier", "status"));
+                for (List<String> row : rows.subList(1, rows.size())) {
+                    out.add(List.of(row.get(0), row.get(1), row.size() > 2 ? row.get(2) : ""));
+                }
+                return out;
+            }
+
+            @Override public String provisionOwners(RowValues row, int line,
+                    com.faction.clientportal.dto.ApplicationImportResultDto result) {
+                if (failAfterFields) {
+                    throw new IllegalArgumentException("owner provisioning failed");
+                }
+                return null;
+            }
+        });
+        return new ApplicationCsvImportService(applicationRepository, organizationRepository,
+                subOrganizationRepository, subOrganizationService, entityFieldConfigService, userRepository,
+                beans.getBeanProvider(ApplicationCsvFormat.class));
+    }
+
+    private com.faction.clientportal.dto.ApplicationImportResultDto uploadOpen(String csv) throws IOException {
+        return withOpenDropdownFormat().importCsv(new MockMultipartFile(
+                "file", "apps.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8)), "admin");
+    }
+
+    private UserDefinedField storedField(String displayName) {
+        return entityFieldConfigService.getFieldDefinitions(FieldScope.APPLICATION).stream()
+                .filter(f -> f.getDisplayName().equalsIgnoreCase(displayName)).findFirst().orElseThrow();
+    }
+
+    private UserDefinedField addField(UserDefinedField field) {
+        return entityFieldConfigService.ensureFields(FieldScope.APPLICATION, List.of(field), "admin").stream()
+                .filter(f -> f.getVariableName().equals(field.getVariableName())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void titleCaseCapitalizesEveryWord() {
+        assertThat(ApplicationCsvImportService.titleCase("  gold   TIER ")).isEqualTo("Gold Tier");
+    }
+
+    @Test
+    void anOpenDropdownIsCreatedWhenMissing() throws IOException {
+        uploadOpen("""
+                Open_Name,Open_Tier
+                Payroll,tier 1
+                """);
+
+        UserDefinedField tier = storedField("Application Tier");
+        assertThat(tier.getFieldType()).isEqualTo(FieldType.DROPDOWN);
+        assertThat(tier.getDropdownOptions()).containsExactly("Tier 1");
+        assertThat(applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow().getFieldValues())
+                .containsEntry(tier.getId(), "Tier 1");
+    }
+
+    @Test
+    void anOpenDropdownIsFoundByDisplayName() throws IOException {
+        UserDefinedField made = addField(UserDefinedField.builder()
+                .variableName("apptier").displayName("application tier")
+                .fieldType(FieldType.DROPDOWN).dropdownOptions(new ArrayList<>()).build());
+
+        uploadOpen("""
+                Open_Name,Open_Tier
+                Payroll,gold
+                """);
+
+        assertThat(entityFieldConfigService.getFieldDefinitions(FieldScope.APPLICATION)).hasSize(1);
+        assertThat(applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow().getFieldValues())
+                .containsEntry(made.getId(), "Gold");
+    }
+
+    @Test
+    void existingOptionsMatchIgnoringCase() throws IOException {
+        UserDefinedField made = addField(field("application_tier", FieldType.DROPDOWN, "Gold"));
+
+        uploadOpen("""
+                Open_Name,Open_Tier
+                Payroll,gold
+                Billing,GOLD
+                """);
+
+        UserDefinedField tier = storedField("application_tier");
+        assertThat(tier.getDropdownOptions()).containsExactly("Gold");
+        assertThat(applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow().getFieldValues())
+                .containsEntry(made.getId(), "Gold");
+        assertThat(applicationRepository.findByNameIgnoreCase("Billing").orElseThrow().getFieldValues())
+                .containsEntry(made.getId(), "Gold");
+    }
+
+    @Test
+    void twoRowsAddingTheSameNewValueAddOneOption() throws IOException {
+        uploadOpen("""
+                Open_Name,Open_Tier
+                Payroll,silver
+                Billing,SILVER
+                """);
+
+        assertThat(storedField("Application Tier").getDropdownOptions()).containsExactly("Silver");
+    }
+
+    @Test
+    void aTextFieldIsConvertedOnce() throws IOException {
+        UserDefinedField text = addField(UserDefinedField.builder()
+                .variableName("application_tier").displayName("Application Tier")
+                .fieldType(FieldType.STRING).build());
+        for (String[] app : new String[][] {{"One", "tier 2"}, {"Two", "Tier 2"}}) {
+            applicationRepository.save(Application.builder().name(app[0])
+                    .fieldValues(new java.util.HashMap<>(java.util.Map.of(text.getId(), app[1]))).build());
+        }
+
+        uploadOpen("""
+                Open_Name,Open_Tier
+                Three,tier 2
+                """);
+
+        UserDefinedField tier = storedField("Application Tier");
+        assertThat(tier.getFieldType()).isEqualTo(FieldType.DROPDOWN);
+        assertThat(tier.getDropdownOptions()).containsExactly("Tier 2");
+        for (String name : List.of("One", "Two", "Three")) {
+            assertThat(applicationRepository.findByNameIgnoreCase(name).orElseThrow().getFieldValues())
+                    .containsEntry(text.getId(), "Tier 2");
+        }
+    }
+
+    @Test
+    void aFailingRowAddsNoOption() throws IOException {
+        var result = withOpenDropdownFormat(true).importCsv(new MockMultipartFile(
+                "file", "apps.csv", "text/csv", """
+                Open_Name,Open_Tier
+                Payroll,platinum
+                """.getBytes(StandardCharsets.UTF_8)), "admin");
+
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getErrors()).hasSize(1);
+        assertThat(storedField("Application Tier").getDropdownOptions()).isEmpty();
+        assertThat(applicationRepository.findByNameIgnoreCase("Payroll")).isEmpty();
+    }
+
+    @Test
+    void otherDropdownsStayStrict() throws IOException {
+        UserDefinedField strict = addField(field("risk", FieldType.DROPDOWN, "Low"));
+
+        var result = upload("""
+                name,field:risk
+                Payroll,Extreme
+                """);
+
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(storedField(strict.getDisplayName()).getDropdownOptions()).containsExactly("Low");
     }
 }

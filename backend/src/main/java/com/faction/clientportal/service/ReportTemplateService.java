@@ -4,6 +4,7 @@ import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.FieldScope;
 import com.faction.clientportal.model.FieldType;
+import com.faction.clientportal.model.ReportPalette;
 import com.faction.clientportal.model.ReportTemplate;
 import com.faction.clientportal.model.UserDefinedField;
 import com.faction.clientportal.repository.AssessmentRepository;
@@ -149,6 +150,9 @@ public class ReportTemplateService {
             .css(request.getCss() != null && !request.getCss().isBlank()
                     ? request.getCss() : DEFAULT_TEMPLATE_CSS)
             .font(request.getFont())
+            // Seeded rather than left null so a template nobody has opened the colour pickers on
+            // still renders its findings in the same colours the web UI shows.
+            .reportPalette(ReportPalette.defaults())
             .scoringType(request.getScoringType())
             .sections(request.getSections() != null ? new ArrayList<>(request.getSections()) : new ArrayList<>())
             .version(1)
@@ -192,12 +196,19 @@ public class ReportTemplateService {
             ? new ArrayList<>()
             : source.getUserDefinedFields().stream().map(UserDefinedField::copy).collect(Collectors.toCollection(ArrayList::new));
 
+        // Same reasoning as the fields above: a shared palette means recolouring one template
+        // silently recolours the other's reports.
+        ReportPalette palette = source.getReportPalette() == null
+            ? ReportPalette.defaults()
+            : source.getReportPalette().copy();
+
         ReportTemplate clone = ReportTemplate.builder()
             .name(name)
             .description(source.getDescription())
             .assessmentTypeId(source.getAssessmentTypeId())
             .css(source.getCss())
             .font(source.getFont())
+            .reportPalette(palette)
             .scoringType(source.getScoringType())
             .sections(source.getSections() != null ? new ArrayList<>(source.getSections()) : new ArrayList<>())
             .version(1)
@@ -229,6 +240,21 @@ public class ReportTemplateService {
                         saved.getId(), source.getTemplateFileId(), e.getMessage(), e);
             }
         }
+        if (source.getRetestTemplateFileId() != null) {
+            try {
+                byte[] bytes = storageService.downloadBytes(source.getRetestTemplateFileId());
+                String key = "report-templates/" + saved.getId() + "/retest/" + source.getRetestTemplateFileName();
+                storageService.uploadBytes(key, bytes, source.getRetestTemplateFileContentType());
+                saved.setRetestTemplateFileId(key);
+                saved.setRetestTemplateFileName(source.getRetestTemplateFileName());
+                saved.setRetestTemplateFileSize(source.getRetestTemplateFileSize());
+                saved.setRetestTemplateFileContentType(source.getRetestTemplateFileContentType());
+                saved = reportTemplateRepository.save(saved);
+            } catch (Exception e) {
+                log.error("Cloned template {} but failed to copy the retest DOCX from {}: {}",
+                        saved.getId(), source.getRetestTemplateFileId(), e.getMessage(), e);
+            }
+        }
 
         log.info("Cloned report template {} -> {} ({} fields)", source.getName(), saved.getName(), fields.size());
         return ReportTemplateDto.fromEntity(saved);
@@ -241,19 +267,8 @@ public class ReportTemplateService {
         ReportTemplate template = reportTemplateRepository.findById(templateId)
             .orElseThrow(() -> new ResourceNotFoundException("Report template not found with id: " + templateId));
 
-        // Validate file
-        if (file.isEmpty()) {
-            throw new IllegalArgumentException("File is empty");
-        }
-
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException("File size exceeds maximum allowed size of 50MB");
-        }
-
+        validateDocx(file);
         String contentType = file.getContentType();
-        if (!DOCX_CONTENT_TYPE.equals(contentType)) {
-            throw new IllegalArgumentException("File must be a DOCX document. Received: " + contentType);
-        }
 
         // Delete old file from MinIO if one exists
         if (template.getTemplateFileId() != null) {
@@ -276,6 +291,66 @@ public class ReportTemplateService {
         log.info("Uploaded template file for template: {} (key: {})", template.getName(), key);
 
         return ReportTemplateDto.fromEntity(updatedTemplate);
+    }
+
+    /**
+     * Upload the DOCX used for retest reports. Stored under its own {@code retest/} prefix so a
+     * retest document with the same filename as the main one never overwrites it.
+     */
+    public ReportTemplateDto uploadRetestTemplateFile(String templateId, MultipartFile file, String userId) throws IOException {
+        ReportTemplate template = reportTemplateRepository.findById(templateId)
+            .orElseThrow(() -> new ResourceNotFoundException("Report template not found with id: " + templateId));
+
+        validateDocx(file);
+        String contentType = file.getContentType();
+
+        if (template.getRetestTemplateFileId() != null) {
+            deleteStorageFile(template.getRetestTemplateFileId());
+        }
+
+        String key = "report-templates/" + templateId + "/retest/" + file.getOriginalFilename();
+        storageService.uploadBytes(key, file.getBytes(), contentType);
+
+        template.setRetestTemplateFileId(key);
+        template.setRetestTemplateFileName(file.getOriginalFilename());
+        template.setRetestTemplateFileSize(file.getSize());
+        template.setRetestTemplateFileContentType(contentType);
+        template.setLastUpdatedBy(userId);
+        template.setUpdatedAt(LocalDateTime.now());
+
+        ReportTemplate updatedTemplate = reportTemplateRepository.save(template);
+        log.info("Uploaded retest template file for template: {} (key: {})", template.getName(), key);
+
+        return ReportTemplateDto.fromEntity(updatedTemplate);
+    }
+
+    /**
+     * Download the retest template file from MinIO, returning the raw bytes.
+     */
+    public byte[] downloadRetestTemplateFile(String templateId) {
+        ReportTemplate template = reportTemplateRepository.findById(templateId)
+            .orElseThrow(() -> new ResourceNotFoundException("Report template not found with id: " + templateId));
+
+        if (template.getRetestTemplateFileId() == null) {
+            throw new ResourceNotFoundException("Retest template file not found for template: " + templateId);
+        }
+
+        return storageService.downloadBytes(template.getRetestTemplateFileId());
+    }
+
+    private void validateDocx(MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException("File is empty");
+        }
+
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new IllegalArgumentException("File size exceeds maximum allowed size of 50MB");
+        }
+
+        String contentType = file.getContentType();
+        if (!DOCX_CONTENT_TYPE.equals(contentType)) {
+            throw new IllegalArgumentException("File must be a DOCX document. Received: " + contentType);
+        }
     }
 
     /**
@@ -335,6 +410,16 @@ public class ReportTemplateService {
         // Update report font
         if (request.getFont() != null) {
             template.setFont(request.getFont());
+        }
+
+        // Update the colour palette. A null means the edit was not about colours, so the existing
+        // palette stands — the designer posts the whole template on every save, and a CSS change
+        // must not wipe the colours. A template that predates palettes gains the defaults here,
+        // which is the only way an existing template ever acquires one.
+        if (request.getReportPalette() != null) {
+            template.setReportPalette(request.getReportPalette());
+        } else if (template.getReportPalette() == null) {
+            template.setReportPalette(ReportPalette.defaults());
         }
 
         // Update scoring type
@@ -402,6 +487,9 @@ public class ReportTemplateService {
             // Hard delete
             if (template.getTemplateFileId() != null) {
                 deleteStorageFile(template.getTemplateFileId());
+            }
+            if (template.getRetestTemplateFileId() != null) {
+                deleteStorageFile(template.getRetestTemplateFileId());
             }
             reportTemplateRepository.delete(template);
             log.info("Hard deleted report template: {} (no assessments)", template.getName());
@@ -584,7 +672,11 @@ public class ReportTemplateService {
                 !Objects.equals(f1.getDisplayName(), f2.getDisplayName()) ||
                 !Objects.equals(f1.getFieldType(), f2.getFieldType()) ||
                 !Objects.equals(f1.getRequired(), f2.getRequired()) ||
-                !Objects.equals(f1.getDisplayOrder(), f2.getDisplayOrder())) {
+                !Objects.equals(f1.getDisplayOrder(), f2.getDisplayOrder()) ||
+                // Assessments only re-read their fields when the version advances, and the
+                // scheduling form reads this flag from that copy. Null (stored before the flag
+                // existed) and false are the same setting, so re-saving an old field is no change.
+                Boolean.TRUE.equals(f1.getShowInScheduling()) != Boolean.TRUE.equals(f2.getShowInScheduling())) {
                 return false;
             }
         }

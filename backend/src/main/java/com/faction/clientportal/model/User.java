@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
@@ -91,6 +91,20 @@ public class User {
     @Builder.Default
     @JdbcTypeCode(SqlTypes.JSON)
     private List<String> subOrganizationIds = new ArrayList<>();
+
+    /** The roles this user most recently viewed the app as, newest first, at most three. */
+    @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
+    private List<RecentAssumption> recentAssumedRoles = new ArrayList<>();
+
+    /**
+     * True only on the detached copy {@code EffectiveUserService} builds while a super admin views
+     * the app as a client role. Never stored. Access checks ignore this user's own application
+     * assignments when it is set, so the view is always the full membership of the chosen
+     * organization.
+     */
+    @Transient
+    private boolean assumedExternalView;
 
     /**
      * Builder shorthand kept for the many callers that put a user in one organization. Not an

@@ -62,6 +62,21 @@ public class ReportTemplate {
     private String font;
 
     /**
+     * What each painted colour sentinel resolves to — the severity, likelihood, impact and
+     * user-defined field colours this template's reports are rendered in.
+     *
+     * <p>A presentation setting like {@link #css} and {@link #font}, and edited in the same place.
+     * It used to live inside the DOCX as {@code ${color …}} marker paragraphs keyed on the
+     * displayed severity label, which meant renaming a severity silently returned every finding to
+     * black, and changing a colour meant opening Word.
+     *
+     * <p>Null on a template created before this existed; every sentinel then resolves to black on
+     * white, and saving the template from the designer seeds it.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    private ReportPalette reportPalette;
+
+    /**
      * S3/MinIO file ID reference for the DOCX template file
      */
     private String templateFileId;
@@ -80,6 +95,27 @@ public class ReportTemplate {
      * Content type of the template file (should be application/vnd.openxmlformats-officedocument.wordprocessingml.document)
      */
     private String templateFileContentType;
+
+    /**
+     * S3/MinIO file ID reference for the DOCX used for retest reports. Optional: it shares this
+     * template's CSS, sections, fields and palette, and only the document layout differs.
+     */
+    private String retestTemplateFileId;
+
+    /**
+     * Original filename of the uploaded retest DOCX file
+     */
+    private String retestTemplateFileName;
+
+    /**
+     * Size of the retest template file in bytes
+     */
+    private Long retestTemplateFileSize;
+
+    /**
+     * Content type of the retest template file
+     */
+    private String retestTemplateFileContentType;
 
     /**
      * Scoring type used for vulnerabilities: NATIVE, CVSS_31, or CVSS_40

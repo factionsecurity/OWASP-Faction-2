@@ -1,10 +1,12 @@
 package com.faction.clientportal.config;
 
 import com.faction.clientportal.security.ApiKeyAuthenticationFilter;
+import com.faction.clientportal.security.AssumedReadOnlyFilter;
 import com.faction.clientportal.security.JwtAuthenticationFilter;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.security.RequiresPermissionAuthorizationManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.aop.Advisor;
 import org.springframework.aop.Pointcut;
 import org.springframework.aop.support.Pointcuts;
@@ -38,6 +40,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ApiKeyAuthenticationFilter apiKeyAuthenticationFilter;
+    private final AssumedReadOnlyFilter assumedReadOnlyFilter;
     private final CorsConfigurationSource corsConfigurationSource;
 
     @Bean
@@ -67,6 +70,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/email/unsubscribe").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        // Metrics for the scraper. EndpointRequest matches only on the management port
+                        // (management.server.port), which nginx never proxies; on server.port the endpoint
+                        // does not exist.
+                        .requestMatchers(EndpointRequest.to("prometheus")).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/status").permitAll()
                         // The sign-in page paints its logo and background before anyone
                         // has a session, so branding reads cannot require a token. Writes
@@ -82,7 +89,8 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(apiKeyAuthenticationFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(apiKeyAuthenticationFilter, JwtAuthenticationFilter.class)
+                .addFilterAfter(assumedReadOnlyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

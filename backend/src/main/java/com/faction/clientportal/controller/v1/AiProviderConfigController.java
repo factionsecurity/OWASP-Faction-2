@@ -18,10 +18,12 @@ import com.faction.clientportal.service.AiProviderConfigService;
 import com.faction.clientportal.service.WebSearchConfigService;
 import com.faction.clientportal.service.AiAnonymizationConfigService;
 import com.faction.clientportal.service.ai.AiTokenUsageService;
+import com.faction.clientportal.service.ai.DelegatedAiRunner;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -46,6 +48,14 @@ public class AiProviderConfigController {
                     + "masked — the stored secret is never sent back.")
     public ResponseEntity<JsonApiResponse<List<AiProviderConfigDto>>> getProviders() {
         return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.getProviders()));
+    }
+
+    @GetMapping("/delegated-kinds")
+    @RequiresPermission({Permission.AI_CONFIG_READ, Permission.AI_CONFIG_WRITE})
+    @Operation(summary = "List delegated AI provider kinds",
+            description = "Delegated providers this edition offers. Empty when there are none.")
+    public ResponseEntity<JsonApiResponse<List<DelegatedAiRunner.Kind>>> getDelegatedKinds() {
+        return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.getDelegatedKinds()));
     }
 
     @GetMapping("/web-search")
@@ -95,14 +105,34 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success("AI provider deleted", null));
     }
 
+    @PutMapping("/{id}/default")
+    @RequiresPermission(Permission.AI_CONFIG_WRITE)
+    @Operation(summary = "Make an AI provider the default",
+            description = "Ask AI, title suggestions and prompts set to \"Default provider\" use this provider. "
+                    + "Clears the default from any other provider: at most one is the default. The provider must "
+                    + "be enabled; delegated providers qualify.")
+    public ResponseEntity<JsonApiResponse<AiProviderConfigDto>> makeDefault(@PathVariable String id) {
+        return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.makeDefault(id)));
+    }
+
+    @DeleteMapping("/{id}/default")
+    @RequiresPermission(Permission.AI_CONFIG_WRITE)
+    @Operation(summary = "Clear the default AI provider",
+            description = "Removes this provider's default flag. With no explicit default, the first enabled "
+                    + "provider by name that has a default model is used, else the first enabled one.")
+    public ResponseEntity<JsonApiResponse<AiProviderConfigDto>> clearDefault(@PathVariable String id) {
+        return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.clearDefault(id)));
+    }
+
     @PostMapping("/test")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Test an AI provider",
             description = "Sends a probe request to the supplied provider settings and reports whether the "
                     + "credentials and model answer. Nothing is saved.")
     public ResponseEntity<JsonApiResponse<TestAiProviderResponse>> testProvider(
-            @RequestBody TestAiProviderRequest request) {
-        return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.testProvider(request)));
+            @RequestBody TestAiProviderRequest request, Authentication authentication) {
+        return ResponseEntity.ok(JsonApiResponse.success(
+                aiProviderConfigService.testProvider(request, authentication.getName())));
     }
 
     @GetMapping("/anonymization")

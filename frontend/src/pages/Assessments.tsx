@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { initialSearchFromUrl } from '../utils/searchParam';
 import { Eye, Download, AlertCircle } from 'lucide-react';
-import { assessmentsApi, applicationsApi, assessmentTypesApi, workflowConfigApi } from '../api';
+import { assessmentsApi, applicationsApi, assessmentTypesApi } from '../api';
 import type {
   Assessment,
   Application,
@@ -12,25 +13,16 @@ import SearchableSelect, { MultiSelect, SelectOption } from '../components/Searc
 import { Button, Badge, FormLabel, Input, Checkbox } from '../components';
 import { usePermissions } from '../utils/permissions';
 import Page from '../components/Page';
-import { usePersistedState } from '../hooks/usePersistedState';
+import { useWorkflowsContext } from '../context/WorkflowsContext';
+import { colorFor, statusLabel, mergedStatusNames, workflowsForSelectedTypes } from '../utils/workflowLookup';
 import './Assessments.css';
-
-const STATUS_COLORS: Record<string, 'success' | 'warning' | 'info' | 'danger' | 'secondary'> = {
-  DRAFT: 'secondary',
-  IN_PROGRESS: 'info',
-  ON_HOLD: 'warning',
-  PENDING_REVIEW: 'info',
-  COMPLETED: 'success',
-  APPROVED: 'success',
-  ARCHIVED: 'secondary',
-};
-
-// localStorage key for this table's saved search, filters, sort and paging.
-const TABLE_KEY = 'assessments';
 
 export default function Assessments() {
   const navigate = useNavigate();
+  // Present when the sidebar's assessment type menu routed here: this page is then that one type.
+  const { typeId } = useParams<{ typeId?: string }>();
   const { hasAnyPermission } = usePermissions();
+  const { workflows } = useWorkflowsContext();
 
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,22 +32,20 @@ export default function Assessments() {
   // Reference data
   const [applications, setApplications] = useState<Application[]>([]);
   const [assessmentTypes, setAssessmentTypes] = useState<AssessmentType[]>([]);
-  const [statusColors, setStatusColors] = useState<Record<string, string>>({});
-  const [wfStatuses, setWfStatuses] = useState<string[]>([]);
 
-  const [pagination, setPagination] = usePersistedState<PaginationInfo>(TABLE_KEY, 'pagination', {
+  const [pagination, setPagination] = useState<PaginationInfo>({
     page: 0,
     pageSize: 10,
     total: 0,
     totalPages: 0,
   });
 
-  const [sort, setSort] = usePersistedState<SortState | null>(TABLE_KEY, 'sort', null);
+  const [sort, setSort] = useState<SortState | null>(null);
 
   // Applied filters — what actually drives the query. Inline filters (search, application, type,
   // status) write here directly (live-apply); advanced filters land here only on Apply.
-  const [filters, setFilters] = usePersistedState(TABLE_KEY, 'filters', {
-    search: '',
+  const [filters, setFilters] = useState({
+    search: initialSearchFromUrl(),
     startDateFrom: '',
     startDateTo: '',
     endDateFrom: '',
@@ -86,14 +76,45 @@ export default function Assessments() {
     () => applications.map((a) => ({ value: a.id, label: a.name })), [applications]);
   const typeOptions: SelectOption[] = useMemo(
     () => assessmentTypes.map((t) => ({ value: t.id, label: t.name })), [assessmentTypes]);
-  const statusOptions: SelectOption[] = useMemo(
-    () => wfStatuses.map((s) => ({ value: s, label: s })), [wfStatuses]);
+  // On a type's own page the type is the page, not a filter: it drives the query, the export and
+  // the status narrowing, and the type selector is hidden as redundant.
+  const queriedTypeIds = useMemo(
+    () => (typeId ? [typeId] : filters.assessmentTypeIds),
+    [typeId, filters.assessmentTypeIds]);
+  // Statuses follow the selected types: none selected offers every active workflow's statuses, as
+  // before; types selected offer only the statuses of the workflows those types run on.
+  const statusOptions: SelectOption[] = useMemo(() => {
+    const offered = workflowsForSelectedTypes(
+      workflows, assessmentTypes, queriedTypeIds, workflows.filter((w) => !w.archived));
+    return mergedStatusNames(offered).map((s) => ({ value: s, label: s }));
+  }, [workflows, assessmentTypes, queriedTypeIds]);
+
+  // A link to a type that has since been retired or deleted falls back to the full list. The
+  // alternative is a table that is permanently empty and never says why. Waits for the types to
+  // load, or it would redirect on every visit before the first response arrives.
+  useEffect(() => {
+    if (!typeId || assessmentTypes.length === 0) return;
+    const match = assessmentTypes.find((type) => type.id === typeId);
+    if (!match || !match.active) navigate('/assessments', { replace: true });
+  }, [typeId, assessmentTypes, navigate]);
 
   // ── Zone 2: inline filters apply immediately ───────────────────────────────
   const applyInline = (patch: Partial<typeof filters>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
     setPagination((prev) => ({ ...prev, page: 0 }));
   };
+
+  // Drop selected statuses the list no longer offers. MultiSelect labels a lone selection it can't
+  // find among its options as the placeholder ("All Statuses") while still filtering by it, so a
+  // stale selection would empty the table behind a label claiming no status filter at all.
+  // Waits for types and workflows: until both load the list offers nothing, and pruning in that
+  // window would clear every selected status.
+  useEffect(() => {
+    if (assessmentTypes.length === 0 || workflows.length === 0) return;
+    const offered = new Set(statusOptions.map((o) => o.value));
+    if (filters.statuses.every((s) => offered.has(s))) return;
+    applyInline({ statuses: filters.statuses.filter((s) => offered.has(s)) });
+  }, [statusOptions, filters.statuses, assessmentTypes.length, workflows.length]);
 
   // ── Zone 3: advanced panel stages in `draft`, commits on Apply ─────────────
   const applyAdvanced = () => {
@@ -168,7 +189,7 @@ export default function Assessments() {
         assignedToMe: filters.assignedToMe,
         statuses: filters.statuses,
         applicationId: filters.applicationId || undefined,
-        assessmentTypeIds: filters.assessmentTypeIds,
+        assessmentTypeIds: queriedTypeIds,
         sort: sortParam(sort),
       });
 
@@ -205,13 +226,6 @@ export default function Assessments() {
     } catch (err) {
       console.error('Failed to load reference data:', err);
     }
-
-    workflowConfigApi.getConfig().then(res => {
-      if (res.success && res.data) {
-        if (res.data.statusColors) setStatusColors(res.data.statusColors);
-        if (res.data.statuses) setWfStatuses(res.data.statuses);
-      }
-    }).catch(() => {});
   };
 
   const handleViewClick = (assessment: Assessment) => {
@@ -225,7 +239,7 @@ export default function Assessments() {
       // multi-select has exactly one, otherwise export unfiltered on that dimension.
       const blob = await assessmentsApi.exportToCsv({
         applicationId: filters.applicationId || undefined,
-        assessmentTypeId: filters.assessmentTypeIds.length === 1 ? filters.assessmentTypeIds[0] : undefined,
+        assessmentTypeId: queriedTypeIds.length === 1 ? queriedTypeIds[0] : undefined,
         status: filters.statuses.length === 1 ? filters.statuses[0] : undefined,
         name: filters.search || undefined,
       });
@@ -330,10 +344,10 @@ export default function Assessments() {
       sortKey: 'status',
       accessor: 'status',
       render: (assessment) => {
-        const custom = statusColors[assessment.status];
+        const custom = colorFor(workflows, assessment.workflowId, assessment.status);
         return (
-          <Badge variant={custom ? undefined : STATUS_COLORS[assessment.status]} customColor={custom}>
-            {assessment.status.replace('_', ' ')}
+          <Badge variant={custom ? undefined : 'secondary'} customColor={custom}>
+            {statusLabel(workflows, assessment.workflowId, assessment.status)}
           </Badge>
         );
       },
@@ -407,13 +421,15 @@ export default function Assessments() {
               options={appOptions}
               placeholder="All Applications"
             />
-            <MultiSelect
-              selected={filters.assessmentTypeIds}
-              onChange={(vals) => applyInline({ assessmentTypeIds: vals })}
-              options={typeOptions}
-              placeholder="All Types"
-              searchable={false}
-            />
+            {!typeId && (
+              <MultiSelect
+                selected={filters.assessmentTypeIds}
+                onChange={(vals) => applyInline({ assessmentTypeIds: vals })}
+                options={typeOptions}
+                placeholder="All Types"
+                searchable={false}
+              />
+            )}
             <MultiSelect
               selected={filters.statuses}
               onChange={(vals) => applyInline({ statuses: vals })}

@@ -20,12 +20,12 @@ import {
   Toast,
 } from '../components';
 import Page from '../components/Page';
-import { usePersistedState } from '../hooks/usePersistedState';
 import { usePermissions } from '../utils/permissions';
+import { useEdition } from '../context/EditionContext';
+import { McpConnectCard } from '@enterprise';
 import './MyApiKeys.css';
 
 const PAGE_SIZE = 10;
-const TABLE_KEY = 'myApiKeys';
 
 function formatDate(value?: string): string {
   if (!value) return '—';
@@ -45,6 +45,7 @@ export default function MyApiKeys() {
   const { hasPermission } = usePermissions();
   const canCreate = hasPermission('apikeys:create:self');
   const canRevoke = hasPermission('apikeys:delete:self');
+  const { hasFeature } = useEdition();
 
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,10 +53,10 @@ export default function MyApiKeys() {
   const [toast, setToast] = useState<string | null>(null);
 
   // Client-side paging/search — a user's own key list is small and returned unpaginated.
-  const [search, setSearch] = usePersistedState(TABLE_KEY, 'search', '');
-  const [page, setPage] = usePersistedState(TABLE_KEY, 'page', 0);
-  const [sort, setSort] = usePersistedState<SortState | null>(TABLE_KEY, 'sort', null);
-  const [pageSize, setPageSize] = usePersistedState(TABLE_KEY, 'pageSize', PAGE_SIZE);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [sort, setSort] = useState<SortState | null>(null);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
   // Create dialog
   const [showCreate, setShowCreate] = useState(false);
@@ -236,6 +237,8 @@ export default function MyApiKeys() {
       </div>
 
       {loadError && <ErrorMessage>{loadError}</ErrorMessage>}
+
+      {hasFeature('mcp_server') && <McpConnectCard />}
 
       <DataTable
         columns={columns}

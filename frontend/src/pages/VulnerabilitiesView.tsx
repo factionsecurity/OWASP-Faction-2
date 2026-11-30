@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { initialSearchFromUrl } from '../utils/searchParam';
 import { Download, Eye, RefreshCw } from 'lucide-react';
-import { assessmentsApi, applicationsApi, organizationsApi, vulnerabilitiesApi, workflowConfigApi } from '../api';
-import type { Assessment, RemediationStage, Vulnerability, VulnerabilityListItem } from '../types';
+import { assessmentsApi, applicationsApi, organizationsApi, vulnerabilitiesApi } from '../api';
+import type { Assessment, Vulnerability, VulnerabilityListItem } from '../types';
 import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } from '../components/DataTable';
 import { Badge, Button, SeverityBadge, IconButton, ActionButtons, FormLabel, Checkbox, Input } from '../components';
 import SearchableSelect, { MultiSelect, SelectOption } from '../components/SearchableSelect';
@@ -10,16 +11,14 @@ import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
 import type { VulnSummaryFilters } from '../components/VulnSummaryPanel';
 import { DEFAULT_VULN_STATUSES, vulnStatusBadgeVariant } from '../utils/vulnStatus';
 import { usePermissions } from '../utils/permissions';
+import { useWorkflowsContext } from '../context/WorkflowsContext';
+import { mergedVulnerabilityStatuses, mergedStageNames, stageIdForName } from '../utils/workflowLookup';
 import './Applications.css';
 import { useTerminology } from '../context/TerminologyContext';
-import { usePersistedState } from '../hooks/usePersistedState';
 
 const PAGE_SIZE = 10; // must match a DataTable page-size option (10/25/50/100)
 // App/assessment dropdowns default to a starter list; typing server-searches the rest.
 const OPTION_LIMIT = 250;
-// localStorage key for the saved search, filters, sort and paging. Shared by the /vulnerabilities
-// route and the Applications "All Vulnerabilities" tab — both render the same unscoped list.
-const TABLE_KEY = 'vulnerabilities';
 
 const formatAssessmentLabel = (a: Assessment): SelectOption => {
   const raw = a.startDate ?? a.createdAt;
@@ -52,44 +51,55 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // it on the account flag, so the panel must open read-only for them too.
   const canEditVulns = userPerms.canEditVulnerabilities && !isExternal;
 
+  const { workflows } = useWorkflowsContext();
   const [vulns, setVulns] = useState<VulnerabilityListItem[]>([]);
-  const [remediationStages, setRemediationStages] = useState<RemediationStage[]>([]);
   const [total, setTotal] = useState(0);
-  const [pageSize, setPageSize] = usePersistedState(TABLE_KEY, 'pageSize', PAGE_SIZE);
-  // Starts true so DataTable doesn't clamp a restored page against the empty pre-load total.
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  // Starts true so DataTable doesn't clamp the page against the empty pre-load total.
   const [loading, setLoading] = useState(true);
-  const [configuredStatuses, setConfiguredStatuses] = useState<string[]>(DEFAULT_VULN_STATUSES);
+  // Off by default: an archived workflow's statuses still stay filterable on request, but
+  // shouldn't clutter the everyday dropdown. Coloring a row still always uses the full
+  // `workflows` list — an archived workflow's rows still need their colors resolved.
+  const [includeArchivedWorkflows, setIncludeArchivedWorkflows] = useState(false);
+  // Built-ins plus every workflow's configured statuses, merged — the built-ins are still
+  // built in, they just aren't part of `mergedVulnerabilityStatuses`.
+  const configuredStatuses = [
+    ...DEFAULT_VULN_STATUSES,
+    ...mergedVulnerabilityStatuses(includeArchivedWorkflows ? workflows : workflows.filter(w => !w.archived))
+      .filter(s => !DEFAULT_VULN_STATUSES.includes(s)),
+  ];
 
   // Filters
-  const [search, setSearch] = usePersistedState(TABLE_KEY, 'search', '');
-  const [showClosed, setShowClosed] = usePersistedState(TABLE_KEY, 'showClosed', false);
-  const [filterSeverities, setFilterSeverities] = usePersistedState<string[]>(TABLE_KEY, 'severities', []);
-  const [filterOrganizationIds, setFilterOrganizationIds] = usePersistedState<string[]>(TABLE_KEY, 'organizationIds', []);
-  const [filterApplicationId, setFilterApplicationId] = usePersistedState(TABLE_KEY, 'applicationId', '');
-  const [filterAssessmentId, setFilterAssessmentId] = usePersistedState(TABLE_KEY, 'assessmentId', '');
+  const [search, setSearch] = useState(initialSearchFromUrl);
+  // Open and closed findings are both listed by default; unticking Show Closed narrows to open ones.
+  const [showClosed, setShowClosed] = useState(true);
+  const [filterSeverities, setFilterSeverities] = useState<string[]>([]);
+  const [filterOrganizationIds, setFilterOrganizationIds] = useState<string[]>([]);
+  const [filterApplicationId, setFilterApplicationId] = useState('');
+  const [filterAssessmentId, setFilterAssessmentId] = useState('');
   // Opened-date range (date-only YYYY-MM-DD). Advanced filter — applied set below.
-  const [filterOpenedFrom, setFilterOpenedFrom] = usePersistedState(TABLE_KEY, 'openedFrom', '');
-  const [filterOpenedTo, setFilterOpenedTo] = usePersistedState(TABLE_KEY, 'openedTo', '');
+  const [filterOpenedFrom, setFilterOpenedFrom] = useState('');
+  const [filterOpenedTo, setFilterOpenedTo] = useState('');
   // Assessment, Opened range and Show Closed live in the advanced panel — staged here until Apply.
   const [draftAssessmentId, setDraftAssessmentId] = useState('');
-  const [draftShowClosed, setDraftShowClosed] = useState(false);
+  const [draftShowClosed, setDraftShowClosed] = useState(true);
   const [draftOpenedFrom, setDraftOpenedFrom] = useState('');
   const [draftOpenedTo, setDraftOpenedTo] = useState('');
-  const [filterStatuses, setFilterStatuses] = usePersistedState<string[]>(TABLE_KEY, 'statuses', []);
-  const [tablePage, setTablePage] = usePersistedState(TABLE_KEY, 'page', 0);
-  const [sort, setSort] = usePersistedState<SortState | null>(TABLE_KEY, 'sort', null);
+  const [filterStatuses, setFilterStatuses] = useState<string[]>([]);
+  const [tablePage, setTablePage] = useState(0);
+  const [sort, setSort] = useState<SortState | null>(null);
   const [exporting, setExporting] = useState(false);
 
   // Dropdown options (org loaded fully; app/assessment server-searched)
   const [orgOptions, setOrgOptions] = useState<SelectOption[]>([]);
   const [appOptions, setAppOptions] = useState<SelectOption[]>([]);
   const [appLoading, setAppLoading] = useState(false);
-  // Labels for selected ids are saved with the filters, so a restored app/assessment shows its
-  // name rather than its id when it falls outside the starter option list.
-  const [appLabels, setAppLabels] = usePersistedState<Record<string, string>>(TABLE_KEY, 'appLabels', {});
+  // Labels for selected ids, so a selected app/assessment shows its name rather than its id
+  // when it falls outside the starter option list.
+  const [appLabels, setAppLabels] = useState<Record<string, string>>({});
   const [assessmentOptions, setAssessmentOptions] = useState<SelectOption[]>([]);
   const [assessmentLoading, setAssessmentLoading] = useState(false);
-  const [assessmentLabels, setAssessmentLabels] = usePersistedState<Record<string, string>>(TABLE_KEY, 'assessmentLabels', {});
+  const [assessmentLabels, setAssessmentLabels] = useState<Record<string, string>>({});
 
   // Retest multi-select + detail drawer. Keyed by id → row so the selection survives paging
   // (the current page's `vulns` no longer holds every selected row once you page away).
@@ -161,14 +171,9 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   useEffect(() => { setDraftOpenedFrom(filterOpenedFrom); }, [filterOpenedFrom]);
   useEffect(() => { setDraftOpenedTo(filterOpenedTo); }, [filterOpenedTo]);
 
-  // One-time: statuses config, all organizations, default app/assessment option lists.
+  // One-time: all organizations, default app/assessment option lists. Statuses and stage columns
+  // come from WorkflowsContext instead of a one-time fetch.
   useEffect(() => {
-    workflowConfigApi.getConfig().then(res => {
-      const custom = res.success && res.data ? (res.data.vulnerabilityStatuses || []) : [];
-      setConfiguredStatuses([...DEFAULT_VULN_STATUSES, ...custom.filter(s => !DEFAULT_VULN_STATUSES.includes(s))]);
-      setRemediationStages(res.success && res.data ? (res.data.remediationStages || []) : []);
-    }).catch(() => { setConfiguredStatuses(DEFAULT_VULN_STATUSES); setRemediationStages([]); });
-
     organizationsApi.getAll(0, 1000)
       .then(r => setOrgOptions((r.data || []).map(o => ({ value: o.id, label: o.name }))))
       .catch(() => setOrgOptions([]));
@@ -241,7 +246,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const clearAllFilters = () => {
     setFilterOrganizationIds([]); setFilterSeverities([]); setFilterApplicationId('');
     setFilterAssessmentId(''); setDraftAssessmentId(''); setFilterStatuses([]);
-    setShowClosed(false); setDraftShowClosed(false);
+    setShowClosed(true); setDraftShowClosed(true);
     setFilterOpenedFrom(''); setFilterOpenedTo(''); setDraftOpenedFrom(''); setDraftOpenedTo('');
     setTablePage(0);
   };
@@ -265,10 +270,10 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       onRemove: () => { setFilterAssessmentId(''); setDraftAssessmentId(''); setTablePage(0); },
     });
   }
-  if (showClosed) {
+  if (!showClosed) {
     filterChips.push({
-      key: 'showClosed', label: 'Show closed',
-      onRemove: () => { setShowClosed(false); setDraftShowClosed(false); setTablePage(0); },
+      key: 'openOnly', label: 'Open only',
+      onRemove: () => { setShowClosed(true); setDraftShowClosed(true); setTablePage(0); },
     });
   }
 
@@ -306,14 +311,20 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     });
   };
 
-  // Auto-open the drawer when a notification deep-links ?vuln=. The link carries only the vuln id
-  // (no assessment), so we resolve it server-side by id — which also works for links already sent.
-  const autoOpenDoneRef = useRef(false);
+  // Auto-open the drawer when a notification or global search deep-links ?vuln=. The link carries
+  // only the vuln id (no assessment), so we resolve it server-side by id — which also works for
+  // links already sent. Tracked per id, not once per visit: global search can deep-link here again
+  // while this page is already open. The param is removed once read, which resets the tracking, so
+  // the same finding can be opened again later; the ref only stops a double run of one link.
+  const autoOpenedVulnRef = useRef<string | null>(null);
   useEffect(() => {
-    if (autoOpenDoneRef.current) return;
     const vulnId = searchParams.get('vuln');
-    if (!vulnId) return;
-    autoOpenDoneRef.current = true;
+    if (!vulnId) {
+      autoOpenedVulnRef.current = null;
+      return;
+    }
+    if (autoOpenedVulnRef.current === vulnId) return;
+    autoOpenedVulnRef.current = vulnId;
     vulnerabilitiesApi.getByIdGlobal(vulnId)
       .then(res => { if (res.data) handleView(res.data); })
       .catch(() => { /* out of scope / not found — leave the drawer closed */ });
@@ -423,18 +434,23 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     { header: 'Assessment', sortKey: 'assessmentName', render: (v) => <span>{v.assessmentName || '-'}</span> },
     { header: organizationSingular, sortKey: 'organizationName', render: (v) => <span>{v.organizationName || '-'}</span> },
     { header: 'Opened', sortKey: 'openedAt', render: (v) => v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-' },
-    // One column per configured non-terminal remediation stage, shown only when a row on this
-    // page carries that stage's date (the terminal stage IS the Closed column). The header is
-    // the stage name exactly as configured — nothing prepended, since names are often already
-    // phrases like "Closed in Dev".
-    ...remediationStages.slice(0, -1)
-      .filter(stage => vulns.some(v => v.stageCompletions?.[stage.id]))
-      .map((stage): Column<VulnerabilityListItem> => ({
-        header: stage.name,
-        sortKey: `stage:${stage.id}`,
-        render: (v) => v.stageCompletions?.[stage.id]
-          ? new Date(v.stageCompletions[stage.id]).toLocaleDateString()
-          : '-',
+    // One column per non-terminal remediation stage name across every workflow, shown only when a
+    // row on this page carries that stage's date (the terminal stage IS the Closed column). Each
+    // row resolves the stage id from its OWN assessment's workflow — a column is a name, but
+    // `stageCompletions` is keyed by stage id, and different workflows can use different ids for
+    // stages of the same name (or have no such stage at all, which renders an empty cell).
+    ...mergedStageNames(workflows)
+      .filter(stageName => vulns.some(v => {
+        const stageId = stageIdForName(workflows, v.workflowId, stageName);
+        return stageId && v.stageCompletions?.[stageId];
+      }))
+      .map((stageName): Column<VulnerabilityListItem> => ({
+        header: stageName,
+        render: (v) => {
+          const stageId = stageIdForName(workflows, v.workflowId, stageName);
+          const completion = stageId ? v.stageCompletions?.[stageId] : undefined;
+          return completion ? new Date(completion).toLocaleDateString() : '-';
+        },
       })),
     { header: 'Closed', sortKey: 'closedAt', render: (v) => v.closedAt ? new Date(v.closedAt).toLocaleDateString() : '-' },
     {
@@ -494,6 +510,14 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         searchable={false}
         placeholder="All Statuses"
       />
+      <label className="vulns-include-archived-workflows">
+        <input
+          type="checkbox"
+          checked={includeArchivedWorkflows}
+          onChange={(e) => setIncludeArchivedWorkflows(e.target.checked)}
+        />
+        Include archived workflows
+      </label>
       <Button
         variant="secondary"
         icon={Download}
@@ -580,7 +604,6 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         allowStatusEdit={canEditVulns}
         allowFieldEdit={canEditVulns}
         showException={true}
-        configuredStatuses={configuredStatuses}
         onVulnUpdate={handleVulnUpdate}
         onScheduleRetest={() => {
           if (selectedVuln) {

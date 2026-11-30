@@ -4,7 +4,6 @@ import com.faction.clientportal.dto.SubOrganizationDto;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.Organization;
 import com.faction.clientportal.model.SubOrganization;
-import com.faction.clientportal.model.User;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.SubOrganizationRepository;
@@ -123,18 +122,14 @@ public class SubOrganizationService {
             return null;
         }
         if (authorities.contains("organizations:read:owned")) {
-            return accessScopeService.ownedOrganizationIds(resolveUserId(authentication));
+            return accessScopeService.currentUser(authentication)
+                    .map(accessScopeService::ownedOrganizationIds)
+                    .orElse(Set.of());
         }
         if (authorities.contains("organizations:read:org")) {
             return accessScopeService.visibleOrganizationIds(accessScopeService.resolveOrgAccess(authentication));
         }
         return Set.of();
-    }
-
-    private String resolveUserId(Authentication authentication) {
-        return userRepository.findByUsername(authentication.getName())
-                .map(User::getId)
-                .orElse(authentication.getName());
     }
 
     public SubOrganizationDto create(String organizationId, SubOrganizationDto.Request request, String userId) {

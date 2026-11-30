@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -44,6 +45,54 @@ public class JwtTokenProvider {
                 .expiration(validity)
                 .signWith(secretKey)
                 .compact();
+    }
+
+    /**
+     * Token for a super admin viewing the app as another role. Carries only the
+     * given authorities and never outlives {@code notAfter}.
+     */
+    public String generateAssumedToken(String username, Collection<String> authorities,
+                                       AssumedRole assumed, Date notAfter) {
+        Date now = new Date();
+        Date validity = new Date(Math.min(now.getTime() + validityInMilliseconds, notAfter.getTime()));
+
+        var builder = Jwts.builder()
+                .subject(username)
+                .claim("authorities", List.copyOf(authorities))
+                .claim("assumedRoleId", assumed.roleId());
+        if (assumed.organizationId() != null) {
+            builder.claim("assumedOrgId", assumed.organizationId());
+        }
+        if (assumed.subOrganizationId() != null) {
+            builder.claim("assumedSubOrgId", assumed.subOrganizationId());
+        }
+        return builder.issuedAt(now)
+                .expiration(validity)
+                .signWith(secretKey)
+                .compact();
+    }
+
+    public Optional<AssumedRole> getAssumedRole(String token) {
+        Claims claims = parseClaims(token);
+        String roleId = claims.get("assumedRoleId", String.class);
+        if (roleId == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new AssumedRole(roleId,
+                claims.get("assumedOrgId", String.class),
+                claims.get("assumedSubOrgId", String.class)));
+    }
+
+    public Date getExpiration(String token) {
+        return parseClaims(token).getExpiration();
+    }
+
+    private Claims parseClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     public boolean validateToken(String token) {

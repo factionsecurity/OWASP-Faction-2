@@ -48,7 +48,33 @@ public enum Feature {
      * own check. The report generator additionally ignores section data in this edition,
      * so a database that once ran the overlay still produces a whole report.
      */
-    REPORT_SECTIONS("report_sections", "Report Sections");
+    REPORT_SECTIONS("report_sections", "Report Sections"),
+
+    /**
+     * Creating and copying workflows beyond Default Workflow. Editing an existing workflow's
+     * settings is open source; only bringing a new one into existence is gated.
+     */
+    CUSTOM_WORKFLOWS("custom_workflows", "Custom Workflows"),
+
+    /**
+     * The built-in MCP server: AI clients (Claude Code, Cursor, VS Code…) connect to
+     * {@code /api/mcp} with a personal API key and act as that user.
+     */
+    MCP_SERVER("mcp_server", "MCP Server"),
+
+    /**
+     * Team scheduling: the Engagements "By User" timeline (one row per person with their
+     * assessments laid across the days) plus team availability — time off, scheduling blocks,
+     * regional holiday calendars, and the unavailability warnings shown when scheduling an
+     * assessor. The single-calendar views and assessment-clash detection stay open source.
+     */
+    TEAM_SCHEDULING("team_scheduling", "Team Scheduling"),
+
+    /**
+     * Custom fields recorded on each user: an administrator defines them under User Config,
+     * and whoever can edit a user fills in that user's values.
+     */
+    USER_FIELDS("user_fields", "User Custom Fields");
 
     private final String key;
     private final String displayName;

@@ -12,4 +12,9 @@ public class AskAiRequest {
     private String question;
     /** Current editor content (HTML), passed to the model as context */
     private String currentText;
+    /**
+     * True when the editor adds the answer below its current content instead of replacing it,
+     * so the model must write only the new content.
+     */
+    private boolean appendResult;
 }

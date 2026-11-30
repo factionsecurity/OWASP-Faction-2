@@ -10,9 +10,35 @@
  * feature is unavailable — so a stub that drew its own placeholder would be a second,
  * inconsistent version of that screen. Returning null keeps one upgrade experience.
  */
+import { forwardRef } from 'react';
+import type { AiConfigExtraSectionsProps, ApplicationExtraSectionsProps, AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, DelegatedAiActionProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
+
 const Unavailable = () => null;
 
 export const SsoConfig = Unavailable;
 export const BrandingPage = Unavailable;
 export const InboundEmailConfigPage = Unavailable;
 export const AiTokenUsageCard = Unavailable;
+export const McpServerConfigCard = Unavailable;
+export const McpLogTab = Unavailable;
+export const McpConnectCard = Unavailable;
+/** No outside source to pre-fill the scheduling form from, so no button in its action bar. */
+export const AssessmentPrefillAction: (props: AssessmentPrefillActionProps) => null = () => null;
+/** Engagements' By User view; the call site shows the not-in-this-edition panel instead. */
+export const AssessorTimeline: (props: AssessorTimelineProps) => null = () => null;
+/** The profile's availability card and the admin page; call sites wrap them in PaidFeature or a feature check. */
+export const AvailabilityProfileCard: (props: AvailabilityProfileCardProps) => null = () => null;
+export const AvailabilityAdminPage = Unavailable;
+/** User custom fields: the admin page and the per-user values section on the Users form. */
+export const UserConfigPage = Unavailable;
+export const UserFieldValuesSection = forwardRef<UserFieldValuesSectionHandle, UserFieldValuesSectionProps>(() => null);
+/** Controls for a delegated AI provider failure; the call site always shows the message itself. */
+export const DelegatedAiAction: (props: DelegatedAiActionProps) => null = () => null;
+/** Profile card for connecting the user's own account to a delegated AI provider. */
+export const DelegatedAiProfileCard = Unavailable;
+/** Extra sections below an application's URLs; empty here. */
+export const ApplicationExtraSections: (props: ApplicationExtraSectionsProps) => null = () => null;
+export type { ApplicationExtraSectionsProps };
+/** Extra sections on the AI configuration page, after Web Search; empty here. */
+export const AiConfigExtraSections: (props: AiConfigExtraSectionsProps) => null = () => null;
+export type { AiConfigExtraSectionsProps };

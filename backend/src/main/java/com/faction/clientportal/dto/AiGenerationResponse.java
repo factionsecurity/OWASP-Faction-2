@@ -19,6 +19,10 @@ public class AiGenerationResponse {
     private String content;
     /** Error description when success=false */
     private String message;
+    /** Set when the user must act before the request can succeed (e.g. CONNECT_ACCOUNT); null otherwise */
+    private String action;
+    /** The delegated provider the {@link #action} applies to; set together with it */
+    private String delegateKey;
 
     public static AiGenerationResponse ok(String content) {
         return AiGenerationResponse.builder().success(true).content(content).build();
@@ -26,5 +30,10 @@ public class AiGenerationResponse {
 
     public static AiGenerationResponse failure(String message) {
         return AiGenerationResponse.builder().success(false).message(message).build();
+    }
+
+    public static AiGenerationResponse actionRequired(String message, String action, String delegateKey) {
+        return AiGenerationResponse.builder().success(false).message(message)
+                .action(action).delegateKey(delegateKey).build();
     }
 }

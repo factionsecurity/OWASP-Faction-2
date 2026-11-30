@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { authApi, ssoConfigApi } from '../api';
 import type { SsoStatus } from '../types';
 import { useBranding, useRandomLoginBackground } from '../context/BrandingContext';
+import { clearAssumption } from '../utils/assumeRole';
 import './Login.css';
 
 interface LoginProps {
@@ -26,6 +27,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
 
     if (ssoToken) {
       // Complete SSO login
+      clearAssumption();
       localStorage.setItem('token', ssoToken);
       localStorage.setItem('user', JSON.stringify({
         id: ssoUserId || '',
@@ -79,6 +81,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
     try {
       const response = await authApi.login({ username, password });
       if (response.token) {
+        clearAssumption();
         localStorage.setItem('token', response.token);
         localStorage.setItem('user', JSON.stringify({
           id: response.userId,

@@ -9,8 +9,9 @@ import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.ApiKey;
 import com.faction.clientportal.model.User;
+import com.faction.clientportal.security.AssumedRole;
 import com.faction.clientportal.service.ApiKeyService;
-import com.faction.clientportal.service.UserService;
+import com.faction.clientportal.service.EffectiveUserService;
 import com.faction.clientportal.util.ResponseUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -57,6 +58,9 @@ import java.util.List;
  * (e.g. a system key) has nothing to own there. The system-key endpoints require only that the
  * caller is not an external user: a system key granted a delegable {@code :system} verb is a
  * legitimate caller (e.g. security automation revoking compromised keys).
+ *
+ * <p>None of these endpoints is available while a role is assumed: a key minted from an assumed
+ * view would outlive the assumption, and its owner is the admin, not the role being viewed.
  */
 @RestController
 @RequestMapping("/api/v1/api-keys")
@@ -66,7 +70,7 @@ import java.util.List;
 public class ApiKeyController {
 
     private final ApiKeyService apiKeyService;
-    private final UserService userService;
+    private final EffectiveUserService effectiveUserService;
 
     // ── User keys (self-service) ─────────────────────────────────────────────
 
@@ -92,6 +96,7 @@ public class ApiKeyController {
     public ResponseEntity<JsonApiResponse<CreateApiKeyResponse>> createApiKey(
             @Valid @RequestBody CreateApiKeyRequest request,
             Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         User user = requireInternalUser(authentication);
 
         ApiKeyService.GeneratedApiKey generated =
@@ -113,6 +118,7 @@ public class ApiKeyController {
             }
     )
     public ResponseEntity<JsonApiResponse<List<ApiKeyDto>>> listApiKeys(Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         User user = requireInternalUser(authentication);
 
         List<ApiKeyDto> keys = apiKeyService.listUserKeys(user.getId()).stream()
@@ -138,6 +144,7 @@ public class ApiKeyController {
     public ResponseEntity<JsonApiResponse<Void>> revokeApiKey(
             @PathVariable String id,
             Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         User user = requireInternalUser(authentication);
 
         if (!apiKeyService.revokeUserKey(user.getId(), id)) {
@@ -174,6 +181,7 @@ public class ApiKeyController {
     public ResponseEntity<JsonApiResponse<CreateApiKeyResponse>> createSystemApiKey(
             @Valid @RequestBody CreateSystemApiKeyRequest request,
             Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         requireNotExternalUser(authentication);
 
         ApiKeyService.GeneratedApiKey generated =
@@ -195,6 +203,7 @@ public class ApiKeyController {
             }
     )
     public ResponseEntity<JsonApiResponse<List<ApiKeyDto>>> listSystemApiKeys(Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         requireNotExternalUser(authentication);
 
         List<ApiKeyDto> keys = apiKeyService.listSystemKeys().stream()
@@ -220,6 +229,7 @@ public class ApiKeyController {
     public ResponseEntity<JsonApiResponse<Void>> revokeSystemApiKey(
             @PathVariable String id,
             Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         requireNotExternalUser(authentication);
 
         if (!apiKeyService.revokeSystemKey(id)) {
@@ -249,6 +259,7 @@ public class ApiKeyController {
             @PathVariable String id,
             @Valid @RequestBody UpdateSystemApiKeyRequest request,
             Authentication authentication) {
+        AssumedRole.requireNone(authentication);
         requireNotExternalUser(authentication);
 
         ApiKey updated = apiKeyService
@@ -274,7 +285,7 @@ public class ApiKeyController {
      * {@code system:<name>} principal is not a username) — a system key has nothing to own here.
      */
     private User requireInternalUser(Authentication authentication) {
-        return userService.findByUsername(authentication.getName())
+        return effectiveUserService.resolve(authentication)
                 .filter(u -> Boolean.TRUE.equals(u.getIsInternal()))
                 .orElseThrow(() -> new AccessDeniedException("API key management is restricted to internal users"));
     }
@@ -289,7 +300,7 @@ public class ApiKeyController {
      * user can never collide with a system-key principal.)
      */
     private void requireNotExternalUser(Authentication authentication) {
-        userService.findByUsername(authentication.getName())
+        effectiveUserService.resolve(authentication)
                 .filter(u -> !Boolean.TRUE.equals(u.getIsInternal()))
                 .ifPresent(u -> {
                     throw new AccessDeniedException("API key management is restricted to internal users");

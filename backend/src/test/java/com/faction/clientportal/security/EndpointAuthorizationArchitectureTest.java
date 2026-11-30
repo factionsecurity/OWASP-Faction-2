@@ -49,7 +49,10 @@ class EndpointAuthorizationArchitectureTest {
             // POST /api/v1/email/unsubscribe is permitAll: the unguessable token in the
             // email is the authority, and requiring a login to stop receiving mail is how
             // people mark messages as spam instead.
-            "EmailUnsubscribeController"
+            "EmailUnsubscribeController",
+            // /actuator/health and /actuator/info are permitAll: container healthchecks probe them on
+            // server.port, while actuator itself lives on the management port.
+            "MainPortHealthController"
     );
 
     /** Individual handlers on permitAll routes (see SecurityConfig matchers). */
@@ -86,7 +89,11 @@ class EndpointAuthorizationArchitectureTest {
      */
     private static final Set<String> ENTERPRISE_ONLY_PERMISSIONS = Set.of(
             "sso:config:read",
-            "sso:config:write");
+            "sso:config:write",
+            // Team scheduling: every availability endpoint is in the overlay.
+            "availability:manage:team",
+            "availability:manage:all",
+            "availability:configure");
 
     private static final Pattern AUTHORITY_STRING = Pattern.compile("'([^']+)'");
 

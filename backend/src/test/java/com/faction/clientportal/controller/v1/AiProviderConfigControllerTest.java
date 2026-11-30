@@ -103,6 +103,35 @@ class AiProviderConfigControllerTest extends TestContainersConfig {
     }
 
     @Test
+    void delegatedKinds_InOpenSourceEdition_IsEmpty() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/ai-config/delegated-kinds")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray())
+                .andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void delegatedKinds_forbiddenWithoutPermission() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/ai-config/delegated-kinds")
+                        .header("Authorization", "Bearer " + basicToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void createProvider_DelegatedWithUnknownKey_Returns400() throws Exception {
+        mockMvc.perform(post("/api/v1/admin/ai-config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "Delegated", "providerType", "DELEGATED", "delegateKey", "nope"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        org.hamcrest.Matchers.containsString("not available in this edition")));
+        assertThat(aiProviderConfigRepository.findAll()).isEmpty();
+    }
+
+    @Test
     void getProviders_returnsEmptyListInitially() throws Exception {
         mockMvc.perform(get("/api/v1/admin/ai-config")
                         .header("Authorization", "Bearer " + adminToken))

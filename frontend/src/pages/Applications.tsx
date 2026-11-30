@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { initialSearchFromUrl } from '../utils/searchParam';
 import { Eye, Trash2, Plus, Network, X, ShieldCheck, ShieldAlert, Upload, Download } from 'lucide-react';
 import ApplicationsAssessmentsTab from './ApplicationsAssessmentsTab';
 import VulnerabilitiesView from './VulnerabilitiesView';
@@ -8,7 +9,6 @@ import { applicationsApi, organizationsApi, entityFieldsApi, regionConfigApi, su
 import type { Application, CreateApplicationRequest, UpdateApplicationRequest, ApplicationStatus, ApplicationUrl, Stakeholder, AppOwner, Organization, SubOrganization, ApplicationImportResult, UserDefinedField } from '../types';
 import RichTextEditor from '../components/RichTextEditor';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
-import { usePersistedState } from '../hooks/usePersistedState';
 import { MultiSelect } from '../components/SearchableSelect';
 import Page from '../components/Page';
 import {
@@ -49,9 +49,6 @@ const COMMON_TECHNOLOGIES = [
 
 type ApplicationsTab = 'applications' | 'assessments' | 'vulnerabilities';
 
-// Table view state (search, filters, sort, page) is remembered under this key across navigation.
-const TABLE_KEY = 'applications';
-
 export default function Applications() {
   const { organizationPlural, organizationSingular, subOrganizationPlural } = useTerminology();
   const navigate = useNavigate();
@@ -71,20 +68,20 @@ export default function Applications() {
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const authorities: string[] = user.authorities || [];
 
-  const [pagination, setPagination] = usePersistedState<PaginationInfo>(TABLE_KEY, 'pagination', {
+  const [pagination, setPagination] = useState<PaginationInfo>({
     page: 0,
     pageSize: 10,
     total: 0,
     totalPages: 0,
   });
 
-  const [searchQuery, setSearchQuery] = usePersistedState(TABLE_KEY, 'searchQuery', '');
-  const [sort, setSort] = usePersistedState<SortState | null>(TABLE_KEY, 'sort', null);
+  const [searchQuery, setSearchQuery] = useState(initialSearchFromUrl);
+  const [sort, setSort] = useState<SortState | null>(null);
   // Multi-select filters, each matched as "any of". New field names, so a single value saved by the
   // earlier single-select build is simply ignored rather than mis-read.
-  const [filterOrganizations, setFilterOrganizations] = usePersistedState<string[]>(TABLE_KEY, 'filterOrganizations', []);
-  const [filterSubOrganizations, setFilterSubOrganizations] = usePersistedState<string[]>(TABLE_KEY, 'filterSubOrganizations', []);
-  const [filterStatuses, setFilterStatuses] = usePersistedState<ApplicationStatus[]>(TABLE_KEY, 'filterStatuses', []);
+  const [filterOrganizations, setFilterOrganizations] = useState<string[]>([]);
+  const [filterSubOrganizations, setFilterSubOrganizations] = useState<string[]>([]);
+  const [filterStatuses, setFilterStatuses] = useState<ApplicationStatus[]>([]);
   // Every division the user can see, so the picker works with or without an organization chosen.
   const [subOrganizations, setSubOrganizations] = useState<SubOrganization[]>([]);
 
@@ -94,6 +91,7 @@ export default function Applications() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ApplicationImportResult | null>(null);
   const [importError, setImportError] = useState('');
+  const [importFormats, setImportFormats] = useState<string[]>([]);
 
   const [regions, setRegions] = useState<string[]>([]);
 
@@ -355,6 +353,9 @@ export default function Applications() {
     setImportResult(null);
     setImportError('');
     setShowImport(true);
+    applicationsApi.importFormats()
+      .then((res) => setImportFormats(res.data || []))
+      .catch(() => setImportFormats([]));
   };
 
   const handleDownloadTemplate = async () => {
@@ -668,6 +669,17 @@ export default function Applications() {
             (<code>Java;React</code>), URLs are <code>address|title</code>, and stakeholders are{' '}
             <code>name|email|role</code>. A filled-in list cell replaces the whole list.
           </p>
+          <p className="app-import-lede">
+            <strong>remediationOwner</strong> names an internal user by email, username or full
+            name. Application custom fields go in columns named <code>field:</code> followed by
+            the field's variable name, e.g. <code>field:tier</code>.
+          </p>
+          {importFormats.length > 0 && (
+            <p className="app-import-lede">
+              Also accepted as exported, detected from the file's header:{' '}
+              <strong>{importFormats.join(', ')}</strong>.
+            </p>
+          )}
 
           <Button variant="secondary" icon={Download} onClick={handleDownloadTemplate}>
             Download Template
@@ -700,6 +712,10 @@ export default function Applications() {
                 <span className="text-muted">of {importResult.processed} rows</span>
               </div>
 
+              {importResult.format && (
+                <p className="text-sm">Read as: {importResult.format}</p>
+              )}
+
               {importResult.createdOrganizations.length > 0 && (
                 <p className="text-sm">
                   New organizations: {importResult.createdOrganizations.join(', ')}
@@ -708,6 +724,16 @@ export default function Applications() {
               {importResult.createdSubOrganizations.length > 0 && (
                 <p className="text-sm">
                   New sub-organizations: {importResult.createdSubOrganizations.join(', ')}
+                </p>
+              )}
+              {importResult.createdInternalUsers.length > 0 && (
+                <p className="text-sm">
+                  New internal users: {importResult.createdInternalUsers.join(', ')}
+                </p>
+              )}
+              {importResult.createdExternalUsers.length > 0 && (
+                <p className="text-sm">
+                  New external users: {importResult.createdExternalUsers.join(', ')}
                 </p>
               )}
 
@@ -726,6 +752,26 @@ export default function Applications() {
                     ))}
                   </tbody>
                 </table>
+              )}
+
+              {importResult.warnings?.length > 0 && (
+                <>
+                  <p className="text-sm">Applied, with something left out:</p>
+                  <table className="app-import-errors">
+                    <thead>
+                      <tr><th>Line</th><th>Row</th><th>Note</th></tr>
+                    </thead>
+                    <tbody>
+                      {importResult.warnings.map((w) => (
+                        <tr key={`${w.line}-${w.message}`}>
+                          <td>{w.line}</td>
+                          <td>{w.identifier || '—'}</td>
+                          <td>{w.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               )}
             </div>
           )}

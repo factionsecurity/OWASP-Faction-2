@@ -1,9 +1,30 @@
 import axios from 'axios';
 
-import type { MentionableUser, AssessorAvailability, RetestCompletionLog, RetestActivitySummary, LoginRequest, LoginResponse, User, Role, ResourcePermissions, ApiResponse, PagedApiResponse, CreateUserRequest, UpdateUserRequest, Team, CreateTeamRequest, UpdateTeamRequest, CreateRoleRequest, UpdateRoleRequest, ApiKey, CreateApiKeyRequest, CreateApiKeyResponse, AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, Organization, CreateOrganizationRequest, UpdateOrganizationRequest, Application, ApplicationStatus, ApplicationComment, ApplicationImportResult, CreateApplicationRequest, UpdateApplicationRequest, ApplicationConnection, CreateApplicationConnectionRequest, UpdateApplicationConnectionRequest, ReportTemplate, ReportTemplateSummary, CreateReportTemplateRequest, UpdateReportTemplateRequest, Assessment, CreateAssessmentRequest, UpdateAssessmentRequest, AssessmentMetrics, VulnerabilityCategory, CreateVulnerabilityCategoryRequest, UpdateVulnerabilityCategoryRequest, DefaultVulnerability, CreateDefaultVulnerabilityRequest, UpdateDefaultVulnerabilityRequest, DefaultVulnerabilityImportResult, UserDefinedField, Vulnerability, VulnerabilityListItem, VulnerabilityComment, CreateVulnerabilityRequest, UpdateVulnerabilityRequest, UpdateVulnerabilityExceptionRequest, AssessmentFile, EntityFieldConfig, FieldScope, PeerReview, UpdatePeerReviewRequest, AcceptPeerReviewRequest, AssessmentWorkflowConfig, ChecklistTemplate, CreateChecklistTemplateRequest, UpdateChecklistTemplateRequest, AssessmentChecklist, AddAssessmentChecklistRequest, UpdateAssessmentChecklistRequest, AssignedUser, AssignUserRequest, UserApplicationAssignment, SsoConfig, SsoStatus, AzureDirectoryUser, NotebookNode, NotebookSearchResult, CreateNotebookNodeRequest, UpdateNotebookNodeRequest, MoveNotebookNodeRequest, NotebookAttachment, Retest, CreateRetestRequest, UpdateRetestRequest, CompleteRetestRequest, EmailConfig, UpdateEmailConfigRequest, TestEmailRequest, TestEmailResponse, InboundEmailConfig, UpdateInboundEmailConfigRequest, Branding, BrandingAssetSlot, UpdateBrandingSizesRequest, EmailNotificationConfig, UpdateEmailNotificationConfigRequest, NotificationPreference, UpdateNotificationPreferencesRequest, AiProviderConfig, SaveAiProviderConfigRequest, TestAiProviderRequest, TestAiProviderResponse, AiPromptTemplate, SaveAiPromptTemplateRequest, AiPromptSummary, AiPromptScope, ExecuteAiPromptRequest, AskAiRequest, AiGenerationResponse, SuggestAiTitleRequest, WebSearchConfig, UpdateWebSearchConfigRequest, AiAnonymizationConfig, UpdateAiAnonymizationConfigRequest, AiLogConfig, UpdateAiLogConfigRequest, AiRequestLog, AiTokenUsageDay, Notification, NotificationTargetType, SurveyTemplate, CreateSurveyTemplateRequest, UpdateSurveyTemplateRequest, AssessmentSurvey, AddAssessmentSurveyRequest, UpdateAssessmentSurveyRequest, ApplicationIdConfig, ReportDocuments, Campaign, CreateCampaignRequest, UpdateCampaignRequest, ManagerDashboardSummary, ManagerDashboardStats, ManagerDashboardAssessment, ManagerDashboardVulnerability, ManagerDashboardVulnerabilityDetail, ManagerDashboardFilters, VulnerabilityTrendSummary, RemediationQueueRow, RemediationQueueSummary, AssignableUser, SubOrganization, SubOrganizationRequest, VulnerabilityStageCompletion, Extension, ExtensionLog, UpdateExtensionRequest, ExternalApplication, EditionStatus, UpgradeRequired, ContentTemplate, ContentTemplateScope, SaveContentTemplateRequest,
+import type { MentionableUser, AssessorAvailability, RetestCompletionLog, RetestActivitySummary, LoginRequest, LoginResponse, User, Role, ResourcePermissions, ApiResponse, PagedApiResponse, CreateUserRequest, UpdateUserRequest, Team, CreateTeamRequest, UpdateTeamRequest, CreateRoleRequest, UpdateRoleRequest, ApiKey, CreateApiKeyRequest, CreateApiKeyResponse, AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, Organization, CreateOrganizationRequest, UpdateOrganizationRequest, Application, ApplicationStatus, ApplicationComment, ApplicationImportResult, CreateApplicationRequest, UpdateApplicationRequest, ApplicationConnection, CreateApplicationConnectionRequest, UpdateApplicationConnectionRequest, ReportTemplate, ReportTemplateSummary, CreateReportTemplateRequest, UpdateReportTemplateRequest, Assessment, CreateAssessmentRequest, UpdateAssessmentRequest, AssessmentMetrics, VulnerabilityCategory, CreateVulnerabilityCategoryRequest, UpdateVulnerabilityCategoryRequest, DefaultVulnerability, CreateDefaultVulnerabilityRequest, UpdateDefaultVulnerabilityRequest, DefaultVulnerabilityImportResult, UserDefinedField, Vulnerability, VulnerabilityListItem, VulnerabilityComment, CreateVulnerabilityRequest, UpdateVulnerabilityRequest, UpdateVulnerabilityExceptionRequest, AssessmentFile, EntityFieldConfig, FieldScope, PeerReview, UpdatePeerReviewRequest, AcceptPeerReviewRequest, AssessmentWorkflowConfig, ChecklistTemplate, CreateChecklistTemplateRequest, UpdateChecklistTemplateRequest, AssessmentChecklist, AddAssessmentChecklistRequest, UpdateAssessmentChecklistRequest, AssignedUser, AssignUserRequest, UserApplicationAssignment, SsoConfig, SsoStatus, AzureDirectoryUser, NotebookNode, NotebookSearchResult, CreateNotebookNodeRequest, UpdateNotebookNodeRequest, MoveNotebookNodeRequest, NotebookAttachment, Retest, CreateRetestRequest, UpdateRetestRequest, CompleteRetestRequest, RetestReportReady, EmailConfig, UpdateEmailConfigRequest, TestEmailRequest, TestEmailResponse, InboundEmailConfig, UpdateInboundEmailConfigRequest, Branding, BrandingAssetSlot, UpdateBrandingSizesRequest, EmailNotificationConfig, UpdateEmailNotificationConfigRequest, NotificationPreference, UpdateNotificationPreferencesRequest, AiProviderConfig, DelegatedAiKind, SaveAiProviderConfigRequest, TestAiProviderRequest, TestAiProviderResponse, AiPromptTemplate, SaveAiPromptTemplateRequest, AiPromptSummary, AiPromptScope, ExecuteAiPromptRequest, AskAiRequest, AiGenerationResponse, SuggestAiTitleRequest, WebSearchConfig, UpdateWebSearchConfigRequest, AiAnonymizationConfig, UpdateAiAnonymizationConfigRequest, AiLogConfig, UpdateAiLogConfigRequest, AiRequestLog, AiTokenUsageDay, McpServerConfig, McpStatus, McpToolCallLog, Notification, NotificationTargetType, SurveyTemplate, CreateSurveyTemplateRequest, UpdateSurveyTemplateRequest, AssessmentSurvey, AddAssessmentSurveyRequest, UpdateAssessmentSurveyRequest, ApplicationIdConfig, ReportDocuments, Campaign, CreateCampaignRequest, UpdateCampaignRequest, AssessmentImportPreview, AssessmentImportResult, ManagerDashboardSummary, ManagerDashboardStats, ManagerDashboardAssessment, ManagerDashboardVulnerability, ManagerDashboardVulnerabilityDetail, ManagerDashboardFilters, VulnerabilityTrendSummary, RemediationQueueRow, RemediationQueueSummary, AssignableUser, SubOrganization, SubOrganizationRequest, VulnerabilityStageCompletion, Extension, ExtensionLog, UpdateExtensionRequest, ExternalApplication, EditionStatus, UpgradeRequired, ContentTemplate, ContentTemplateScope, UserFieldValues, GlobalSearchResult, SaveContentTemplateRequest,
   PasswordPolicy,
   TerminologyConfig,
+  Workflow,
+  WorkflowUsage,
+  CreateWorkflowRequest,
+  UpdateWorkflowRequest,
+  WorkflowMovePreview,
+  HolidayRegion,
+  TimeOffEntry,
+  UserAvailability,
+  ScheduleBlock,
+  ScheduleBlockRequest,
+  RegionHolidays,
+  Unavailability,
+  HolidayEntry,
+  AssumedRole,
+  AssumeRoleRequest,
+  AssumeRoleResponse,
+  AssumeRoleOptions,
+  RoleAssumptionLog,
 } from './types';
+import { clearAssumption, originalToken } from './utils/assumeRole';
+
+const READ_ONLY_MESSAGE = 'Read-only while viewing as a client role.';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -23,11 +44,16 @@ function isJwtExpired(token: string): boolean {
 
 // Add a request interceptor to add auth token
 api.interceptors.request.use((config) => {
+  // A caller that set Authorization itself (assumeRoleApi: always the original token) wins.
+  if (config.headers.Authorization) return config;
+  // A login never carries a bearer token: a stale (e.g. assumed) one must not ride along.
+  if (config.url?.includes('/auth/login')) return config;
   const token = localStorage.getItem('token');
   if (token) {
     if (isJwtExpired(token)) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      clearAssumption();
       window.dispatchEvent(new Event('logout'));
       window.location.href = '/login';
       return Promise.reject(new Error('Session expired'));
@@ -47,6 +73,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !isLoginEndpoint) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      clearAssumption();
 
       // Dispatch custom event to notify App component
       window.dispatchEvent(new Event('logout'));
@@ -61,6 +88,15 @@ api.interceptors.response.use(
     if (error.response?.status === 402) {
       window.dispatchEvent(new CustomEvent<UpgradeRequired>('upgrade-required', {
         detail: error.response.data as UpgradeRequired,
+      }));
+    }
+
+    // A client-role view is read-only: the server refuses every write with this message.
+    // Toasts are raised from React, so announce it and let App show it.
+    if (error.response?.status === 403
+        && error.response.data?.message === READ_ONLY_MESSAGE) {
+      window.dispatchEvent(new CustomEvent<string>('assume-role:read-only', {
+        detail: READ_ONLY_MESSAGE,
       }));
     }
     return Promise.reject(error);
@@ -108,7 +144,7 @@ export const authApi = {
   },
   // Note: /auth/me returns a flat object, not the usual { data: ... } envelope
   getMe: () =>
-    api.get<{ id: string; username: string; authorities: string[]; roles?: string[]; isInternal?: boolean }>('/auth/me').then(r => r.data),
+    api.get<{ id: string; username: string; authorities: string[]; roles?: string[]; isInternal?: boolean; assumed?: AssumedRole }>('/auth/me').then(r => r.data),
   /**
    * Clears the server-set media cookie. The JWT is stateless, so callers must
    * still drop their own copy of the token; this only revokes the browser's
@@ -364,6 +400,32 @@ export const assessmentAssignmentApi = {
   },
 };
 
+/**
+ * "View as another role". Every call carries the ORIGINAL (super admin) token explicitly:
+ * these endpoints, and the organization lists the pickers use, refuse an assumed token, and
+ * the assumed role usually cannot list roles or organizations anyway. A 401 here means the
+ * original token has expired, which the response interceptor handles by ending the session.
+ */
+const originalAuth = () => ({ headers: { Authorization: `Bearer ${originalToken() ?? ''}` } });
+
+export const assumeRoleApi = {
+  options: () =>
+    api.get<AssumeRoleOptions>('/auth/assume-role/options', originalAuth()).then(r => r.data),
+  assume: (body: AssumeRoleRequest) =>
+    api.post<AssumeRoleResponse>('/auth/assume-role', body, originalAuth()).then(r => r.data),
+  resume: () =>
+    api.post<{ message: string }>('/auth/assume-role/resume', undefined, originalAuth()).then(r => r.data),
+  organizations: (query = '') => {
+    const params = new URLSearchParams({ page: '0', size: '20' });
+    if (query) params.append('search', query);
+    return api.get<PagedApiResponse<Organization[]>>(`/organizations?${params.toString()}`, originalAuth())
+      .then(r => r.data);
+  },
+  subOrganizations: (orgId: string) =>
+    api.get<ApiResponse<SubOrganization[]>>(`/organizations/${orgId}/sub-organizations`, originalAuth())
+      .then(r => r.data),
+};
+
 export const subOrganizationsApi = {
   /**
    * Every division the caller can see, across organizations, each carrying its owning
@@ -476,12 +538,15 @@ export const managerDashboardApi = {
   },
 
   searchAssessments: async (
-    filters: ManagerDashboardFilters, page = 0, size = 25, sort = 'startDate,desc'
+    filters: ManagerDashboardFilters, page = 0, size = 25, sort?: string
   ): Promise<PagedApiResponse<ManagerDashboardAssessment[]>> => {
     const params = managerDashboardParams(filters);
     params.append('page', page.toString());
     params.append('size', size.toString());
-    params.append('sort', sort);
+    // No sort means the endpoint's own default, newest first. Defaulting to a start-date sort
+    // here sank every assessment without a start date — most of them — below the few that have
+    // one, so work finished yesterday sat pages behind assessments years old.
+    if (sort) params.append('sort', sort);
     const response = await api.get<PagedApiResponse<ManagerDashboardAssessment[]>>(
       `/manager-dashboard/assessments?${params.toString()}`);
     return response.data;
@@ -655,6 +720,12 @@ export const applicationsApi = {
     form.append('file', file);
     const response = await api.post<ApiResponse<ApplicationImportResult>>(
       '/applications/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+    return response.data;
+  },
+
+  /** Admin only: other systems' exports the sync accepts as uploaded, detected by header. */
+  importFormats: async (): Promise<ApiResponse<string[]>> => {
+    const response = await api.get<ApiResponse<string[]>>('/applications/import/formats');
     return response.data;
   },
 
@@ -848,6 +919,29 @@ export const reportTemplatesApi = {
     return response.data;
   },
 
+  uploadRetestFile: async (id: string, file: File): Promise<ApiResponse<ReportTemplate>> => {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const response = await api.post<ApiResponse<ReportTemplate>>(
+      `/report-templates/${id}/retest-file`,
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }
+    );
+    return response.data;
+  },
+
+  downloadRetestFile: async (id: string): Promise<Blob> => {
+    const response = await api.get(`/report-templates/${id}/retest-file`, {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
+
   getVulnerabilityFields: async (): Promise<ApiResponse<UserDefinedField[]>> => {
     const response = await api.get<ApiResponse<UserDefinedField[]>>('/report-templates/vulnerability-fields');
     return response.data;
@@ -899,6 +993,31 @@ export const assessmentsApi = {
     return response.data;
   },
 
+  /** The CSV layout the assessment import accepts, with an example row. */
+  importTemplate: async (): Promise<Blob> => {
+    const response = await api.get('/assessments/import/template', { responseType: 'blob' });
+    return response.data;
+  },
+
+  /** Dry run of an assessment CSV import — writes nothing. */
+  previewImport: async (file: File): Promise<ApiResponse<AssessmentImportPreview>> => {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await api.post<ApiResponse<AssessmentImportPreview>>(
+      '/assessments/import/preview', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+    return response.data;
+  },
+
+  /** All-or-nothing import. A 400 whose data is a preview means rows had errors. */
+  importCsv: async (file: File, notifyStakeholders: boolean): Promise<ApiResponse<AssessmentImportResult>> => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('notifyStakeholders', String(notifyStakeholders));
+    const response = await api.post<ApiResponse<AssessmentImportResult>>(
+      '/assessments/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+    return response.data;
+  },
+
   update: async (id: string, assessment: UpdateAssessmentRequest): Promise<ApiResponse<Assessment>> => {
     const response = await api.put<ApiResponse<Assessment>>(`/assessments/${id}`, assessment);
     return response.data;
@@ -906,6 +1025,18 @@ export const assessmentsApi = {
 
   updateStatus: async (id: string, status: string): Promise<ApiResponse<Assessment>> => {
     const response = await api.put<ApiResponse<Assessment>>(`/assessments/${id}`, { status });
+    return response.data;
+  },
+
+  /**
+   * Moves the assessment and its findings to another workflow. With `dryRun` nothing is written and the
+   * result previews what would change. Needs config:write.
+   */
+  moveWorkflow: async (id: string, workflowId: string, dryRun: boolean): Promise<ApiResponse<WorkflowMovePreview>> => {
+    const response = await api.post<ApiResponse<WorkflowMovePreview>>(
+      `/assessments/${id}/move-workflow`,
+      { workflowId, dryRun }
+    );
     return response.data;
   },
 
@@ -922,9 +1053,11 @@ export const assessmentsApi = {
     return response.data;
   },
 
-  getMetrics: async (organizationId?: string): Promise<ApiResponse<AssessmentMetrics>> => {
+  getMetrics: async (organizationId?: string, assessmentTypeIds?: string[]): Promise<ApiResponse<AssessmentMetrics>> => {
     const params: Record<string, string> = {};
     if (organizationId) params.organizationId = organizationId;
+    // Comma-joined, as the list endpoint takes a multi-select. Omitted when empty: no types counts every type.
+    if (assessmentTypeIds && assessmentTypeIds.length > 0) params.assessmentTypeIds = assessmentTypeIds.join(',');
     const response = await api.get<ApiResponse<AssessmentMetrics>>('/assessments/metrics', { params });
     return response.data;
   },
@@ -986,6 +1119,7 @@ export const assessmentsApi = {
     completedDateTo?: string;
     pastDue?: boolean;
     showCompleted?: boolean;
+    onlyCompleted?: boolean;
     assignedToMe?: boolean;
     status?: string;
     /** Multi-select status filter; ORed with each other, ANDed with the rest. */
@@ -1015,6 +1149,7 @@ export const assessmentsApi = {
     if (filters.completedDateTo) params.completedDateTo = filters.completedDateTo;
     if (filters.pastDue !== undefined) params.pastDue = filters.pastDue;
     if (filters.showCompleted !== undefined) params.showCompleted = filters.showCompleted;
+    if (filters.onlyCompleted !== undefined) params.onlyCompleted = filters.onlyCompleted;
     if (filters.assignedToMe !== undefined) params.assignedToMe = filters.assignedToMe;
     if (filters.status) params.status = filters.status;
     // Comma-joined so Spring binds it to List<String> statuses.
@@ -1394,6 +1529,30 @@ export const entityFieldsApi = {
         return response.data;
   },
 };
+
+/** User custom fields. Served only by the enterprise edition. */
+export const userFieldsApi = {
+  getConfig: async (): Promise<ApiResponse<UserDefinedField[]>> => {
+    const response = await api.get<ApiResponse<UserDefinedField[]>>('/admin/user-fields');
+    return response.data;
+  },
+
+  updateConfig: async (fields: UserDefinedField[]): Promise<ApiResponse<UserDefinedField[]>> => {
+    const response = await api.put<ApiResponse<UserDefinedField[]>>('/admin/user-fields', { fieldDefinitions: fields });
+    return response.data;
+  },
+
+  getValues: async (userId: string): Promise<ApiResponse<UserFieldValues>> => {
+    const response = await api.get<ApiResponse<UserFieldValues>>(`/users/${userId}/field-values`);
+    return response.data;
+  },
+
+  updateValues: async (userId: string, values: Record<string, string>): Promise<ApiResponse<UserFieldValues>> => {
+    const response = await api.put<ApiResponse<UserFieldValues>>(`/users/${userId}/field-values`, { values });
+    return response.data;
+  },
+};
+
 export const regionConfigApi = {
   getRegions: async (): Promise<string[]> => {
     const response = await api.get<ApiResponse<string[]>>('/config/regions');
@@ -1522,6 +1681,49 @@ export const workflowConfigApi = {
   },
 };
 
+/** Assessment workflows. Reads need a signed-in user; usage and every write need config:write. */
+export const workflowsApi = {
+  list: async (includeArchived = false): Promise<ApiResponse<Workflow[]>> => {
+    const response = await api.get<ApiResponse<Workflow[]>>('/workflows', { params: { includeArchived } });
+    return response.data;
+  },
+
+  usage: async (): Promise<ApiResponse<WorkflowUsage[]>> => {
+    const response = await api.get<ApiResponse<WorkflowUsage[]>>('/workflows/usage');
+    return response.data;
+  },
+
+  get: async (id: string): Promise<ApiResponse<Workflow>> => {
+    const response = await api.get<ApiResponse<Workflow>>(`/workflows/${encodeURIComponent(id)}`);
+    return response.data;
+  },
+
+  create: async (request: CreateWorkflowRequest): Promise<ApiResponse<Workflow>> => {
+    const response = await api.post<ApiResponse<Workflow>>('/workflows', request);
+    return response.data;
+  },
+
+  update: async (id: string, request: UpdateWorkflowRequest): Promise<ApiResponse<Workflow>> => {
+    const response = await api.put<ApiResponse<Workflow>>(`/workflows/${encodeURIComponent(id)}`, request);
+    return response.data;
+  },
+
+  archive: async (id: string): Promise<ApiResponse<Workflow>> => {
+    const response = await api.post<ApiResponse<Workflow>>(`/workflows/${encodeURIComponent(id)}/archive`);
+    return response.data;
+  },
+
+  unarchive: async (id: string): Promise<ApiResponse<Workflow>> => {
+    const response = await api.post<ApiResponse<Workflow>>(`/workflows/${encodeURIComponent(id)}/unarchive`);
+    return response.data;
+  },
+
+  delete: async (id: string): Promise<ApiResponse<void>> => {
+    const response = await api.delete<ApiResponse<void>>(`/workflows/${encodeURIComponent(id)}`);
+    return response.data;
+  },
+};
+
 export const reportsApi = {
   generate: async (assessmentId: string): Promise<ApiResponse<void>> => {
     const response = await api.post<ApiResponse<void>>(`/reports/${assessmentId}/generate`);
@@ -1550,6 +1752,11 @@ export const reportsApi = {
 
   getDocuments: async (assessmentId: string): Promise<ApiResponse<ReportDocuments>> => {
     const response = await api.get<ApiResponse<ReportDocuments>>(`/reports/${assessmentId}/documents`);
+    return response.data;
+  },
+
+  generateRetest: async (assessmentId: string): Promise<ApiResponse<void>> => {
+    const response = await api.post<ApiResponse<void>>(`/reports/${assessmentId}/retest/generate`);
     return response.data;
   },
 
@@ -1747,6 +1954,17 @@ export const queueCountsApi = {
     api.get('/assessments/summary')
       .then(r => (r.data?.data?.active as number | undefined) ?? 0),
 
+  /**
+   * The same summary, keeping the per-type breakdown as well: one call serves the Your Assessments
+   * badge and every assessment type's badge, because the server derives both from one grouped
+   * query. Scoped to the caller like the overall count, so each badge matches the page it opens.
+   */
+  assessmentSummary: (): Promise<{ active: number; activeByType: Record<string, number> }> =>
+    api.get('/assessments/summary').then(r => ({
+      active: (r.data?.data?.active as number | undefined) ?? 0,
+      activeByType: (r.data?.data?.activeByType as Record<string, number> | undefined) ?? {},
+    })),
+
   peerReviewQueue: (): Promise<number> =>
     api.get('/peer-reviews/queue', { params: { page: 0, size: 1 } })
       .then(r => r.data?.pagination?.totalElements ?? 0),
@@ -1851,9 +2069,15 @@ export const retestApi = {
     api.get(`/assessments/${assessmentId}/retests`)
        .then(r => r.data as ApiResponse<Retest[]>),
 
-  getAll: (params?: { assignedToMe?: boolean; status?: string }) =>
+  getAll: (params?: { assignedToMe?: boolean; status?: string; vulnerabilityId?: string }) =>
     api.get('/retests', { params })
        .then(r => r.data as ApiResponse<Retest[]>),
+
+  /** Assessments with at least one completed retest and a retest template, ready to have their
+   *  retest report (re)generated. Backs the retest-report ready list. */
+  getReadyForReport: () =>
+    api.get('/retests/ready-for-report')
+       .then(r => r.data as ApiResponse<RetestReportReady[]>),
 
   getCalendar: (startDate: string, endDate: string) => {
     const start = startDate.includes('T') ? startDate : `${startDate}T00:00:00`;
@@ -1862,12 +2086,22 @@ export const retestApi = {
               .then(r => r.data as ApiResponse<Retest[]>);
   },
 
+  /** Per assessment, how many findings have no passed or failed retest. Out-of-scope ids are omitted. */
+  getUntestedCounts: (assessmentIds: string[]) =>
+    api.get('/retests/untested-counts', { params: { assessmentIds: assessmentIds.join(',') } })
+       .then(r => r.data as ApiResponse<Record<string, number>>),
+
   getById: (id: string) =>
     api.get(`/retests/${id}`)
        .then(r => r.data as ApiResponse<Retest>),
 
   update: (id: string, data: UpdateRetestRequest) =>
     api.patch(`/retests/${id}`, data)
+       .then(r => r.data as ApiResponse<Retest>),
+
+  /** Takes over a scheduled or in-progress retest: it becomes assigned to the caller alone. */
+  assignToMe: (id: string) =>
+    api.post(`/retests/${id}/assign-to-me`)
        .then(r => r.data as ApiResponse<Retest>),
 
   complete: (id: string, data: CompleteRetestRequest) =>
@@ -1973,6 +2207,13 @@ export const inboundEmailConfigApi = {
     api.post<ApiResponse<TestEmailResponse>>('/admin/inbound-email-config/test').then(r => r.data),
 };
 
+export const mcpApi = {
+  getConfig: () => api.get<ApiResponse<McpServerConfig>>('/admin/mcp-config').then(r => r.data),
+  updateConfig: (data: { enabled?: boolean }) =>
+    api.put<ApiResponse<McpServerConfig>>('/admin/mcp-config', data).then(r => r.data),
+  getStatus: () => api.get<ApiResponse<McpStatus>>('/mcp/status').then(r => r.data),
+};
+
 export const aiConfigApi = {
   getProviders: () =>
     api.get<ApiResponse<AiProviderConfig[]>>('/admin/ai-config').then(r => r.data),
@@ -1986,8 +2227,17 @@ export const aiConfigApi = {
   deleteProvider: (id: string) =>
     api.delete<ApiResponse<void>>(`/admin/ai-config/${id}`).then(r => r.data),
 
+  makeDefault: (id: string) =>
+    api.put<ApiResponse<AiProviderConfig>>(`/admin/ai-config/${id}/default`).then(r => r.data),
+
+  clearDefault: (id: string) =>
+    api.delete<ApiResponse<AiProviderConfig>>(`/admin/ai-config/${id}/default`).then(r => r.data),
+
   test: (data: TestAiProviderRequest) =>
     api.post<ApiResponse<TestAiProviderResponse>>('/admin/ai-config/test', data).then(r => r.data),
+
+  getDelegatedKinds: () =>
+    api.get<ApiResponse<DelegatedAiKind[]>>('/admin/ai-config/delegated-kinds').then(r => r.data),
 
   getPrompts: () =>
     api.get<ApiResponse<AiPromptTemplate[]>>('/admin/ai-config/prompts').then(r => r.data),
@@ -2032,6 +2282,11 @@ export const aiConfigApi = {
 };
 
 export const auditLogsApi = {
+  getRoleAssumptionLogs: (page: number, size: number) =>
+    api.get<PagedApiResponse<RoleAssumptionLog[]>>(
+      `/admin/logs/role-assumptions?${new URLSearchParams({ page: String(page), size: String(size) }).toString()}`)
+      .then(r => r.data),
+
   getAiLogs: (page: number, size: number, username?: string, action?: string, sort?: string) => {
     const params = new URLSearchParams({ page: String(page), size: String(size) });
     if (username) params.set('username', username);
@@ -2042,6 +2297,16 @@ export const auditLogsApi = {
 
   getAiLog: (id: string) =>
     api.get<ApiResponse<AiRequestLog>>(`/admin/logs/ai/${id}`).then(r => r.data),
+
+  getMcpLogs: (page: number, size: number,
+               filters: { username?: string; toolName?: string; success?: boolean } = {}, sort?: string) => {
+    const params = new URLSearchParams({ page: String(page), size: String(size) });
+    if (filters.username) params.set('username', filters.username);
+    if (filters.toolName) params.set('toolName', filters.toolName);
+    if (filters.success !== undefined) params.set('success', String(filters.success));
+    if (sort) params.set('sort', sort);
+    return api.get<PagedApiResponse<McpToolCallLog[]>>(`/admin/logs/mcp?${params.toString()}`).then(r => r.data);
+  },
 
   /** Retests verified in a window — `from`/`to` are ISO dates, inclusive. */
   getRetestLog: (params: {
@@ -2095,6 +2360,12 @@ export const aiApi = {
 
   suggestTitle: (data: SuggestAiTitleRequest) =>
     api.post<ApiResponse<AiGenerationResponse>>('/ai/suggest-title', data).then(r => r.data),
+};
+
+export const searchApi = {
+  /** Global search. Pass the signal of the previous keystroke's controller to cancel it. */
+  search: (q: string, signal?: AbortSignal) =>
+    api.get<ApiResponse<GlobalSearchResult>>('/search', { params: { q }, signal }).then(r => r.data),
 };
 
 export const notificationsApi = {
@@ -2242,4 +2513,31 @@ export const statusApi = {
     const response = await api.get<ServiceStatus>('/status');
     return response.data;
   },
+};
+
+export const availabilityApi = {
+  me: () => api.get<ApiResponse<UserAvailability>>('/availability/me').then(r => r.data),
+  setMyRegion: (region: string | null) => api.put<ApiResponse<UserAvailability>>('/availability/me/region', { region }).then(r => r.data),
+  addMyTimeOff: (b: { startDate: string; endDate: string; note?: string }) => api.post<ApiResponse<TimeOffEntry>>('/availability/me/time-off', b).then(r => r.data),
+  updateMyTimeOff: (id: string, b: { startDate: string; endDate: string; note?: string }) => api.put<ApiResponse<TimeOffEntry>>(`/availability/me/time-off/${id}`, b).then(r => r.data),
+  deleteMyTimeOff: (id: string) => api.delete<ApiResponse<void>>(`/availability/me/time-off/${id}`).then(r => r.data),
+  user: (userId: string) => api.get<ApiResponse<UserAvailability>>(`/availability/users/${userId}`).then(r => r.data),
+  setUserRegion: (userId: string, region: string | null) => api.put<ApiResponse<UserAvailability>>(`/availability/users/${userId}/region`, { region }).then(r => r.data),
+  addUserTimeOff: (userId: string, b: { startDate: string; endDate: string; note?: string }) => api.post<ApiResponse<TimeOffEntry>>(`/availability/users/${userId}/time-off`, b).then(r => r.data),
+  updateUserTimeOff: (userId: string, id: string, b: { startDate: string; endDate: string; note?: string }) => api.put<ApiResponse<TimeOffEntry>>(`/availability/users/${userId}/time-off/${id}`, b).then(r => r.data),
+  deleteUserTimeOff: (userId: string, id: string) => api.delete<ApiResponse<void>>(`/availability/users/${userId}/time-off/${id}`).then(r => r.data),
+  regions: () => api.get<ApiResponse<HolidayRegion[]>>('/availability/regions').then(r => r.data),
+  blocks: () => api.get<ApiResponse<ScheduleBlock[]>>('/availability/blocks').then(r => r.data),
+  createBlock: (b: ScheduleBlockRequest) => api.post<ApiResponse<ScheduleBlock>>('/availability/blocks', b).then(r => r.data),
+  updateBlock: (id: string, b: ScheduleBlockRequest) => api.put<ApiResponse<ScheduleBlock>>(`/availability/blocks/${id}`, b).then(r => r.data),
+  deleteBlock: (id: string) => api.delete<ApiResponse<void>>(`/availability/blocks/${id}`).then(r => r.data),
+  calendar: (start: string, end: string) => api.get<ApiResponse<Unavailability[]>>('/availability/calendar', { params: { start, end } }).then(r => r.data),
+  orgCalendar: (start: string, end: string) => api.get<ApiResponse<HolidayEntry[]>>('/availability/org-calendar', { params: { start, end } }).then(r => r.data),
+  config: () => api.get<ApiResponse<{ defaultHolidayRegion: string | null }>>('/availability/config').then(r => r.data),
+  setConfig: (defaultHolidayRegion: string | null) => api.put<ApiResponse<{ defaultHolidayRegion: string | null }>>('/availability/config', { defaultHolidayRegion }).then(r => r.data),
+  regionHolidays: (region: string, year: number) => api.get<ApiResponse<RegionHolidays>>('/availability/regions/holidays', { params: { region, year } }).then(r => r.data),
+  disableHoliday: (region: string, holidayKey: string) => api.post<ApiResponse<unknown>>('/availability/regions/overrides', { region, kind: 'DISABLED', holidayKey }).then(r => r.data),
+  enableHoliday: (region: string, holidayKey: string) => api.delete<ApiResponse<void>>('/availability/regions/overrides', { params: { region, holidayKey } }).then(r => r.data),
+  addCompanyDay: (region: string, startDate: string, endDate: string, name: string) => api.post<ApiResponse<unknown>>('/availability/regions/overrides', { region, kind: 'ADDED', date: startDate, endDate, name }).then(r => r.data),
+  removeCompanyDay: (id: string) => api.delete<ApiResponse<void>>(`/availability/regions/overrides/${id}`).then(r => r.data),
 };

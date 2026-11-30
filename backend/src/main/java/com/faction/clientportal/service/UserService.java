@@ -16,6 +16,8 @@ import com.faction.clientportal.repository.SubOrganizationRepository;
 import com.faction.clientportal.repository.RoleRepository;
 import com.faction.clientportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import com.faction.clientportal.event.UserDeletedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -45,6 +47,8 @@ public class UserService {
     private final SubOrganizationRepository subOrganizationRepository;
     private final ApiKeyService apiKeyService;
     private final EditionPolicy editionPolicy;
+    private final EffectiveUserService effectiveUserService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public User createUser(User user) {
         user.setPassword(passwordEncoder.encode(user.getPassword()));
@@ -54,6 +58,10 @@ public class UserService {
 
     public Optional<User> findByUsername(String username) {
         return userRepository.findByUsername(username);
+    }
+
+    public Optional<User> findByUsernameAsTyped(String username) {
+        return userRepository.findByUsernameAsTyped(username);
     }
 
     public UserDto findDtoByUsername(String username) {
@@ -89,10 +97,11 @@ public class UserService {
         // Revoke the user's API keys before removing them, so no active-but-orphaned keys linger.
         apiKeyService.revokeAllForUser(id);
         userRepository.deleteById(id);
+        eventPublisher.publishEvent(new UserDeletedEvent(id));
     }
 
     public boolean existsByUsername(String username) {
-        return userRepository.existsByUsername(username);
+        return userRepository.existsByUsernameIgnoreCase(username);
     }
 
     public long count() {
@@ -126,7 +135,9 @@ public class UserService {
     }
 
     /**
-     * Get the current user from authentication
+     * The caller, effectively, for deciding which users they may reach: under an assumed client
+     * role a detached copy with none of the admin's teams (see {@link EffectiveUserService}). Only
+     * ever read — never saved.
      */
     private User getCurrentUser(Authentication authentication) {
         if (authentication == null) {
@@ -134,7 +145,7 @@ public class UserService {
         }
 
         String username = authentication.getName();
-        return userRepository.findByUsername(username)
+        return effectiveUserService.resolve(authentication)
                 .orElseThrow(() -> new ResourceNotFoundException("Current user not found: " + username));
     }
 
@@ -151,6 +162,21 @@ public class UserService {
 
         return currentUser.getTeamIds().stream()
                 .anyMatch(teamId -> targetUser.getTeamIds().contains(teamId));
+    }
+
+    /**
+     * Load a user and apply the access check {@link #updateUserDto} applies to its target:
+     * all-scope and super admins pass, team-scoped callers must share a team with the user.
+     * For edits that live beside the user record (custom field values) and so must be held
+     * to the same rule as the record itself.
+     *
+     * @throws AccessDeniedException when the caller may not edit this user
+     */
+    public User requireCanEdit(String userId, Authentication authentication) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+        validateUserAccess(user, authentication);
+        return user;
     }
 
     /**
@@ -238,7 +264,7 @@ public class UserService {
         }
 
         // Check if username already exists
-        if (userRepository.existsByUsername(request.getUsername())) {
+        if (userRepository.existsByUsernameIgnoreCase(request.getUsername())) {
             throw new IllegalArgumentException("Username '" + request.getUsername() + "' already exists");
         }
 
@@ -306,7 +332,10 @@ public class UserService {
         }
 
         // Check if updating to a username that already exists (and it's not the same user)
-        if (!user.getUsername().equals(request.getUsername()) && userRepository.existsByUsername(request.getUsername())) {
+        // Only when the name changes: an unrelated edit must not trip over a case-only duplicate
+        // from before usernames were case-insensitive.
+        if (!user.getUsername().equals(request.getUsername())
+                && userRepository.existsByUsernameIgnoreCaseAndIdNot(request.getUsername(), user.getId())) {
             throw new IllegalArgumentException("Username '" + request.getUsername() + "' already exists");
         }
 
@@ -376,6 +405,7 @@ public class UserService {
         // but revocation is permanent — so restoring this soft-deleted user cannot resurrect
         // credentials that may have leaked while the account was gone.
         apiKeyService.revokeAllForUser(id);
+        eventPublisher.publishEvent(new UserDeletedEvent(id));
     }
 
     public UserDto findUserById(String id, Authentication authentication) {

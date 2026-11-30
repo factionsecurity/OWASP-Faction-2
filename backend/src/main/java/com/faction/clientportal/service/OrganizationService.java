@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -197,7 +198,7 @@ public class OrganizationService {
 
             if (!isSuperAdmin && !hasReadAll) {
                 if (hasReadOwned) {
-                    if (!accessScopeService.ownedOrganizationIds(resolveUserId(authentication)).contains(id)) {
+                    if (!ownedOrganizationIds(authentication).contains(id)) {
                         throw new ResourceNotFoundException("Organization not found with id: " + id);
                     }
                 } else if (hasReadOrg) {
@@ -230,7 +231,7 @@ public class OrganizationService {
             if (!isSuperAdmin && !hasReadAll) {
                 List<Organization> source;
                 if (hasReadOwned) {
-                    source = accessScopeService.ownedOrganizationIds(resolveUserId(authentication)).stream()
+                    source = ownedOrganizationIds(authentication).stream()
                             .map(organizationRepository::findById)
                             .flatMap(java.util.Optional::stream)
                             .toList();
@@ -315,7 +316,7 @@ public class OrganizationService {
             if (!isSuperAdmin && !hasReadAll) {
                 List<Organization> source;
                 if (hasReadOwned) {
-                    source = accessScopeService.ownedOrganizationIds(resolveUserId(authentication)).stream()
+                    source = ownedOrganizationIds(authentication).stream()
                             .map(organizationRepository::findById)
                             .flatMap(java.util.Optional::stream)
                             .toList();
@@ -410,6 +411,13 @@ public class OrganizationService {
     }
 
     // ==================== PRIVATE HELPERS ====================
+
+    /** The caller's owned organizations, resolved through the effective caller. */
+    private Set<String> ownedOrganizationIds(Authentication authentication) {
+        return accessScopeService.currentUser(authentication)
+                .map(accessScopeService::ownedOrganizationIds)
+                .orElse(Set.of());
+    }
 
     private String resolveUserId(Authentication authentication) {
         String username = authentication.getName();

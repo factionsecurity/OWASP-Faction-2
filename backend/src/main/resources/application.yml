@@ -84,6 +84,11 @@ sso:
   encryption-key: ${SSO_ENCRYPTION_KEY:}
 
 faction:
+  ui:
+    # Lists each active assessment type under Your Assessments in the sidebar, alongside an
+    # All Assessments entry that is the usual page. Off by default; changing it needs a restart.
+    assessment-type-menu: ${ASSESSMENT_TYPE_MENU:false}
+
   security:
     # Failed password attempts before the account is disabled. A disabled user cannot log in and
     # their API keys go inert; an admin re-enables them from the Users page, which also clears the
@@ -112,6 +117,32 @@ faction:
   # of its own to point.
   upgrade-url: ${FACTION_UPGRADE_URL:}
 
+  sla:
+    # Builds the partial indexes on findings' stored due dates CONCURRENTLY after startup
+    # (VulnerabilitySlaIndexInitializer). Switch off to build them by hand out of hours instead.
+    index-initializer:
+      enabled: ${FACTION_SLA_INDEX_INITIALIZER_ENABLED:true}
+    # After an SLA edit, recalculate open findings' stored due dates in the background and return
+    # findings no longer past due to Open (SlaRecalculationService), this many findings per transaction.
+    # Each batch's rows are locked (SELECT ... FOR UPDATE) for the life of its transaction, so a
+    # concurrent user save on one of them waits rather than being silently overwritten; kept modest
+    # (500, not thousands) so that wait stays brief.
+    #
+    # When false, an SLA edit does NOT recalculate stored due dates. Every SLA reader — the
+    # remediation queue, the severity tiles, VulnerabilityPastDueJob, VulnerabilityDigestJob — keeps
+    # reading the old due_at/warning_at (a shortened SLA won't mark anything Past Due) until
+    # POST /api/v1/config/assessment-workflow/recalculate-sla is called to bring them up to date.
+    recalculate-on-config-change: ${FACTION_SLA_RECALCULATE_ON_CONFIG_CHANGE:true}
+    recalculation-batch-size: ${FACTION_SLA_RECALCULATION_BATCH_SIZE:500}
+
+  workflows:
+    # Builds the workflow indexes CONCURRENTLY after startup (WorkflowIndexInitializer):
+    # assessments (workflow_id, status), vulnerabilities (assessment_id, status), and
+    # vulnerability_stage_completions (stage_id). Switch off to build them by hand instead
+    # on very large installs.
+    index-initializer:
+      enabled: ${FACTION_WORKFLOWS_INDEX_INITIALIZER_ENABLED:true}
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -124,11 +155,16 @@ logging:
     com.faction.clientportal: DEBUG
     org.springframework.security: DEBUG
 
+# Actuator listens on its own port, which nginx never proxies: /actuator/prometheus is unauthenticated there for
+# the metrics scraper and does not exist on server.port. Health and info stay on server.port as well, for the
+# container healthchecks (MainPortHealthController).
 management:
+   server:
+     port: ${FACTION_MANAGEMENT_PORT:8081}
    endpoints:
      web:
        exposure:
-         include: health,info
+         include: health,info,prometheus
    endpoint:
      health:
        show-details: always

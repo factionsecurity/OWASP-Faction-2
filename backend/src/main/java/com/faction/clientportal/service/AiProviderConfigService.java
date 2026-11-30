@@ -12,6 +12,8 @@ import com.faction.clientportal.edition.EditionPolicy;
 import com.faction.clientportal.edition.Quota;
 import com.faction.clientportal.edition.QuotaUsageService;
 import com.faction.clientportal.repository.AiProviderConfigRepository;
+import com.faction.clientportal.service.ai.AiBaseUrl;
+import com.faction.clientportal.service.ai.DelegatedAiRunner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
@@ -45,12 +48,17 @@ public class AiProviderConfigService {
     private final QuotaUsageService quotaUsageService;
     private final EncryptionService encryptionService;
     private final ObjectMapper objectMapper;
+    private final DelegatedAiRunner delegatedAiRunner;
 
     public List<AiProviderConfigDto> getProviders() {
         return aiProviderConfigRepository.findAll().stream()
                 .sorted(Comparator.comparing(AiProviderConfig::getName, String.CASE_INSENSITIVE_ORDER))
                 .map(AiProviderConfigDto::fromEntity)
                 .toList();
+    }
+
+    public List<DelegatedAiRunner.Kind> getDelegatedKinds() {
+        return delegatedAiRunner.kinds();
     }
 
     public AiProviderConfigDto createProvider(SaveAiProviderConfigRequest request) {
@@ -81,6 +89,41 @@ public class AiProviderConfigService {
         aiProviderConfigRepository.delete(getEntity(id));
     }
 
+    /**
+     * Makes this provider the explicit default ("Make default") and clears the flag everywhere else, so at most one
+     * provider is ever the default. Any enabled provider qualifies, delegated ones included.
+     */
+    @Transactional
+    public AiProviderConfigDto makeDefault(String id) {
+        List<AiProviderConfig> all = aiProviderConfigRepository.findAllForUpdate();
+        AiProviderConfig target = all.stream().filter(c -> c.getId().equals(id)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("AI provider not found: " + id));
+        if (!target.isEnabled()) {
+            throw new IllegalArgumentException("Enable the provider before making it the default.");
+        }
+        for (AiProviderConfig other : all) {
+            if (other.isDefaultProvider() && !other.getId().equals(target.getId())) {
+                other.setDefaultProvider(false);
+                aiProviderConfigRepository.save(other);
+            }
+        }
+        target.setDefaultProvider(true);
+        target.setUpdatedAt(LocalDateTime.now());
+        return AiProviderConfigDto.fromEntity(aiProviderConfigRepository.save(target));
+    }
+
+    /** Drops the explicit default from this provider; the implicit rule applies again. A no-op if it isn't the default. */
+    @Transactional
+    public AiProviderConfigDto clearDefault(String id) {
+        AiProviderConfig target = getEntity(id);
+        if (!target.isDefaultProvider()) {
+            return AiProviderConfigDto.fromEntity(target);
+        }
+        target.setDefaultProvider(false);
+        target.setUpdatedAt(LocalDateTime.now());
+        return AiProviderConfigDto.fromEntity(aiProviderConfigRepository.save(target));
+    }
+
     private AiProviderConfig getEntity(String id) {
         return aiProviderConfigRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("AI provider not found: " + id));
@@ -91,7 +134,12 @@ public class AiProviderConfigService {
         if (request.getName() != null && !request.getName().isBlank()) config.setName(request.getName().trim());
         if (request.getProviderType() != null) config.setProviderType(request.getProviderType());
         if (request.getBaseUrl() != null) {
-            config.setBaseUrl(request.getBaseUrl().isBlank() ? null : trimTrailingSlash(request.getBaseUrl().trim()));
+            String baseUrl = request.getBaseUrl().isBlank() ? null : trimTrailingSlash(request.getBaseUrl().trim());
+            if (baseUrl != null) {
+                String problem = AiBaseUrl.problem(baseUrl);
+                if (problem != null) throw new IllegalArgumentException(problem);
+            }
+            config.setBaseUrl(baseUrl);
         }
         if (request.getApiVersion() != null) {
             config.setApiVersion(request.getApiVersion().isBlank() ? null : request.getApiVersion().trim());
@@ -106,7 +154,12 @@ public class AiProviderConfigService {
         if (request.getDefaultModel() != null) {
             config.setDefaultModel(request.getDefaultModel().isBlank() ? null : request.getDefaultModel().trim());
         }
+        if (request.getDelegateKey() != null) {
+            config.setDelegateKey(request.getDelegateKey().isBlank() ? null : request.getDelegateKey().trim());
+        }
         if (request.getEnabled() != null) config.setEnabled(request.getEnabled());
+        // a disabled provider can't serve as the default: drop the flag rather than keep a dead choice
+        if (!config.isEnabled()) config.setDefaultProvider(false);
 
         String key = request.getApiKey();
         if (key != null && !key.isBlank() && !key.equals(MASKED)) {
@@ -116,6 +169,22 @@ public class AiProviderConfigService {
     }
 
     private void validate(AiProviderConfig config) {
+        if (config.getProviderType() == AiProviderType.DELEGATED) {
+            boolean known = config.getDelegateKey() != null && delegatedAiRunner.kinds().stream()
+                    .anyMatch(k -> k.key().equals(config.getDelegateKey()));
+            if (!known) {
+                throw new IllegalArgumentException("Delegated provider '" + config.getDelegateKey()
+                        + "' is not available in this edition");
+            }
+            // The delegate owns credentials, endpoint and models; nothing here applies.
+            config.setEncryptedApiKey(null);
+            config.setBaseUrl(null);
+            config.setApiVersion(null);
+            config.setModels(new ArrayList<>());
+            config.setDefaultModel(null);
+            return;
+        }
+        config.setDelegateKey(null);
         if (config.getProviderType().requiresBaseUrl()
                 && (config.getBaseUrl() == null || config.getBaseUrl().isBlank())) {
             throw new IllegalArgumentException(config.getProviderType() + " providers require a base URL");
@@ -129,7 +198,7 @@ public class AiProviderConfigService {
      * Tests connectivity by listing the endpoint's models, which doubles as model
      * discovery for the UI. Never throws — failures come back as success=false.
      */
-    public TestAiProviderResponse testProvider(TestAiProviderRequest request) {
+    public TestAiProviderResponse testProvider(TestAiProviderRequest request, String currentUsername) {
         AiProviderType type = request.getProviderType();
         String baseUrl = request.getBaseUrl();
         String apiVersion = request.getApiVersion();
@@ -139,6 +208,9 @@ public class AiProviderConfigService {
         if (request.getId() != null && !request.getId().isBlank()) {
             AiProviderConfig stored = getEntity(request.getId());
             if (type == null) type = stored.getProviderType();
+            if (type == AiProviderType.DELEGATED) {
+                return testDelegated(stored.getDelegateKey(), currentUsername);
+            }
             if (baseUrl == null || baseUrl.isBlank()) baseUrl = stored.getBaseUrl();
             if (apiVersion == null || apiVersion.isBlank()) apiVersion = stored.getApiVersion();
             if ((apiKey == null || apiKey.isBlank() || apiKey.equals(MASKED))
@@ -171,6 +243,14 @@ public class AiProviderConfigService {
                     .success(false).message("Base URL is required for " + type + " providers.").build();
         }
         baseUrl = trimTrailingSlash(baseUrl.trim());
+        // The server makes this request itself: only a plain http(s) address, never a metadata endpoint.
+        String problem = AiBaseUrl.problem(baseUrl);
+        if (problem != null || !baseUrl.matches(AiBaseUrl.PATTERN)) {
+            return TestAiProviderResponse.builder()
+                    .success(false)
+                    .message(problem != null ? problem : "Base URL is not a valid http or https address.")
+                    .build();
+        }
 
         String url;
         HttpHeaders headers = new HttpHeaders();
@@ -214,6 +294,22 @@ public class AiProviderConfigService {
             return TestAiProviderResponse.builder()
                     .success(false)
                     .message("Connection failed: " + e.getMessage())
+                    .details(e.getClass().getSimpleName())
+                    .build();
+        }
+    }
+
+    /** The delegated runner's own test, held to this method's "never throws" contract whatever the runner does. */
+    private TestAiProviderResponse testDelegated(String delegateKey, String currentUsername) {
+        try {
+            TestAiProviderResponse response = delegatedAiRunner.test(delegateKey, currentUsername);
+            return response != null ? response : TestAiProviderResponse.builder()
+                    .success(false).message("The delegated provider could not be tested.").build();
+        } catch (RuntimeException e) {
+            log.warn("Delegated AI provider test failed ({}): {}", delegateKey, e.getClass().getSimpleName());
+            return TestAiProviderResponse.builder()
+                    .success(false)
+                    .message("The delegated provider could not be tested.")
                     .details(e.getClass().getSimpleName())
                     .build();
         }

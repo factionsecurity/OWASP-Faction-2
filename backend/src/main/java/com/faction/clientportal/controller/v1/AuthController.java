@@ -2,8 +2,12 @@ package com.faction.clientportal.controller.v1;
 
 import com.faction.clientportal.dto.LoginRequest;
 import com.faction.clientportal.dto.LoginResponse;
+import com.faction.clientportal.dto.AssumedRoleDto;
 import com.faction.clientportal.model.User;
+import com.faction.clientportal.security.AssumedRole;
+import com.faction.clientportal.service.AssumeRoleService;
 import com.faction.clientportal.service.AuthService;
+import com.faction.clientportal.service.EffectiveUserService;
 import com.faction.clientportal.service.JwtService;
 import com.faction.clientportal.service.PasswordResetService;
 import com.faction.clientportal.security.MediaAccessCookie;
@@ -43,9 +47,11 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final EffectiveUserService effectiveUserService;
     private final JwtService jwtService;
     private final PasswordResetService passwordResetService;
     private final MediaAccessCookie mediaAccessCookie;
+    private final AssumeRoleService assumeRoleService;
 
     @PostMapping("/login")
     @Operation(
@@ -67,7 +73,7 @@ public class AuthController {
                                                HttpServletRequest servletRequest) {
         String token = authService.login(loginRequest.getUsername(), loginRequest.getPassword());
 
-        User user = userService.findByUsername(loginRequest.getUsername())
+        User user = userService.findByUsernameAsTyped(loginRequest.getUsername())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         List<String> authorities = authService.getPermissions(user);
@@ -125,7 +131,9 @@ public class AuthController {
 
     @GetMapping("/me")
     @Operation(summary = "Get current principal",
-               description = "Returns the authenticated principal's username, effective authorities, and user id (omitted for system API-key principals).")
+               description = "Returns the authenticated principal's username, effective authorities, and user id (omitted for system API-key principals). "
+                       + "While a super admin views the app as another role, `assumed` describes that role (names are null "
+                       + "for anything since deleted), `roles` is that role's name, and `isInternal` is the view's.")
     @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<?> me(Authentication authentication) {
         // Authorities come from the Authentication — the single source of truth resolved once at
@@ -145,11 +153,17 @@ public class AuthController {
         // The user id isn't carried on the Authentication, so look it up — but only real user
         // principals (JWT / user keys) resolve. A system-key principal ("system:<name>") has no
         // user row, so "id" is omitted entirely rather than returned as null (or 500-ing).
-        userService.findByUsername(username).ifPresent(user -> {
+        // isInternal is the effective caller's: false while viewing the app as a client role.
+        AssumedRoleDto assumed = AssumedRole.from(authentication).map(assumeRoleService::describe).orElse(null);
+        effectiveUserService.resolve(authentication).ifPresent(user -> {
             body.put("id", user.getId());
-            body.put("roles", authService.getRoleNames(user));
+            body.put("roles", assumed == null ? authService.getRoleNames(user)
+                    : assumed.getRoleName() == null ? List.of() : List.of(assumed.getRoleName()));
             body.put("isInternal", Boolean.TRUE.equals(user.getIsInternal()));
         });
+        if (assumed != null) {
+            body.put("assumed", assumed);
+        }
         return ResponseEntity.ok(body);
     }
 

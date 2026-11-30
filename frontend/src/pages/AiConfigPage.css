@@ -98,6 +98,11 @@
   white-space: nowrap;
 }
 
+.ai-provider-badge--default {
+  color: var(--primary-color);
+  border-color: color-mix(in srgb, var(--primary-color) 40%, transparent);
+}
+
 .ai-provider-detail {
   font-size: 0.8rem;
   color: var(--text-muted);

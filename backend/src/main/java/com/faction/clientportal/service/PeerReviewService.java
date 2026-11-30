@@ -48,7 +48,8 @@ public class PeerReviewService {
     private final AssessmentRepository assessmentRepository;
     private final VulnerabilityRepository vulnerabilityRepository;
     private final UserRepository userRepository;
-    private final AssessmentWorkflowConfigService workflowConfigService;
+    private final EffectiveUserService effectiveUserService;
+    private final WorkflowCatalogService workflowCatalogService;
     private final PeerReviewLockService lockService;
     private final com.faction.clientportal.service.extension.ExtensionEventService extensionEventService;
 
@@ -68,7 +69,17 @@ public class PeerReviewService {
                 .anyMatch(a -> a.getAuthority().equals(authority));
     }
 
+    /**
+     * The caller, effectively, for access decisions: under an assumed client role a detached copy
+     * with none of the admin's teams (see {@link EffectiveUserService}). Read only, never saved.
+     */
     private Optional<User> resolveUser(Authentication authentication) {
+        if (authentication == null) return Optional.empty();
+        return effectiveUserService.resolve(authentication);
+    }
+
+    /** The caller's own row, for attribution (who submitted or reviewed). */
+    private Optional<User> resolveActor(Authentication authentication) {
         if (authentication == null) return Optional.empty();
         return userRepository.findByUsername(authentication.getName());
     }
@@ -144,7 +155,9 @@ public class PeerReviewService {
             return;
         }
         if (hasAuthority(authentication, Permission.PEERREVIEW_CREATE_ASSESSMENT.getPermission())) {
+            // The admin's assessor assignments do not carry into a client view.
             boolean isAssessor = resolveUser(authentication)
+                    .filter(u -> !u.isAssumedExternalView())
                     .map(u -> assessment.getAssessorIds() != null
                             && assessment.getAssessorIds().contains(u.getId()))
                     .orElse(false);
@@ -159,9 +172,9 @@ public class PeerReviewService {
      * reviewing actions only — accepting/rejecting the result is the submitter's
      * own job. super_admin is exempt.
      */
-    private void checkNotSelfReview(Authentication authentication, PeerReview review) {
+    private void checkNotSelfReview(Authentication authentication, PeerReview review, Assessment assessment) {
         if (authentication == null || hasAuthority(authentication, SUPER_ADMIN)) return;
-        if (workflowConfigService.getConfig().isAllowSelfPeerReview()) return;
+        if (workflowCatalogService.forAssessment(assessment).isAllowSelfPeerReview()) return;
         boolean isSubmitter = resolveUser(authentication)
                 .map(u -> u.getId().equals(review.getSubmittedByUserId()))
                 .orElse(false);
@@ -191,7 +204,7 @@ public class PeerReviewService {
 
     /** The acting user's id — resolved from the authenticated principal when present. */
     private String actorId(String userId, Authentication authentication) {
-        return resolveUser(authentication).map(User::getId).orElse(userId);
+        return resolveActor(authentication).map(User::getId).orElse(userId);
     }
 
     /**
@@ -378,8 +391,9 @@ public class PeerReviewService {
 
     public PeerReviewDto startReview(String reviewId, String userId, Authentication authentication) {
         PeerReview review = getPeerReviewOrThrow(reviewId);
-        checkEditAccess(authentication, getAssessmentOrThrow(review.getAssessmentId()));
-        checkNotSelfReview(authentication, review);
+        Assessment assessment = getAssessmentOrThrow(review.getAssessmentId());
+        checkEditAccess(authentication, assessment);
+        checkNotSelfReview(authentication, review, assessment);
         if (review.getStatus() != PeerReviewStatus.PENDING) {
             throw new BusinessRuleException("Review is not in PENDING status");
         }
@@ -399,8 +413,9 @@ public class PeerReviewService {
     public PeerReviewDto updateReview(String reviewId, UpdatePeerReviewRequest request, String userId,
                                       Authentication authentication) {
         PeerReview review = getPeerReviewOrThrow(reviewId);
-        checkEditAccess(authentication, getAssessmentOrThrow(review.getAssessmentId()));
-        checkNotSelfReview(authentication, review);
+        Assessment assessment = getAssessmentOrThrow(review.getAssessmentId());
+        checkEditAccess(authentication, assessment);
+        checkNotSelfReview(authentication, review, assessment);
 
         if (request.getRevisedFieldValues() != null) {
             review.setRevisedFieldValues(new HashMap<>(request.getRevisedFieldValues()));
@@ -439,8 +454,9 @@ public class PeerReviewService {
 
     public PeerReviewDto completeReview(String reviewId, String userId, Authentication authentication) {
         PeerReview review = getPeerReviewOrThrow(reviewId);
-        checkEditAccess(authentication, getAssessmentOrThrow(review.getAssessmentId()));
-        checkNotSelfReview(authentication, review);
+        Assessment assessment = getAssessmentOrThrow(review.getAssessmentId());
+        checkEditAccess(authentication, assessment);
+        checkNotSelfReview(authentication, review, assessment);
         if (review.getStatus() != PeerReviewStatus.IN_REVIEW) {
             throw new BusinessRuleException("Review must be IN_REVIEW to complete");
         }
@@ -449,7 +465,6 @@ public class PeerReviewService {
         review.setCompletedAt(LocalDateTime.now());
         PeerReview saved = peerReviewRepository.save(review);
 
-        Assessment assessment = getAssessmentOrThrow(review.getAssessmentId());
         assessment.setPeerReviewStatus(AssessmentPeerReviewStatus.NEEDS_ACCEPTANCE);
         assessmentRepository.save(assessment);
 
@@ -493,6 +508,9 @@ public class PeerReviewService {
         }
         assessment.setPeerReviewStatus(AssessmentPeerReviewStatus.COMPLETE);
         assessment.setActivePeerReviewId(null);
+        // Accepting a completed review is when the assessment has been peer reviewed; the Finalize
+        // tab's "Peer reviewed" step reads this.
+        assessment.setPeerReviewedAt(java.time.LocalDateTime.now());
         assessmentRepository.save(assessment);
 
         // Apply accepted vulnerability changes
