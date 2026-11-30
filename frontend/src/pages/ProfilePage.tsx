@@ -5,7 +5,7 @@ import { useEdition } from '../context/EditionContext';
 import { usePermissions } from '../utils/permissions';
 import { profileApi } from '../api';
 import type { User } from '../types';
-import { AvailabilityProfileCard } from '@enterprise';
+import { AvailabilityProfileCard, DelegatedAiProfileCard } from '@enterprise';
 import {
   Button,
   ConfirmDialog,
@@ -245,6 +245,7 @@ export default function ProfilePage() {
       <NotificationPreferencesSection />
 
       {hasFeature('team_scheduling') && (isInternal || isSuperAdmin) && <AvailabilityProfileCard />}
+      {(isInternal || isSuperAdmin) && <DelegatedAiProfileCard />}
 
       {toast && <Toast message={toast} onDone={() => setToast(null)} />}
     </Page>

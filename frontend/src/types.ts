@@ -2119,7 +2119,14 @@ export type AiProviderType =
   | 'ANTHROPIC'
   | 'OPENROUTER'
   | 'AZURE_OPENAI'
-  | 'OPENAI_COMPATIBLE';
+  | 'OPENAI_COMPATIBLE'
+  | 'DELEGATED';
+
+/** A kind of delegated provider the edition offers: `key` is stored as `delegateKey`. */
+export interface DelegatedAiKind {
+  key: string;
+  label: string;
+}
 
 export interface AiProviderConfig {
   id: string;
@@ -2128,9 +2135,13 @@ export interface AiProviderConfig {
   baseUrl?: string;
   apiKey?: string; // null when not set, masked (••••••••) when stored
   apiVersion?: string;
+  /** Set when providerType is DELEGATED: which delegated kind runs the requests. */
+  delegateKey?: string | null;
   models: string[];
   defaultModel?: string;
   enabled: boolean;
+  /** The admin's explicit default ("Make default"); at most one provider has it. */
+  defaultProvider?: boolean;
 }
 
 export interface SaveAiProviderConfigRequest {
@@ -2139,6 +2150,7 @@ export interface SaveAiProviderConfigRequest {
   baseUrl?: string;
   apiKey?: string;
   apiVersion?: string;
+  delegateKey?: string;
   models?: string[];
   defaultModel?: string;
   enabled?: boolean;
@@ -2326,12 +2338,25 @@ export interface AskAiRequest {
   vulnerabilityId?: string;
   question: string;
   currentText?: string;
+  /** The editor adds the answer below its content, so the model writes only the new part. */
+  appendResult?: boolean;
 }
 
 export interface AiGenerationResponse {
   success: boolean;
   content?: string;
   message?: string;
+  /** Set only on failures the user can act on (e.g. CONNECT_ACCOUNT, CHOOSE_MODEL, NOT_ENTITLED, BUSY, INTERRUPTED). */
+  action?: string;
+  delegateKey?: string;
+}
+
+/** Props for the overlay's control for a delegated-provider failure; `onResolved` re-runs the failed request. */
+export interface DelegatedAiActionProps {
+  action: string;
+  delegateKey: string;
+  message?: string;
+  onResolved: () => void;
 }
 
 export interface SuggestAiTitleRequest {
@@ -2586,4 +2611,15 @@ export interface TerminologyConfig {
   severityMedium: string;
   severityLow: string;
   severityInformational: string;
+}
+
+/** Props for extra sections an edition can add below an application's URLs. Saves through its own endpoint. */
+export interface ApplicationExtraSectionsProps {
+  applicationId: string;
+  canEdit: boolean;
+}
+
+/** Props for extra sections an edition can add to the AI configuration page; `onChanged` refetches the page's providers. */
+export interface AiConfigExtraSectionsProps {
+  onChanged: () => void;
 }

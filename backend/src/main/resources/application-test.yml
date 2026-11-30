@@ -32,10 +32,17 @@ cors:
   allowed-origins: http://localhost:3000,http://localhost:80,http://frontend
 
 management:
+  # @SpringBootTest turns metric exporters off by default; this one backs /actuator/prometheus (ManagementPortTest).
+  # Also set in src/test/resources/application-test.yml, which shadows this file in core's own build; the
+  # enterprise build sees this one first.
+  prometheus:
+    metrics:
+      export:
+        enabled: true
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       show-details: always

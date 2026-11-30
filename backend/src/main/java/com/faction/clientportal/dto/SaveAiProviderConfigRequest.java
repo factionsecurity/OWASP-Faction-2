@@ -16,6 +16,7 @@ public class SaveAiProviderConfigRequest {
     private String baseUrl;
     private String apiKey;
     private String apiVersion;
+    private String delegateKey;
     private List<String> models;
     private String defaultModel;
     private Boolean enabled;

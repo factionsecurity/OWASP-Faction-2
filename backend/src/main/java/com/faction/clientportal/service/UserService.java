@@ -16,6 +16,8 @@ import com.faction.clientportal.repository.SubOrganizationRepository;
 import com.faction.clientportal.repository.RoleRepository;
 import com.faction.clientportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import com.faction.clientportal.event.UserDeletedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -45,6 +47,7 @@ public class UserService {
     private final SubOrganizationRepository subOrganizationRepository;
     private final ApiKeyService apiKeyService;
     private final EditionPolicy editionPolicy;
+    private final ApplicationEventPublisher eventPublisher;
 
     public User createUser(User user) {
         user.setPassword(passwordEncoder.encode(user.getPassword()));
@@ -93,6 +96,7 @@ public class UserService {
         // Revoke the user's API keys before removing them, so no active-but-orphaned keys linger.
         apiKeyService.revokeAllForUser(id);
         userRepository.deleteById(id);
+        eventPublisher.publishEvent(new UserDeletedEvent(id));
     }
 
     public boolean existsByUsername(String username) {
@@ -398,6 +402,7 @@ public class UserService {
         // but revocation is permanent — so restoring this soft-deleted user cannot resurrect
         // credentials that may have leaked while the account was gone.
         apiKeyService.revokeAllForUser(id);
+        eventPublisher.publishEvent(new UserDeletedEvent(id));
     }
 
     public UserDto findUserById(String id, Authentication authentication) {

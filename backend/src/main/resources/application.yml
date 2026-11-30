@@ -155,11 +155,16 @@ logging:
     com.faction.clientportal: DEBUG
     org.springframework.security: DEBUG
 
+# Actuator listens on its own port, which nginx never proxies: /actuator/prometheus is unauthenticated there for
+# the metrics scraper and does not exist on server.port. Health and info stay on server.port as well, for the
+# container healthchecks (MainPortHealthController).
 management:
+   server:
+     port: ${FACTION_MANAGEMENT_PORT:8081}
    endpoints:
      web:
        exposure:
-         include: health,info
+         include: health,info,prometheus
    endpoint:
      health:
        show-details: always

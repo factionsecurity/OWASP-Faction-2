@@ -48,6 +48,9 @@ public class AiProviderConfig {
     /** Azure OpenAI api-version query parameter */
     private String apiVersion;
 
+    /** For DELEGATED providers: which delegated kind runs requests. Null otherwise. */
+    private String delegateKey;
+
     /** Models enabled for this provider (fetched from the endpoint or entered manually) */
     @JdbcTypeCode(SqlTypes.JSON)
     @Builder.Default
@@ -58,6 +61,15 @@ public class AiProviderConfig {
 
     @Builder.Default
     private boolean enabled = true;
+
+    /**
+     * The admin's explicit default ("Make default"): what Ask AI, title suggestions and prompts set to "Default
+     * provider" use. At most one provider has it (AiProviderConfigService). With none set, the default is implicit:
+     * the first enabled provider by name that has a default model, else the first enabled one.
+     */
+    @Builder.Default
+    @Column(name = "is_default", nullable = false)
+    private boolean defaultProvider = false;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

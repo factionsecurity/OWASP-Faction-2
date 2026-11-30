@@ -10,7 +10,9 @@ public enum AiProviderType {
     OPENROUTER("https://openrouter.ai/api/v1"),
     /** Base URL is the Azure resource endpoint, e.g. https://my-resource.openai.azure.com */
     AZURE_OPENAI(null),
-    OPENAI_COMPATIBLE(null);
+    OPENAI_COMPATIBLE(null),
+    /** Run by a {@code DelegatedAiRunner}; no endpoint, key or model list of its own. */
+    DELEGATED(null);
 
     private final String defaultBaseUrl;
 
@@ -24,6 +26,6 @@ public enum AiProviderType {
 
     /** Providers with no default base URL require the admin to supply one. */
     public boolean requiresBaseUrl() {
-        return defaultBaseUrl == null;
+        return defaultBaseUrl == null && this != DELEGATED;
     }
 }

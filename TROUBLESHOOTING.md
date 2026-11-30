@@ -99,11 +99,35 @@ docker compose ps  # Verify MongoDB is running
 # Find and kill the process using port 8080
 lsof -ti:8080 | xargs kill -9
 
-# Or use a different port
-mvn spring-boot:run -Dserver.port=8081
+# Or use a different port (not 8081: see "Port 8081 already in use" below)
+mvn spring-boot:run -Dserver.port=8082
 
 # Update frontend proxy in vite.config.ts if using different port
 ```
+
+### Issue: Port 8081 already in use, or the backend refuses to start over the management port
+
+**Symptoms:**
+- Backend fails to start with "Port 8081 is already in use" (or "Web server failed to start. Port 8081 was already in use")
+- Backend fails to start with "FACTION_MANAGEMENT_PORT ... must be set and differ from the application port"
+
+**Cause:** the backend opens a second listener, the management port (`FACTION_MANAGEMENT_PORT`, default
+**8081**), for `/actuator/prometheus`. That endpoint has no login, so it lives on its own port that nginx never
+proxies. Running locally, 8081 collides with anything else on it, for example a second backend started with
+`-Dserver.port=8081`, or the Faction 1 migration (`migrate_faction1.py`), whose example run targets a
+Faction 2 at `--f2-url http://localhost:8081`. Setting the two ports equal is refused at
+startup, because the metrics would then be public on the application port.
+
+**Solution:**
+```bash
+# Move the management port somewhere free (any port other than server.port)
+FACTION_MANAGEMENT_PORT=8091 mvn spring-boot:run
+
+# Or, when running a second backend on 8081, move both
+FACTION_MANAGEMENT_PORT=8092 mvn spring-boot:run -Dserver.port=8081
+```
+With Docker Compose, set `FACTION_MANAGEMENT_PORT` in `.env` (see `.env.example`). Point your metrics scraper at
+the new port.
 
 ### Issue: Frontend not loading
 
