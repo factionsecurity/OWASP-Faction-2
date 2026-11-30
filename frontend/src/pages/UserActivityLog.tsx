@@ -168,12 +168,12 @@ export default function UserActivityLog() {
 
       <div className="logs-range">
         <label className="logs-range-field">
-          From
+          From (UTC)
           <input type="date" value={from} max={to || undefined}
             onChange={e => { setFrom(e.target.value); setPage(0); }} />
         </label>
         <label className="logs-range-field">
-          To
+          To (UTC)
           <input type="date" value={to} min={from || undefined}
             onChange={e => { setTo(e.target.value); setPage(0); }} />
         </label>

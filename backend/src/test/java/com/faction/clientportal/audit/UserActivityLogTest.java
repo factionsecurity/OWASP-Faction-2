@@ -26,6 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -417,6 +418,19 @@ class UserActivityLogTest extends TestContainersConfig {
     }
 
     @Test
+    void aMalformedDateIsRejectedRatherThanIgnored() throws Exception {
+        for (String path : List.of(LOGS, LOGS + "/export")) {
+            for (String param : List.of("from", "to")) {
+                mockMvc.perform(get(path).param(param, "2026-13-45").header("Authorization", "Bearer " + readerToken))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.message").value("'" + param + "' must be a date written yyyy-mm-dd"));
+            }
+            mockMvc.perform(get(path).param("from", "").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void listNeedsAuditPermission() throws Exception {
         String token = tokenFor(user("nobody", null));
         for (String path : List.of(LOGS, LOGS + "/record-types", LOGS + "/export")) {
@@ -548,6 +562,26 @@ class UserActivityLogTest extends TestContainersConfig {
                 .containsExactlyInAnyOrder(tuple("create_organization", "Acme"), tuple("update_organization", "Globex"));
         assertThat(requestContext.recordName()).isNull();
         assertThat(requestContext.recordType()).isEqualTo("gateway");
+    }
+
+    @Test
+    void aStandaloneActionCanNameItsActorAndHowItWasMade() {
+        // A reply by email arrives on a scheduled thread with no one signed in: the actor is given.
+        Authentication actor = new UsernamePasswordAuthenticationToken(writer.getUsername(), null, List.of());
+        ActivityEntry seed = new ActivityEntry(null, null, UserActivityLog.Via.WEB, null, null, "created",
+                "organization", null, null, null, List.of(), null);
+
+        String result = service.runStandalone(seed, actor, "by email reply", () -> saveOrganization("Acme").getName());
+
+        assertThat(result).isEqualTo("Acme");
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getActorId()).isEqualTo(writer.getId());
+            assertThat(row.getActorUsername()).isEqualTo("writer");
+            assertThat(row.getVia()).isEqualTo(UserActivityLog.Via.WEB);
+            assertThat(row.getRecordName()).isEqualTo("Acme");
+            assertThat(row.getSummary()).isEqualTo("writer created organization \"Acme\" by email reply");
+        });
     }
 
     @Test

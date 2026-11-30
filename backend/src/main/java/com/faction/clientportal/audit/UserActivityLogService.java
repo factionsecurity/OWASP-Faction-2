@@ -101,11 +101,25 @@ public class UserActivityLogService {
      * name, context and changes come from what {@code body} writes.
      */
     public <T> T runStandalone(ActivityEntry seed, Supplier<T> body) {
+        return runStandalone(seed, () -> SecurityContextHolder.getContext().getAuthentication(), null, body);
+    }
+
+    /**
+     * {@link #runStandalone(ActivityEntry, Supplier)} for an action that arrives with no request and
+     * no security context — a comment posted by replying to an email: the actor is {@code actor},
+     * given rather than read from the {@link SecurityContextHolder} (which is left untouched), and the
+     * summary ends on {@code how} it was made, as {@link #write(ActivityEntry, String)} — {@code
+     * alice commented on vulnerability "SQL injection" on Acme Web / Q4 Pentest by email reply}.
+     */
+    public <T> T runStandalone(ActivityEntry seed, Authentication actor, String how, Supplier<T> body) {
+        return runStandalone(seed, () -> actor, how, body);
+    }
+
+    private <T> T runStandalone(ActivityEntry seed, Supplier<Authentication> actor, String how, Supplier<T> body) {
         ActivityContext context = new ActivityContext(seed.recordType(), seed.verb(), seed.recordId(), seed.to());
         T result = ActivityContext.runWith(context, body);
         try {
-            record(context, SecurityContextHolder.getContext().getAuthentication(), seed.via(), seed::viaName,
-                    seed.ipAddress());
+            record(context, actor.get(), seed.via(), seed::viaName, seed.ipAddress(), how);
         } catch (Exception e) {
             log.error("Could not record a change in the user activity log", e);
         }
@@ -114,6 +128,11 @@ public class UserActivityLogService {
 
     private void record(ActivityContext context, Authentication authentication, UserActivityLog.Via via,
                         Supplier<String> viaNameOf, String ipAddress) {
+        record(context, authentication, via, viaNameOf, ipAddress, null);
+    }
+
+    private void record(ActivityContext context, Authentication authentication, UserActivityLog.Via via,
+                        Supplier<String> viaNameOf, String ipAddress, String how) {
         if (context == null || context.skipped()) return;
         try {
             String actorId = null;
@@ -132,7 +151,7 @@ public class UserActivityLogService {
             recordLookup.nameFromId(context);
             write(new ActivityEntry(actorId, actorUsername, via, viaName, viewingAs, context.verb(),
                     context.recordType(), context.recordId(), context.recordName(), context.contextLine(),
-                    context.changes(), ipAddress, context.namePrefix(), context.count(), context.to()));
+                    context.changes(), ipAddress, context.namePrefix(), context.count(), context.to()), how);
         } catch (Exception e) {
             log.error("Could not record a change in the user activity log", e);
         }

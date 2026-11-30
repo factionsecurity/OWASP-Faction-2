@@ -198,6 +198,21 @@ class UserAccessLogTest extends TestContainersConfig {
     }
 
     @Test
+    void aMalformedDateIsRejectedRatherThanIgnored() throws Exception {
+        // Ignored, a typo would quietly widen the window to the whole log.
+        for (String path : List.of(LOGS, LOGS + "/export")) {
+            for (String param : List.of("from", "to")) {
+                mockMvc.perform(get(path).param(param, "31/12/2026").header("Authorization", "Bearer " + readerToken))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.message").value("'" + param + "' must be a date written yyyy-mm-dd"));
+            }
+            // Present but empty is the same as absent.
+            mockMvc.perform(get(path).param("from", "").param("to", " ").header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void listNeedsAuditPermission() throws Exception {
         String token = tokenFor(user("nobody", null, null));
         mockMvc.perform(get(LOGS).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
@@ -224,6 +239,13 @@ class UserAccessLogTest extends TestContainersConfig {
         assertThat(lines).hasSize(2);
         assertThat(lines[0]).isEqualTo("When,User,Event,Method,Failure reason,IP address,User agent");
         assertThat(lines[1]).contains("\"'=cmd,\"\"x\"\"\"").contains("SIGN_IN_FAILED");
+    }
+
+    @Test
+    void csvWriterDefusesALeadingTabOrLineBreak() {
+        // OWASP's list: a spreadsheet may skip leading whitespace and still run what follows as a formula.
+        assertThat(CsvWriter.row("\t=1", "\r=1", "\n=1", "a\tb"))
+                .isEqualTo("'\t=1,\"'\r=1\",\"'\n=1\",a\tb");
     }
 
     @Test

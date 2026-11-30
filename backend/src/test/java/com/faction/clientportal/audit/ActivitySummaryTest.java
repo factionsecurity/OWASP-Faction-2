@@ -187,6 +187,24 @@ class ActivitySummaryTest extends TestContainersConfig {
     }
 
     @Test
+    void recalculatingSlaDatesSaysItIsOnlyTheOpenOnes() throws Exception {
+        // The job recalculates open findings only; closed ones keep the dates they closed with.
+        perform(post("/api/v1/config/assessment-workflow/recalculate-sla"));
+
+        assertSummary("admin recalculated the SLA dates of every open vulnerability");
+    }
+
+    @Test
+    void clearingOneSectionOfTheMentionFeedDoesNotClaimTheWholeList() throws Exception {
+        perform(delete("/api/v1/notifications/mentions").param("targetType", "VULNERABILITY"));
+        perform(delete("/api/v1/notifications/mentions"));
+
+        assertThat(logs.findAll()).extracting(UserActivityLog::getSummary).containsExactly(
+                "admin cleared entries from their mention list",
+                "admin cleared entries from their mention list");
+    }
+
+    @Test
     void uploadingAnInlineImage() throws Exception {
         byte[] png = "XYZZY-IMAGE-BYTES".getBytes(StandardCharsets.UTF_8);
         perform(multipart("/api/v1/assessments/" + assessment.getId() + "/inline-images")

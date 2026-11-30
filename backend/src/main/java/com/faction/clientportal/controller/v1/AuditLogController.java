@@ -29,9 +29,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -127,8 +129,8 @@ public class AuditLogController {
     @RequiresPermission(Permission.AUDIT_LOGS_READ)
     @Operation(summary = "List sign-ins, failed sign-ins and sign-outs",
             description = "The user access log, newest first. `from` and `to` are ISO dates (UTC, "
-                    + "inclusive) and both optional; `username` is a case-insensitive contains match; "
-                    + "`event` is SIGN_IN, SIGN_IN_FAILED or SIGN_OUT.")
+                    + "inclusive) and both optional; a malformed one is rejected with 400. `username` is a "
+                    + "case-insensitive contains match; `event` is SIGN_IN, SIGN_IN_FAILED or SIGN_OUT.")
     public ResponseEntity<JsonApiResponse<List<UserAccessLogDto>>> getAccessLog(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
@@ -136,8 +138,8 @@ public class AuditLogController {
             @RequestParam(required = false) String to,
             @RequestParam(required = false) String username,
             @RequestParam(required = false) UserAccessLog.Event event) {
-        Page<UserAccessLogDto> rows = userAccessLogService.find(optionalStart(from), optionalEnd(to), username,
-                event, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), NEWEST_FIRST))
+        Page<UserAccessLogDto> rows = userAccessLogService.find(optionalStart("from", from), optionalEnd("to", to),
+                username, event, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), NEWEST_FIRST))
                 .map(UserAccessLogDto::from);
         return ResponseUtil.paginated("User access log retrieved", rows);
     }
@@ -153,7 +155,7 @@ public class AuditLogController {
             @RequestParam(required = false) UserAccessLog.Event event) {
         StringBuilder csv = new StringBuilder(CsvWriter.row(
                 "When", "User", "Event", "Method", "Failure reason", "IP address", "User agent")).append("\r\n");
-        userAccessLogService.find(optionalStart(from), optionalEnd(to), username, event,
+        userAccessLogService.find(optionalStart("from", from), optionalEnd("to", to), username, event,
                         PageRequest.of(0, EXPORT_LIMIT, NEWEST_FIRST))
                 .forEach(row -> csv.append(CsvWriter.row(
                         row.getCreatedAt() + "Z", row.getUsername(), row.getEvent().name(),
@@ -173,9 +175,10 @@ public class AuditLogController {
     @Operation(summary = "List changes made in the platform",
             description = "The user activity log, newest first: one row per successful change, naming the real "
                     + "user who made it, how (WEB or API_KEY, with the key's name), and the role they were "
-                    + "viewing the app as, if any. `from` and `to` are ISO dates (UTC, inclusive); `username` "
-                    + "is a case-insensitive contains match; `recordType` is exact (see /activity/record-types); "
-                    + "`q` is a case-insensitive contains match on the summary.")
+                    + "viewing the app as, if any. `from` and `to` are ISO dates (UTC, inclusive; a malformed "
+                    + "one is rejected with 400); `username` is a case-insensitive contains match; `recordType` "
+                    + "is exact (see /activity/record-types); `q` is a case-insensitive contains match on the "
+                    + "summary.")
     public ResponseEntity<JsonApiResponse<List<UserActivityLogDto>>> getActivityLog(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
@@ -184,8 +187,9 @@ public class AuditLogController {
             @RequestParam(required = false) String username,
             @RequestParam(required = false) String recordType,
             @RequestParam(required = false) String q) {
-        Page<UserActivityLogDto> rows = userActivityLogService.find(optionalStart(from), optionalEnd(to), username,
-                recordType, q, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), NEWEST_FIRST))
+        Page<UserActivityLogDto> rows = userActivityLogService.find(optionalStart("from", from),
+                optionalEnd("to", to), username, recordType, q,
+                PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), NEWEST_FIRST))
                 .map(UserActivityLogDto::from);
         return ResponseUtil.paginated("User activity log retrieved", rows);
     }
@@ -210,7 +214,7 @@ public class AuditLogController {
             @RequestParam(required = false) String q) {
         StringBuilder csv = new StringBuilder(CsvWriter.row(
                 "When", "User", "Via", "Viewing as", "Summary", "Changes", "IP address")).append("\r\n");
-        userActivityLogService.find(optionalStart(from), optionalEnd(to), username, recordType, q,
+        userActivityLogService.find(optionalStart("from", from), optionalEnd("to", to), username, recordType, q,
                         PageRequest.of(0, EXPORT_LIMIT, NEWEST_FIRST))
                 .forEach(row -> csv.append(CsvWriter.row(
                         row.getCreatedAt() + "Z", row.getActorUsername(), via(row), row.getViewingAs(),
@@ -272,16 +276,31 @@ public class AuditLogController {
         return ResponseUtil.success("Log retention updated", retention());
     }
 
-    /** Start of the given ISO date, or null when it is absent or unparseable (no lower bound). */
-    private static LocalDateTime optionalStart(String date) {
-        LocalDate parsed = parse(date, null);
+    /** Start of the given ISO date, or null when it is absent (no lower bound). */
+    private static LocalDateTime optionalStart(String param, String date) {
+        LocalDate parsed = strictParse(param, date);
         return parsed == null ? null : parsed.atStartOfDay();
     }
 
-    /** End of the given ISO date, inclusive, or null when it is absent or unparseable (no upper bound). */
-    private static LocalDateTime optionalEnd(String date) {
-        LocalDate parsed = parse(date, null);
+    /** End of the given ISO date, inclusive, or null when it is absent (no upper bound). */
+    private static LocalDateTime optionalEnd(String param, String date) {
+        LocalDate parsed = strictParse(param, date);
         return parsed == null ? null : parsed.atTime(java.time.LocalTime.MAX);
+    }
+
+    /**
+     * The given ISO date, or null when it is absent or blank. A date that is present but malformed is
+     * a 400: the access and activity logs have no default window, so ignoring it would widen the
+     * listing — and the export — to the whole log without saying so.
+     */
+    private static LocalDate strictParse(String param, String date) {
+        if (date == null || date.isBlank()) return null;
+        try {
+            return LocalDate.parse(date.trim());
+        } catch (DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "'" + param + "' must be a date written yyyy-mm-dd");
+        }
     }
 
     /** Start of the given ISO date, or of {@code fallback} when it is absent or unparseable. */

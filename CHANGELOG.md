@@ -22,11 +22,38 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 - A published security policy, code of conduct, changelog, and CodeQL static
   analysis over both languages — see
   [documentation/openssf-best-practices.md](documentation/openssf-best-practices.md).
+- **User access log and user activity log**, as the *User access* and *User
+  activity* tabs of the **Logs** page. The access log records every sign-in,
+  failed sign-in and sign-out: who, how they signed in, why a sign-in failed,
+  the IP address and the browser. The activity log records one row per
+  successful change, whether made in the app, with an API key or (enterprise)
+  over MCP or by replying to a notification email: the real user who made it,
+  the role they were viewing the app as, what changed, and the IP address.
+  Secrets and comment text are never stored. Both are filtered by date (UTC
+  days) and user — the access log also by event, the activity log by record
+  type and summary text — and export the filtered rows as CSV (up to 50,000
+  rows; cells a spreadsheet would run as a formula are defused).
+- **One log retention setting**, at the top of the Logs page (1–3650 days,
+  default 30), for the user access and user activity logs and, in the
+  enterprise edition, the AI request and MCP logs. A nightly job removes
+  entries older than it.
 
 ### Fixed
 - Release images are published as multi-architecture manifests covering
   `linux/amd64` and `linux/arm64`, so one tag serves an Intel server and an
   Apple Silicon laptop ([#16](https://github.com/factionsecurity/OWASP-Faction-2/pull/16)).
+
+### Upgrade notes
+- The MCP log was kept for 90 days. It now follows the shared log retention setting, which defaults to 30 days. Raise the setting before upgrading, or MCP entries older than 30 days are removed on the first night.
+- The IP address in the user access and activity logs is the address the
+  backend sees. Behind a reverse proxy — including the bundled nginx frontend
+  in `docker-compose.yml` — that is the proxy's address until forwarded
+  headers are configured: set `server.forward-headers-strategy=native`,
+  restrict which proxies are trusted
+  (`server.tomcat.remoteip.internal-proxies`), and have the proxy pass the
+  real client address in `X-Forwarded-For` (the bundled nginx already does).
+  The app deliberately does not read
+  `X-Forwarded-For` itself, because any client can forge that header.
 
 ### Security
 - No security fixes in this range.

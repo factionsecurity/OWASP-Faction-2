@@ -76,7 +76,8 @@ public class NotificationController {
         return ResponseUtil.success("All notifications marked as read", null);
     }
 
-    @LogActivity(type = "mention list", verb = "cleared their")
+    // The whole feed or one section of it: "entries from" is true of both.
+    @LogActivity(type = "mention list", verb = "cleared entries from their")
     @DeleteMapping("/api/v1/notifications/mentions")
     @Operation(summary = "Delete mentions and thread replies for the current user",
             description = "Clears the whole feed, or one section of it: targetType may be "

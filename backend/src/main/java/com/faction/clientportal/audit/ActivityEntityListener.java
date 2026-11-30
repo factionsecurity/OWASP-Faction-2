@@ -26,11 +26,32 @@ import java.util.function.Supplier;
  * association, and never throws — a failure is logged at ERROR and the action carries on. Outside
  * a logged request (scheduled jobs, startup, tests calling services) it returns at once.
  *
- * <p>Only the primary record's changes are kept (see {@link ActivityContext#record}). A record of a
- * type other than the handler's declared one is named only when the write changed something a
- * person set, the handler's path did not already name its record, and the record is not a setting
- * kept by its own screens — so a side effect (a sign-in stamp, a deleted team's members, the next
- * application ID) never becomes the row's subject.
+ * <h2>Which record a row is about</h2>
+ * The whole rule, split between {@link #apply} here and {@link ActivityContext#record}, in the order
+ * it is applied to each insert, update or delete of a described entity while a context is current
+ * (the "declared type" is the handler's {@link LogActivity#type()}, or a standalone action's seed type):
+ * <ol>
+ *   <li><b>Eligible.</b> A record of the declared type is always eligible. A record of any other type
+ *       is eligible only if all three hold: the write is significant (a delete always is; an update
+ *       when a described field changed; an insert unless its descriptor compares inserts with
+ *       defaults and nothing differs), its descriptor is not {@code onlyWhenDeclared} (a setting kept
+ *       by its own screens), and the handler's path did not name a record ({@code hasIdFromPath}).
+ *       So a side effect — a sign-in stamp, a deleted team's members, the next application ID —
+ *       never becomes the row's subject. An ineligible record is ignored entirely.</li>
+ *   <li><b>First wins.</b> Once a bulk {@linkplain ActivityContext#count(int) count} is set, no
+ *       record is named. Otherwise the first eligible record becomes the primary one; the same
+ *       record again only refreshes its name.</li>
+ *   <li><b>Declared type takes over.</b> A later eligible record replaces the primary only when
+ *       the primary is <em>not</em> of the declared type and the newcomer <em>is</em>; the old
+ *       primary's changes and context are dropped. Any other later record is ignored.</li>
+ *   <li><b>Only the primary's detail.</b> Changes and the context line are taken only from the
+ *       record that is primary when it is written.</li>
+ *   <li><b>Nothing named.</b> If no record was named, the row is about the declared type and the
+ *       id from the path, and {@link ActivityRecordLookup#nameFromId} looks the name up when the
+ *       row is written.</li>
+ * </ol>
+ * A handler or service may also call {@link ActivityContext#record} directly; that call goes
+ * through steps 2–3 the same way.
  */
 @Slf4j
 @Component

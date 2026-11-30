@@ -17,8 +17,9 @@ public final class CsvWriter {
 
     private static String cell(String value) {
         if (value == null || value.isEmpty()) return "";
-        // A leading = + - or @ makes a spreadsheet run the cell as a formula; a quote defuses it.
-        if ("=+-@".indexOf(value.charAt(0)) >= 0) {
+        // A leading = + - or @ makes a spreadsheet run the cell as a formula, and a leading tab, carriage
+        // return or line feed may be skipped before one (OWASP's list); a quote defuses it.
+        if ("=+-@\t\r\n".indexOf(value.charAt(0)) >= 0) {
             value = "'" + value;
         }
         if (value.indexOf(',') >= 0 || value.indexOf('"') >= 0
