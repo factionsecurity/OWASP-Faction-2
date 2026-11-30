@@ -44,6 +44,8 @@ function isJwtExpired(token: string): boolean {
 
 // Add a request interceptor to add auth token
 api.interceptors.request.use((config) => {
+  // A caller that set Authorization itself (assumeRoleApi: always the original token) wins.
+  if (config.headers.Authorization) return config;
   const token = localStorage.getItem('token');
   if (token) {
     if (isJwtExpired(token)) {
