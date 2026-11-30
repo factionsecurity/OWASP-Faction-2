@@ -3,9 +3,7 @@ import { auditLogsApi } from '../api';
 import type { RoleAssumptionLog as RoleAssumptionLogRow } from '../types';
 import DataTable from '../components/DataTable';
 import type { Column } from '../components/DataTable';
-import { usePersistedState } from '../hooks/usePersistedState';
-
-const TABLE_KEY = 'roleAssumptionLog';
+import { useTerminology } from '../context/TerminologyContext';
 
 const ACTION_LABELS: Record<RoleAssumptionLogRow['action'], string> = {
   ASSUME: 'Assumed',
@@ -23,10 +21,11 @@ function formatTime(iso?: string): string {
  * A resume carries no role or organization, so those cells are empty for it.
  */
 export default function RoleAssumptionLog() {
+  const { organizationSingular, subOrganizationSingular } = useTerminology();
   const [rows, setRows] = useState<RoleAssumptionLogRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = usePersistedState(TABLE_KEY, 'page', 0);
-  const [pageSize, setPageSize] = usePersistedState(TABLE_KEY, 'pageSize', 25);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
 
@@ -50,8 +49,8 @@ export default function RoleAssumptionLog() {
     { header: 'User', render: r => r.username || '—' },
     { header: 'Action', render: r => ACTION_LABELS[r.action] || r.action },
     { header: 'Role', render: r => r.roleName || '—' },
-    { header: 'Organization', render: r => r.organizationName || '—' },
-    { header: 'Sub-organization', render: r => r.subOrganizationName || '—' },
+    { header: organizationSingular, render: r => r.organizationName || '—' },
+    { header: subOrganizationSingular, render: r => r.subOrganizationName || '—' },
   ];
 
   return (

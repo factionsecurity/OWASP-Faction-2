@@ -7,10 +7,15 @@ import {
 } from '../utils/assumeRole';
 import { Button, ErrorMessage, FormGroup, FormLabel } from '.';
 import SearchableSelect from './SearchableSelect';
+import { useTerminology } from '../context/TerminologyContext';
 import './AssumeRoleSection.css';
 
 /** Profile card: pick a role (and, for client roles, an organization) to view the app as. */
 export default function AssumeRoleSection() {
+  const {
+    organizationSingular, subOrganizationSingular, organizationLower, organizationsLower,
+    subOrganizationsLower, organizationArticle,
+  } = useTerminology();
   const allowed = canAssume();
   const assumed = getAssumed();
 
@@ -54,7 +59,7 @@ export default function AssumeRoleSection() {
     assumeRoleApi.organizations(query)
       .then((res) => { if (seq === orgSeq.current) { setOrgs(res.data ?? []); setOrgsError(''); } })
       .catch(() => {
-        if (seq === orgSeq.current) setOrgsError('Could not load organizations. Try searching again.');
+        if (seq === orgSeq.current) setOrgsError(`Could not load ${organizationsLower}. Try searching again.`);
       })
       .finally(() => { if (seq === orgSeq.current) setOrgsLoading(false); });
   };
@@ -189,7 +194,7 @@ export default function AssumeRoleSection() {
           {external && (
             <>
               <FormGroup>
-                <FormLabel htmlFor="assume-role-org">Organization</FormLabel>
+                <FormLabel htmlFor="assume-role-org">{organizationSingular}</FormLabel>
                 <SearchableSelect
                   id="assume-role-org"
                   className="ss-wrap--block"
@@ -200,7 +205,7 @@ export default function AssumeRoleSection() {
                     setError('');
                   }}
                   options={orgOptions}
-                  placeholder="Select an organization"
+                  placeholder={`Select ${organizationArticle} ${organizationLower}`}
                   onQueryChange={searchOrgs}
                   loading={orgsLoading}
                   showClear={false}
@@ -208,7 +213,7 @@ export default function AssumeRoleSection() {
                 {orgsError && <ErrorMessage>{orgsError}</ErrorMessage>}
               </FormGroup>
               <FormGroup>
-                <FormLabel htmlFor="assume-role-sub">Sub-organization (optional)</FormLabel>
+                <FormLabel htmlFor="assume-role-sub">{subOrganizationSingular} (optional)</FormLabel>
                 <SearchableSelect
                   id="assume-role-sub"
                   className="ss-wrap--block"
@@ -218,13 +223,13 @@ export default function AssumeRoleSection() {
                     setSubName(subOptions.find((o) => o.value === v)?.label ?? '');
                   }}
                   options={subOptions}
-                  placeholder="Any (whole organization)"
+                  placeholder={`Any (whole ${organizationLower})`}
                   loading={subsLoading}
                   disabled={!orgId}
                 />
                 {subsError && (
                   <>
-                    <ErrorMessage>Could not load sub-organizations for this organization.</ErrorMessage>
+                    <ErrorMessage>Could not load {subOrganizationsLower} for this {organizationLower}.</ErrorMessage>
                     <Button variant="secondary" size="sm" onClick={() => setSubsRetry((n) => n + 1)}>
                       Retry
                     </Button>
