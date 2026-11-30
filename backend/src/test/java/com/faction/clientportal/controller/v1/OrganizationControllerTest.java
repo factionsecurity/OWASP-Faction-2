@@ -720,7 +720,7 @@ class OrganizationControllerTest extends TestContainersConfig {
         organizationRepository.save(unassignedOrg);
 
         String token = jwtService.generateToken(
-                ownedUser.getId(),
+                ownedUser.getUsername(),
                 List.of(new SimpleGrantedAuthority("organizations:read:owned"))
         );
 
@@ -754,7 +754,7 @@ class OrganizationControllerTest extends TestContainersConfig {
         org = organizationRepository.save(org);
 
         String token = jwtService.generateToken(
-                ownedUser.getId(),
+                ownedUser.getUsername(),
                 List.of(new SimpleGrantedAuthority("organizations:read:owned"))
         );
 

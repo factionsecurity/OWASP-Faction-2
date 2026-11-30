@@ -1,6 +1,8 @@
 package com.faction.clientportal.controller.v1;
 
 import com.faction.clientportal.dto.RetestActivitySummaryDto;
+import com.faction.clientportal.dto.RoleAssumptionLogDto;
+import com.faction.clientportal.service.AssumeRoleService;
 import com.faction.clientportal.dto.RetestCompletionLogDto;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.model.Permission;
@@ -38,6 +40,7 @@ import java.util.Map;
 public class AuditLogController {
 
     private final RetestActivityLogService retestActivityLogService;
+    private final AssumeRoleService assumeRoleService;
 
     // ── Retest completions ────────────────────────────────────────────────────
 
@@ -80,6 +83,21 @@ public class AuditLogController {
             @RequestParam(required = false) String to) {
         return ResponseUtil.success("Retest totals retrieved", retestActivityLogService.summary(
                 startOf(from, LocalDate.now().minusDays(6)), endOf(to, LocalDate.now())));
+    }
+
+    // ── Role assumptions ──────────────────────────────────────────────────────
+
+    @GetMapping("/role-assumptions")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "List role assumptions",
+            description = "Each time a super admin started viewing the app as another role (ASSUME, with the "
+                    + "role, organization and sub-organization as named at the time) or went back to their "
+                    + "own (RESUME), newest first.")
+    public ResponseEntity<JsonApiResponse<List<RoleAssumptionLogDto>>> getRoleAssumptionLog(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        return ResponseUtil.paginated("Role assumptions retrieved",
+                assumeRoleService.log(Math.max(page, 0), Math.clamp(size, 1, 100)));
     }
 
     /** Start of the given ISO date, or of {@code fallback} when it is absent or unparseable. */

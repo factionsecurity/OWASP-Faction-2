@@ -47,6 +47,7 @@ public class UserService {
     private final SubOrganizationRepository subOrganizationRepository;
     private final ApiKeyService apiKeyService;
     private final EditionPolicy editionPolicy;
+    private final EffectiveUserService effectiveUserService;
     private final ApplicationEventPublisher eventPublisher;
 
     public User createUser(User user) {
@@ -134,7 +135,9 @@ public class UserService {
     }
 
     /**
-     * Get the current user from authentication
+     * The caller, effectively, for deciding which users they may reach: under an assumed client
+     * role a detached copy with none of the admin's teams (see {@link EffectiveUserService}). Only
+     * ever read — never saved.
      */
     private User getCurrentUser(Authentication authentication) {
         if (authentication == null) {
@@ -142,7 +145,7 @@ public class UserService {
         }
 
         String username = authentication.getName();
-        return userRepository.findByUsername(username)
+        return effectiveUserService.resolve(authentication)
                 .orElseThrow(() -> new ResourceNotFoundException("Current user not found: " + username));
     }
 

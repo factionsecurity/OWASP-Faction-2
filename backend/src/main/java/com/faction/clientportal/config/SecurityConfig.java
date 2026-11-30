@@ -1,6 +1,7 @@
 package com.faction.clientportal.config;
 
 import com.faction.clientportal.security.ApiKeyAuthenticationFilter;
+import com.faction.clientportal.security.AssumedReadOnlyFilter;
 import com.faction.clientportal.security.JwtAuthenticationFilter;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.security.RequiresPermissionAuthorizationManager;
@@ -39,6 +40,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final ApiKeyAuthenticationFilter apiKeyAuthenticationFilter;
+    private final AssumedReadOnlyFilter assumedReadOnlyFilter;
     private final CorsConfigurationSource corsConfigurationSource;
 
     @Bean
@@ -87,7 +89,8 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(apiKeyAuthenticationFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(apiKeyAuthenticationFilter, JwtAuthenticationFilter.class)
+                .addFilterAfter(assumedReadOnlyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

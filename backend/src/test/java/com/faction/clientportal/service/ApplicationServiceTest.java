@@ -255,9 +255,7 @@ class ApplicationServiceTest {
         appWithOwner("staff-1");
         var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
                 "client", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("super_admin")));
-        when(userRepository.findByUsername("client"))
-                .thenReturn(Optional.of(User.builder().id("ext-1").username("client").isInternal(false).build()));
-        when(userRepository.findById("ext-1"))
+        when(accessScopeService.currentUser(auth))
                 .thenReturn(Optional.of(User.builder().id("ext-1").username("client").isInternal(false).build()));
 
         when(userRepository.findById("staff-1"))

@@ -46,6 +46,7 @@ public class RetestService {
     private final AssessmentRepository assessmentRepository;
     private final com.faction.clientportal.repository.ApplicationRepository applicationRepository;
     private final UserRepository userRepository;
+    private final EffectiveUserService effectiveUserService;
     private final NotificationService notificationService;
     private final VulnerabilityService vulnerabilityService;
     private final WorkflowCatalogService workflowCatalogService;
@@ -301,7 +302,9 @@ public class RetestService {
     private void checkEvidenceWriteAccess(Retest retest, String evidence, Authentication authentication) {
         if (authentication == null || evidence == null || evidence.equals(retest.getEvidence())) return;
         List<String> assigned = retest.getAssignedAssessorIds();
+        // The admin's own retest assignments do not carry into a client view.
         boolean isAssignee = assigned != null && accessScopeService.currentUser(authentication)
+                .filter(u -> !u.isAssumedExternalView())
                 .map(User::getId)
                 .filter(assigned::contains)
                 .isPresent();
@@ -760,7 +763,7 @@ public class RetestService {
      * staff work.
      */
     private void denyExternalUser(String username, String action) {
-        boolean external = userRepository.findByUsername(username)
+        boolean external = effectiveUserService.resolve(username)
                 .map(u -> Boolean.FALSE.equals(u.getIsInternal()))
                 .orElse(false);
         if (external) {

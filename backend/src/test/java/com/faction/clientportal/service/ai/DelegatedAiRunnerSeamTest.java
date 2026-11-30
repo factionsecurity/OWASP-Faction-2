@@ -92,7 +92,7 @@ class DelegatedAiRunnerSeamTest {
         UserService userService = new UserService(mock(UserRepository.class), mock(PasswordEncoder.class),
                 mock(PasswordPolicyService.class), mock(RoleRepository.class), mock(OrganizationRepository.class),
                 mock(SubOrganizationRepository.class), mock(ApiKeyService.class), mock(EditionPolicy.class),
-                publisher);
+                mock(com.faction.clientportal.service.EffectiveUserService.class), publisher);
 
         userService.deleteUser("user-1");
 

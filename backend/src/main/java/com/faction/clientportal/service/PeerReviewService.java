@@ -48,6 +48,7 @@ public class PeerReviewService {
     private final AssessmentRepository assessmentRepository;
     private final VulnerabilityRepository vulnerabilityRepository;
     private final UserRepository userRepository;
+    private final EffectiveUserService effectiveUserService;
     private final WorkflowCatalogService workflowCatalogService;
     private final PeerReviewLockService lockService;
     private final com.faction.clientportal.service.extension.ExtensionEventService extensionEventService;
@@ -68,7 +69,17 @@ public class PeerReviewService {
                 .anyMatch(a -> a.getAuthority().equals(authority));
     }
 
+    /**
+     * The caller, effectively, for access decisions: under an assumed client role a detached copy
+     * with none of the admin's teams (see {@link EffectiveUserService}). Read only, never saved.
+     */
     private Optional<User> resolveUser(Authentication authentication) {
+        if (authentication == null) return Optional.empty();
+        return effectiveUserService.resolve(authentication);
+    }
+
+    /** The caller's own row, for attribution (who submitted or reviewed). */
+    private Optional<User> resolveActor(Authentication authentication) {
         if (authentication == null) return Optional.empty();
         return userRepository.findByUsername(authentication.getName());
     }
@@ -144,7 +155,9 @@ public class PeerReviewService {
             return;
         }
         if (hasAuthority(authentication, Permission.PEERREVIEW_CREATE_ASSESSMENT.getPermission())) {
+            // The admin's assessor assignments do not carry into a client view.
             boolean isAssessor = resolveUser(authentication)
+                    .filter(u -> !u.isAssumedExternalView())
                     .map(u -> assessment.getAssessorIds() != null
                             && assessment.getAssessorIds().contains(u.getId()))
                     .orElse(false);
@@ -191,7 +204,7 @@ public class PeerReviewService {
 
     /** The acting user's id — resolved from the authenticated principal when present. */
     private String actorId(String userId, Authentication authentication) {
-        return resolveUser(authentication).map(User::getId).orElse(userId);
+        return resolveActor(authentication).map(User::getId).orElse(userId);
     }
 
     /**
