@@ -70,6 +70,8 @@ export default function AssumeRoleSection() {
     setSubName('');
     setSubs([]);
     setSubsError(false);
+    // A superseded load never reaches its `finally`, so every run settles the flag itself.
+    setSubsLoading(false);
     if (!external || !orgId) return;
     let cancelled = false;
     setSubsLoading(true);
@@ -125,7 +127,7 @@ export default function AssumeRoleSection() {
   };
 
   const recent = (options?.recent ?? []).slice(0, 3);
-  const canSubmit = !!role && (!external || (!!orgId && !subsError)) && !submitting;
+  const canSubmit = !!role && (!external || (!!orgId && !subsError && !subsLoading)) && !submitting;
 
   return (
     <section className="profile-card assume-role">
