@@ -114,10 +114,16 @@ export async function resumeSuperAdmin(): Promise<void> {
   }
   const token = read(SET_ASIDE_TOKEN);
   const user = read(SET_ASIDE_USER);
-  if (token !== null && user !== null) {
-    localStorage.setItem(TOKEN, token);
-    localStorage.setItem(USER, user);
+  if (token === null || user === null) {
+    // Nothing valid to restore: leaving the assumed view in place would strand the user.
+    remove(TOKEN, USER);
+    clearAssumption();
+    window.dispatchEvent(new Event('logout'));
+    window.location.assign('/login');
+    return;
   }
+  localStorage.setItem(TOKEN, token);
+  localStorage.setItem(USER, user);
   clearAssumption();
   window.location.assign('/');
 }

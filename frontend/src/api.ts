@@ -46,6 +46,8 @@ function isJwtExpired(token: string): boolean {
 api.interceptors.request.use((config) => {
   // A caller that set Authorization itself (assumeRoleApi: always the original token) wins.
   if (config.headers.Authorization) return config;
+  // A login never carries a bearer token: a stale (e.g. assumed) one must not ride along.
+  if (config.url?.includes('/auth/login')) return config;
   const token = localStorage.getItem('token');
   if (token) {
     if (isJwtExpired(token)) {
