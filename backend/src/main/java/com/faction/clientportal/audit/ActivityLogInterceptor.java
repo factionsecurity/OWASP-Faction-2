@@ -84,7 +84,8 @@ public class ActivityLogInterceptor implements HandlerInterceptor {
         String verb = first(onMethod == null ? null : onMethod.verb(), onClass == null ? null : onClass.verb(),
                 defaultVerb(request.getMethod()));
         return new ActivityContext(declaredType(handler), verb,
-                idFromPath(request, onMethod == null ? null : onMethod.id()), onMethod == null ? null : onMethod.to());
+                idFromPath(request, onMethod == null ? null : onMethod.id()), onMethod == null ? null : onMethod.to(),
+                onMethod == null ? null : onMethod.toRecord());
     }
 
     /** The record type a handler's rows start with: its {@link LogActivity} type, or the controller's name. */

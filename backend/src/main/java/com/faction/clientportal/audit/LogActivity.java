@@ -36,6 +36,13 @@ public @interface LogActivity {
      */
     String to() default "";
 
+    /**
+     * The record type the {@link #to()} value names, when it names a record rather than a state:
+     * {@code "workflow"} makes it read "… to workflow "Standard"", so the name cannot be mistaken
+     * for part of the sentence. Read on a method only.
+     */
+    String toRecord() default "";
+
     /** True for a write handler that changes nothing worth recording. */
     boolean exclude() default false;
 }

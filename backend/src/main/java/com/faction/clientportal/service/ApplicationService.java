@@ -519,8 +519,10 @@ public class ApplicationService {
         Organization newOrganization = organizationRepository.findById(newOrganizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found with id: " + newOrganizationId));
 
-        ActivityContext.changed("Organization", organizationRepository.findById(application.getOrganizationId())
-                .map(Organization::getName).orElse(application.getOrganizationId()), newOrganization.getName());
+        String organizationBefore = application.getOrganizationId();
+        ActivityContext.whenLogged(activity -> activity.change("Organization", organizationBefore == null ? null
+                : organizationRepository.findById(organizationBefore).map(Organization::getName).orElse(organizationBefore),
+                newOrganization.getName()));
         application.setOrganizationId(newOrganizationId);
         application.setLastUpdatedBy(userId);
         application.setUpdatedAt(LocalDateTime.now());
@@ -562,7 +564,10 @@ public class ApplicationService {
 
         application.getAssignedUsers().add(assignedUser);
         applicationRepository.save(application);
-        ActivityContext.changed("User", null, ActivityNames.withAccess(displayName, req.getAccessLevel()));
+        String assignedName = assignedUser.getDisplayName();
+        String assignedLevel = assignedUser.getAccessLevel();
+        ActivityContext.whenLogged(activity ->
+                activity.change("User", null, ActivityNames.withAccess(assignedName, assignedLevel)));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -575,11 +580,12 @@ public class ApplicationService {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("User not assigned to this application"));
 
-        String before = ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel());
+        String levelBefore = assignedUser.getAccessLevel();
         assignedUser.setAccessLevel(req.getAccessLevel());
         applicationRepository.save(application);
-        ActivityContext.changed("User", before,
-                ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel()));
+        ActivityContext.whenLogged(activity -> activity.change("User",
+                ActivityNames.withAccess(assignedUser.getDisplayName(), levelBefore),
+                ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel())));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -587,11 +593,13 @@ public class ApplicationService {
         Application application = applicationRepository.findById(appId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + appId));
 
-        AssignedUser leaving = application.getAssignedUsers().stream()
-                .filter(u -> u.getUserId().equals(userId)).findFirst().orElse(null);
+        List<AssignedUser> assignedBefore = new ArrayList<>(application.getAssignedUsers());
         boolean removed = application.getAssignedUsers().removeIf(u -> u.getUserId().equals(userId));
-        if (leaving != null) {
-            ActivityContext.changed("User", ActivityNames.withAccess(leaving.getDisplayName(), leaving.getAccessLevel()), null);
+        if (removed) {
+            ActivityContext.whenLogged(activity -> assignedBefore.stream()
+                    .filter(u -> userId.equals(u.getUserId())).findFirst()
+                    .ifPresent(leaving -> activity.change("User",
+                            ActivityNames.withAccess(leaving.getDisplayName(), leaving.getAccessLevel()), null)));
         }
         if (!removed) {
             throw new ResourceNotFoundException("User not assigned to this application");

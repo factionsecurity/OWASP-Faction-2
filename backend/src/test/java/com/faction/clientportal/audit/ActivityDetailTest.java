@@ -44,6 +44,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.time.LocalDateTime;
+import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -89,6 +90,7 @@ class ActivityDetailTest extends TestContainersConfig {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
     @Autowired private ActivityDescriptorRegistry registry;
+    @Autowired private EntityManager entityManager;
     @Autowired @Qualifier("requestMappingHandlerMapping") private RequestMappingHandlerMapping handlerMapping;
 
     private String token;
@@ -466,12 +468,38 @@ class ActivityDetailTest extends TestContainersConfig {
         assertThat(contextLookups).hasValue(1);
     }
 
+    @Test
+    void aRecordThatCannotBeNamedLosesItsNameNotItsRow() {
+        Role role = roleRepository.save(Role.builder().name("Pentester").permissions(new ArrayList<>()).build());
+        ActivityRecordDescriptor<Role> unnameable = ActivityRecordDescriptor.of(Role.class, "role")
+                .name(r -> { throw new IllegalStateException("cannot name"); })
+                .build();
+        ActivityRecordLookup lookup = new ActivityRecordLookup(
+                new ActivityDescriptorRegistry(List.of(unnameable)), entityManager);
+        ActivityContext context = new ActivityContext("role", "updated", role.getId());
+
+        lookup.nameFromId(context);
+
+        assertThat(context.recordType()).isEqualTo("role");
+        assertThat(context.recordId()).isEqualTo(role.getId());
+        assertThat(context.recordName()).isNull();
+        assertThat(UserActivityLogService.summary(new ActivityEntry(null, "admin", UserActivityLog.Via.WEB, null,
+                null, context.verb(), context.recordType(), context.recordId(), context.recordName(), null,
+                context.changes(), null, null, null, null))).isEqualTo("admin updated role");
+    }
+
     /**
-     * Every write handler that edits a setting, and the record type it must declare. A setting is
-     * described only in a request to a handler declaring its type, so a handler here that declares
-     * anything else — or a renamed descriptor — would silently lose all of that setting's detail.
-     * Adding a handler that edits a setting means adding it here. Core's only: the paid edition's
-     * handlers and settings, which run this suite too, keep their own list.
+     * The write handlers known to edit a setting, and the record type each must declare. A setting is
+     * described only in a request to a handler declaring its type.
+     *
+     * <p>What this catches: a listed handler that declares another type, or none; a setting type no
+     * listed handler declares; a listed type no descriptor has; and an unlisted handler declaring a
+     * setting's type. What it cannot catch: an unlisted handler that writes a setting while declaring
+     * some other type — nothing here knows which handlers write settings. That is caught from the
+     * setting's side by {@link SettingsActivityRoundTripTest}, which edits every described setting
+     * through its endpoint and checks the row; this list still covers the handlers that test does not
+     * drive (creating, deleting and archiving workflows and AI providers). Core's only: the paid
+     * edition's handlers and settings, which run this suite too, keep their own list.
      */
     private static final Map<String, String> SETTINGS_HANDLERS = Map.ofEntries(
             Map.entry("PasswordPolicyController#updatePolicy", "password policy"),

@@ -163,7 +163,10 @@ public class ApiKeyController {
     // holders of the old secret) rather than silently re-scoping a live credential in place.
 
     // ── System keys (service accounts, managed globally) ─────────────────────
+    // Their activity rows say "system": minting an ownerless credential is not the same event as a
+    // person making a key for themselves, and an auditor must be able to tell the two apart.
 
+    @LogActivity(verb = "created system")
     @PostMapping("/system")
     @PreAuthorize("hasAuthority('super_admin')")
     @Operation(
@@ -216,7 +219,7 @@ public class ApiKeyController {
         return ResponseUtil.success("System API keys retrieved successfully", keys);
     }
 
-    @LogActivity(verb = "revoked")
+    @LogActivity(verb = "revoked system")
     @DeleteMapping("/system/{id}")
     @PreAuthorize("hasAnyAuthority('super_admin','apikeys:delete:system')")
     @Operation(
@@ -243,6 +246,7 @@ public class ApiKeyController {
         return ResponseUtil.success("System API key revoked successfully");
     }
 
+    @LogActivity(verb = "updated system")
     @PutMapping("/system/{id}")
     @PreAuthorize("hasAuthority('super_admin')")
     @Operation(

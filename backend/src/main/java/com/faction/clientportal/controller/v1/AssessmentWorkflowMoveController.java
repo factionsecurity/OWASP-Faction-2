@@ -31,7 +31,7 @@ public class AssessmentWorkflowMoveController {
 
     private final AssessmentWorkflowMoveService moveService;
 
-    @LogActivity(type = "assessment", verb = "moved", to = "Workflow")
+    @LogActivity(type = "assessment", verb = "moved", to = "Workflow", toRecord = "workflow")
     @PostMapping("/{id}/move-workflow")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Move an assessment to another workflow",

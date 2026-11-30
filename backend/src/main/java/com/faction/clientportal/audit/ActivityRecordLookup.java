@@ -2,6 +2,7 @@ package com.faction.clientportal.audit;
 
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Component;
  * or a stage completion stored beside the vulnerability, a report generated for an assessment, the
  * assessment whose findings were reordered. Runs when the row is written, after the action.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 class ActivityRecordLookup {
@@ -33,9 +35,21 @@ class ActivityRecordLookup {
             entity = entityManager.find(descriptor.entityType(), id);
         } catch (IllegalArgumentException wrongIdType) {
             return false;
+        } catch (RuntimeException e) {
+            log.error("Could not look up the {} an activity log entry is about", descriptor.recordType(), e);
+            return false;
         }
         if (entity == null) return false;
-        activity.record(descriptor.recordType(), id, descriptor.namesLater() ? null : descriptor.nameOf(entity));
+        // A record that cannot be named loses its name, never the row.
+        String name = null;
+        if (!descriptor.namesLater()) {
+            try {
+                name = descriptor.nameOf(entity);
+            } catch (RuntimeException e) {
+                log.error("Could not name the {} an activity log entry is about", descriptor.recordType(), e);
+            }
+        }
+        activity.record(descriptor.recordType(), id, name);
         // A context line already set still wins: the late one is only read when there is none.
         descriptor.describeLater(activity, entity);
         return true;

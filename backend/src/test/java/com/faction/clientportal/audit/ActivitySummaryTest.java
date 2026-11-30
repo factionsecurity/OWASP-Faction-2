@@ -5,7 +5,9 @@ import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.Assessment;
 import com.faction.clientportal.model.AssessmentType;
 import com.faction.clientportal.model.AssessmentWorkflow;
+import com.faction.clientportal.model.EmailReplyToken;
 import com.faction.clientportal.model.LoginOption;
+import com.faction.clientportal.model.MentionTargetType;
 import com.faction.clientportal.model.Organization;
 import com.faction.clientportal.model.Retest;
 import com.faction.clientportal.model.Role;
@@ -18,6 +20,7 @@ import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
 import com.faction.clientportal.repository.AssessmentTypeRepository;
 import com.faction.clientportal.repository.AssessmentWorkflowRepository;
+import com.faction.clientportal.repository.EmailReplyTokenRepository;
 import com.faction.clientportal.repository.InlineImageRepository;
 import com.faction.clientportal.repository.NotificationRepository;
 import com.faction.clientportal.repository.OrganizationRepository;
@@ -51,6 +54,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -89,6 +93,7 @@ class ActivitySummaryTest extends TestContainersConfig {
     @Autowired private RetestRepository retestRepository;
     @Autowired private InlineImageRepository inlineImageRepository;
     @Autowired private NotificationRepository notificationRepository;
+    @Autowired private EmailReplyTokenRepository replyTokenRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
 
@@ -129,6 +134,7 @@ class ActivitySummaryTest extends TestContainersConfig {
     @AfterEach
     void clean() {
         logs.deleteAll();
+        replyTokenRepository.deleteAll();
         notificationRepository.deleteAll();
         inlineImageRepository.deleteAll();
         retestRepository.deleteAll();
@@ -224,7 +230,7 @@ class ActivitySummaryTest extends TestContainersConfig {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"workflowId\":\"default\"}"));
 
         assessmentAfterMove();
-        assertSummary("admin moved assessment \"Q4 Pentest\" on Acme Web to " + AssessmentWorkflow.DEFAULT_NAME);
+        assertSummary("admin moved assessment \"Q4 Pentest\" on Acme Web to workflow \"" + AssessmentWorkflow.DEFAULT_NAME + "\"");
     }
 
     @Test
@@ -328,7 +334,103 @@ class ActivitySummaryTest extends TestContainersConfig {
         assertThat(logs.findAll()).isEmpty();
     }
 
+    @Test
+    void unsubscribingFromAnApplicationThreadNamesTheApplicationAndThePerson() throws Exception {
+        Application app = applicationRepository.findById(assessment.getApplicationId()).orElseThrow();
+        app.setSubscribers(new ArrayList<>(List.of("alice")));
+        applicationRepository.save(app);
+
+        unsubscribe(replyToken(MentionTargetType.APPLICATION, app.getId()));
+
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getRecordType()).isEqualTo("application");
+            assertThat(row.getRecordId()).isEqualTo(app.getId());
+            assertThat(row.getSummary()).isEqualTo("anonymous unsubscribed from application \"Acme Web\" on Acme");
+            assertThat(row.getChanges()).containsExactly(new FieldChange("Subscriber", "alice", null));
+        });
+    }
+
+    @Test
+    void unsubscribingFromAVulnerabilityThreadSaysItWasAVulnerability() throws Exception {
+        vulnerability.setSubscribers(new ArrayList<>(List.of("alice")));
+        vulnerabilityRepository.save(vulnerability);
+
+        unsubscribe(replyToken(MentionTargetType.VULNERABILITY, vulnerability.getId()));
+
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getRecordType()).isEqualTo("vulnerability");
+            assertThat(row.getRecordId()).isEqualTo(vulnerability.getId());
+            assertThat(row.getSummary())
+                    .isEqualTo("anonymous unsubscribed from vulnerability \"SQL injection\" on " + CONTEXT);
+            // The vulnerability's own detail names who left, as it does when a subscriber is removed in the app.
+            assertThat(row.getChanges()).containsExactly(new FieldChange("Subscribers", null, "− Alice Smith"));
+        });
+    }
+
+    @Test
+    void anUnsubscribeLinkForAThreadAlreadyLeftIsNotActivity() throws Exception {
+        unsubscribe(replyToken(MentionTargetType.VULNERABILITY, vulnerability.getId()));
+        unsubscribe(replyToken(MentionTargetType.APPLICATION, assessment.getApplicationId()));
+
+        assertThat(logs.findAll()).isEmpty();
+    }
+
+    @Test
+    void anUnsubscribeLinkForAThreadThatIsGoneIsNotActivity() throws Exception {
+        unsubscribe(replyToken(MentionTargetType.VULNERABILITY, "no-such-vulnerability"));
+        unsubscribe(replyToken(MentionTargetType.APPLICATION, "no-such-application"));
+
+        assertThat(logs.findAll()).isEmpty();
+    }
+
+    @Test
+    void movingAnApplicationThatHadNoOrganization() throws Exception {
+        Application orphan = applicationRepository.save(Application.builder().name("Orphan").description("d")
+                .createdAt(LocalDateTime.now()).build());
+        Organization globex = organizationRepository.save(Organization.builder().name("Globex").description("d").build());
+        logs.deleteAll();
+
+        perform(put("/api/v1/applications/" + orphan.getId() + "/move/" + globex.getId()));
+
+        assertThat(applicationRepository.findById(orphan.getId()).orElseThrow().getOrganizationId())
+                .isEqualTo(globex.getId());
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getSummary()).isEqualTo("admin moved application \"Orphan\" on Globex");
+            assertThat(row.getChanges()).containsExactly(new FieldChange("Organization", null, "Globex"));
+        });
+    }
+
+    @Test
+    void systemApiKeysAreToldApartFromPersonalOnes() throws Exception {
+        String json = perform(post("/api/v1/api-keys/system").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Nightly sync\",\"permissions\":[]}"));
+        String key = JsonPath.read(json, "$.data.key");
+        String id = apiKeyRepository.findAll().getFirst().getId();
+        perform(put("/api/v1/api-keys/system/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Nightly sync v2\",\"permissions\":[]}"));
+        perform(delete("/api/v1/api-keys/system/" + id));
+
+        assertThat(logs.findAll()).extracting(UserActivityLog::getSummary).containsExactlyInAnyOrder(
+                "admin created system API key \"Nightly sync\"",
+                "admin updated system API key \"Nightly sync v2\"",
+                "admin revoked system API key \"Nightly sync v2\"");
+        assertNowhereInTheLog(key);
+        assertNowhereInTheLog(apiKeyRepository.findAll().getFirst().getTokenHash());
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    private String replyToken(MentionTargetType type, String targetId) {
+        return replyTokenRepository.save(EmailReplyToken.builder().id("tok-" + UUID.randomUUID())
+                .targetType(type).targetId(targetId).assessmentId(assessment.getId()).recipientUsername("alice")
+                .createdAt(LocalDateTime.now()).expiresAt(LocalDateTime.now().plusDays(1)).build()).getId();
+    }
+
+    private void unsubscribe(String replyToken) throws Exception {
+        mockMvc.perform(post("/api/v1/email/unsubscribe").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + replyToken + "\"}"))
+                .andExpect(status().isOk());
+    }
 
     private void assessmentAfterMove() {
         assertThat(assessmentRepository.findById(assessment.getId()).orElseThrow().getWorkflowId())

@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -33,6 +34,7 @@ public final class ActivityContext {
     private final String declaredType;
     private final String idFromPath;
     private final String toField;
+    private final String toRecord;
     private String verb;
     private String recordType;
     private String recordId;
@@ -56,10 +58,19 @@ public final class ActivityContext {
      *                makes it read "… to Closed" — or null
      */
     ActivityContext(String declaredType, String verb, String idFromPath, String toField) {
+        this(declaredType, verb, idFromPath, toField, null);
+    }
+
+    /**
+     * @param toRecord the record type the {@code toField} value names — {@code "workflow"} makes it
+     *                 read "… to workflow "Standard"" — or null for a plain value
+     */
+    ActivityContext(String declaredType, String verb, String idFromPath, String toField, String toRecord) {
         this.declaredType = declaredType;
         this.verb = verb;
         this.idFromPath = idFromPath;
         this.toField = toField == null || toField.isBlank() ? null : toField;
+        this.toRecord = toRecord == null || toRecord.isBlank() ? null : toRecord;
     }
 
     /** The context of the change the current request is making; empty outside a logged request. */
@@ -76,7 +87,27 @@ public final class ActivityContext {
      * described record carries, such as the person added to a team.
      */
     public static void changed(String field, String before, String after) {
-        current().ifPresent(context -> context.changes(List.of(new FieldChange(field, before, after))));
+        current().ifPresent(context -> context.change(field, before, after));
+    }
+
+    /**
+     * Adds detail to the row the current request writes, when it writes one. {@code detail} runs only
+     * inside a logged request, so a lookup made only for the log costs nothing elsewhere; and whatever
+     * it throws is logged and dropped, so working out detail can never fail the action itself.
+     */
+    public static void whenLogged(Consumer<ActivityContext> detail) {
+        current().ifPresent(context -> {
+            try {
+                detail.accept(context);
+            } catch (RuntimeException e) {
+                log.error("Could not add detail to an activity log entry", e);
+            }
+        });
+    }
+
+    /** Adds one change to this row. */
+    public void change(String field, String before, String after) {
+        changes(List.of(new FieldChange(field, before, after)));
     }
 
     /** Names the record the change is about. See the class comment for which call wins. */
@@ -244,14 +275,18 @@ public final class ActivityContext {
         return Collections.unmodifiableList(all);
     }
 
-    /** The new value of the field the summary ends on ("… to Closed"); null when it did not change. */
+    /**
+     * The new value of the field the summary ends on ("… to Closed", or "… to workflow "Standard""
+     * when it names a record); null when it did not change.
+     */
     public String to() {
         if (toField == null) return null;
         String to = null;
         for (FieldChange change : changes()) {
             if (toField.equals(change.field()) && change.after() != null) to = change.after();
         }
-        return to;
+        if (to == null || toRecord == null) return to;
+        return toRecord + " \"" + to + "\"";
     }
 
     private static <T> T resolve(Supplier<T> later, String what) {

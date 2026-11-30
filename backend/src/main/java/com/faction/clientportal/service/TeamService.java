@@ -191,7 +191,7 @@ public class TeamService {
         }
 
         userRepository.save(user);
-        ActivityContext.changed("Member", null, ActivityNames.personName(user));
+        ActivityContext.whenLogged(activity -> activity.change("Member", null, ActivityNames.personName(user)));
     }
 
     /**
@@ -220,7 +220,7 @@ public class TeamService {
         // Remove team from user's teamIds
         user.getTeamIds().remove(teamId);
         userRepository.save(user);
-        ActivityContext.changed("Member", ActivityNames.personName(user), null);
+        ActivityContext.whenLogged(activity -> activity.change("Member", ActivityNames.personName(user), null));
     }
 
     /**

@@ -141,7 +141,7 @@ public class AssessmentCsvImportService {
         log.info("CSV assessment import by {}: {} created, {} new applications, {} new campaigns, notify={}",
                 userId, outcome.assessments().size(), outcome.createdApplications().size(),
                 outcome.createdCampaigns().size(), notifyStakeholders);
-        ActivityContext.current().ifPresent(activity -> activity.count(outcome.assessments().size()));
+        ActivityContext.whenLogged(activity -> activity.count(outcome.assessments().size()));
         return AssessmentImportResultDto.builder()
                 .created(outcome.assessments().size())
                 .createdApplications(outcome.createdApplications())
