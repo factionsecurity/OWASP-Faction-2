@@ -82,6 +82,7 @@ public class EffectiveUserService {
         // entity's lists must not be reachable through the overlay.
         return real.toBuilder()
                 .isInternal(false)
+                .assumedExternalView(true)
                 .organizationIds(organizationIds)
                 .subOrganizationIds(subOrganizationIds)
                 .roleIds(copy(real.getRoleIds()))

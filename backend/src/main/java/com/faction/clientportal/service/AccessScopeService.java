@@ -133,7 +133,7 @@ public class AccessScopeService {
      * user for the caller (see {@link #currentUser}); only the id is read.
      */
     public boolean isAppLevelRestricted(User user) {
-        return !applicationRepository.findByAssignedUsersUserId(user.getId()).isEmpty();
+        return !assignedApplications(user).isEmpty();
     }
 
     /** {@link #isAppLevelRestricted(User)} for another user, by id. */
@@ -147,7 +147,7 @@ public class AccessScopeService {
      * caller, pass the effective user, so an assumed client role is honoured.
      */
     public Set<String> ownedApplicationIds(User user) {
-        List<Application> assigned = applicationRepository.findByAssignedUsersUserId(user.getId());
+        List<Application> assigned = assignedApplications(user);
         if (!assigned.isEmpty()) {
             return assigned.stream().map(Application::getId).collect(Collectors.toSet());
         }
@@ -160,7 +160,7 @@ public class AccessScopeService {
     }
 
     public boolean ownsApplication(User user, Application application) {
-        List<Application> assigned = applicationRepository.findByAssignedUsersUserId(user.getId());
+        List<Application> assigned = assignedApplications(user);
         if (!assigned.isEmpty()) {
             return assigned.stream().anyMatch(a -> a.getId().equals(application.getId()));
         }
@@ -466,6 +466,15 @@ public class AccessScopeService {
     public boolean hasOwnedScope(Authentication authentication) {
         return authentication != null && authentication.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().endsWith(":owned"));
+    }
+
+    /**
+     * The applications the user is individually assigned to. None for an assumed client view: the
+     * admin's own assignments must neither restrict nor widen the chosen organization's view.
+     */
+    private List<Application> assignedApplications(User user) {
+        if (user.isAssumedExternalView()) return List.of();
+        return applicationRepository.findByAssignedUsersUserId(user.getId());
     }
 
     private Optional<AssignedUser> assignment(List<AssignedUser> assignedUsers, String userId) {

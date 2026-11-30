@@ -2,6 +2,7 @@ package com.faction.clientportal.service;
 
 import com.faction.clientportal.config.TestContainersConfig;
 import com.faction.clientportal.model.Application;
+import com.faction.clientportal.model.AssignedUser;
 import com.faction.clientportal.model.LoginOption;
 import com.faction.clientportal.model.Organization;
 import com.faction.clientportal.model.Permission;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -27,9 +29,11 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The effective caller: a super admin viewing the app as a client role is treated as an external
@@ -190,6 +194,43 @@ class EffectiveUserServiceTest extends TestContainersConfig {
         assertThat(accessScopeService.ownedOrganizationIds(effective)).containsExactly(orgA);
         // The real admin row, looked up by id, still owns nothing: the overlay never touched it.
         assertThat(accessScopeService.ownedApplicationIds(admin.getId())).isEmpty();
+    }
+
+    @Test
+    void adminsOwnAssignmentsAreIgnoredUnderAnExternalAssumption() {
+        appB.setAssignedUsers(new ArrayList<>(List.of(AssignedUser.builder()
+                .userId(admin.getId()).displayName("admin").accessLevel("WRITE").build())));
+        appB = applicationRepository.save(appB);
+
+        Authentication owned = new AssumedRoleAuthenticationToken("admin",
+                List.of(new SimpleGrantedAuthority(Permission.APPLICATIONS_READ_OWNED.getPermission()),
+                        new SimpleGrantedAuthority(Permission.ASSESSMENTS_READ_OWNED.getPermission())),
+                new AssumedRole("client-role", orgA, null));
+        User effective = effectiveUserService.resolve(owned).orElseThrow();
+
+        // User-overload paths.
+        assertThat(accessScopeService.isAppLevelRestricted(effective)).isFalse();
+        assertThat(accessScopeService.ownedApplicationIds(effective))
+                .containsExactlyInAnyOrder(appA.getId(), appA1.getId());
+        assertThat(accessScopeService.ownsApplication(effective, appB)).isFalse();
+        assertThat(accessScopeService.canWriteApplication(effective, appB)).isFalse();
+        assertThat(accessScopeService.canWriteApplication(effective, appA)).isTrue();
+        assertThat(accessScopeService.ownedOrganizationIds(effective)).containsExactly(orgA);
+
+        // Authentication paths.
+        var orgAccess = accessScopeService.resolveOrgAccess(owned);
+        assertThat(orgAccess.permits(appA)).isTrue();
+        assertThat(orgAccess.permits(appA1)).isTrue();
+        assertThat(orgAccess.permits(appB)).isFalse();
+        assertThat(accessScopeService.resolveAssessmentScope(owned).appIds())
+                .containsExactlyInAnyOrder(appA.getId(), appA1.getId());
+        assertThatThrownBy(() -> accessScopeService.checkApplicationAccess(owned, appB))
+                .isInstanceOf(AccessDeniedException.class);
+        accessScopeService.checkApplicationAccess(owned, appA);
+
+        // Without the assumption the real assignment still applies.
+        assertThat(accessScopeService.isAppLevelRestricted(admin.getId())).isTrue();
+        assertThat(accessScopeService.ownedApplicationIds(admin.getId())).containsExactly(appB.getId());
     }
 
     @Test

@@ -93,6 +93,15 @@ public class User {
     private List<String> subOrganizationIds = new ArrayList<>();
 
     /**
+     * True only on the detached copy {@code EffectiveUserService} builds while a super admin views
+     * the app as a client role. Never stored. Access checks ignore this user's own application
+     * assignments when it is set, so the view is always the full membership of the chosen
+     * organization.
+     */
+    @Transient
+    private boolean assumedExternalView;
+
+    /**
      * Builder shorthand kept for the many callers that put a user in one organization. Not an
      * entity field: the single-organization column is gone.
      */
