@@ -2613,6 +2613,60 @@ export interface TerminologyConfig {
   severityInformational: string;
 }
 
+/** The role an administrator is currently viewing the app as. Names are null when the record was deleted. */
+export interface AssumedRole {
+  roleId: string;
+  roleName: string | null;
+  organizationId?: string | null;
+  organizationName?: string | null;
+  subOrganizationId?: string | null;
+  subOrganizationName?: string | null;
+  readOnly: boolean;
+}
+
+/** `POST /auth/assume-role`: a flat object (no envelope) carrying the assumed JWT. */
+export interface AssumeRoleResponse {
+  token: string;
+  username: string;
+  authorities: string[];
+  isInternal: boolean;
+  assumed: AssumedRole;
+}
+
+export interface AssumeRoleRequest {
+  roleId: string;
+  organizationId?: string | null;
+  subOrganizationId?: string | null;
+}
+
+export interface AssumeRoleOption {
+  id: string;
+  name: string;
+  description?: string | null;
+  externalRole: boolean;
+}
+
+/** `GET /auth/assume-role/options`: recent views (newest first, max 3) and every assumable role. */
+export interface AssumeRoleOptions {
+  recent: AssumedRole[];
+  roles: AssumeRoleOption[];
+}
+
+/** One row of `GET /admin/logs/role-assumptions`. RESUME rows have null role/organization fields. */
+export interface RoleAssumptionLog {
+  id: string;
+  userId: string;
+  username: string;
+  action: 'ASSUME' | 'RESUME';
+  roleId: string | null;
+  roleName: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  subOrganizationId: string | null;
+  subOrganizationName: string | null;
+  createdAt: string;
+}
+
 /** Props for extra sections an edition can add below an application's URLs. Saves through its own endpoint. */
 export interface ApplicationExtraSectionsProps {
   applicationId: string;

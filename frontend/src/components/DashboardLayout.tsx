@@ -50,6 +50,7 @@ import NoAccess from './NoAccess';
 import { useBranding } from '../context/BrandingContext';
 import { useEdition } from '../context/EditionContext';
 import type { AssessmentType, FeatureKey } from '../types';
+import { clearAssumption } from '../utils/assumeRole';
 import './DashboardLayout.css';
 import { useTerminology } from '../context/TerminologyContext';
 
@@ -319,6 +320,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
 
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    clearAssumption();
 
     // Dispatch custom event to notify App component
     window.dispatchEvent(new Event('logout'));

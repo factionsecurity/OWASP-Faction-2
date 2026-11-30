@@ -16,7 +16,15 @@ import type { MentionableUser, AssessorAvailability, RetestCompletionLog, Retest
   RegionHolidays,
   Unavailability,
   HolidayEntry,
+  AssumedRole,
+  AssumeRoleRequest,
+  AssumeRoleResponse,
+  AssumeRoleOptions,
+  RoleAssumptionLog,
 } from './types';
+import { clearAssumption, originalToken } from './utils/assumeRole';
+
+const READ_ONLY_MESSAGE = 'Read-only while viewing as a client role.';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -41,6 +49,7 @@ api.interceptors.request.use((config) => {
     if (isJwtExpired(token)) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      clearAssumption();
       window.dispatchEvent(new Event('logout'));
       window.location.href = '/login';
       return Promise.reject(new Error('Session expired'));
@@ -60,6 +69,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !isLoginEndpoint) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      clearAssumption();
 
       // Dispatch custom event to notify App component
       window.dispatchEvent(new Event('logout'));
@@ -74,6 +84,15 @@ api.interceptors.response.use(
     if (error.response?.status === 402) {
       window.dispatchEvent(new CustomEvent<UpgradeRequired>('upgrade-required', {
         detail: error.response.data as UpgradeRequired,
+      }));
+    }
+
+    // A client-role view is read-only: the server refuses every write with this message.
+    // Toasts are raised from React, so announce it and let App show it.
+    if (error.response?.status === 403
+        && error.response.data?.message === READ_ONLY_MESSAGE) {
+      window.dispatchEvent(new CustomEvent<string>('assume-role:read-only', {
+        detail: READ_ONLY_MESSAGE,
       }));
     }
     return Promise.reject(error);
@@ -121,7 +140,7 @@ export const authApi = {
   },
   // Note: /auth/me returns a flat object, not the usual { data: ... } envelope
   getMe: () =>
-    api.get<{ id: string; username: string; authorities: string[]; roles?: string[]; isInternal?: boolean }>('/auth/me').then(r => r.data),
+    api.get<{ id: string; username: string; authorities: string[]; roles?: string[]; isInternal?: boolean; assumed?: AssumedRole }>('/auth/me').then(r => r.data),
   /**
    * Clears the server-set media cookie. The JWT is stateless, so callers must
    * still drop their own copy of the token; this only revokes the browser's
@@ -375,6 +394,32 @@ export const assessmentAssignmentApi = {
       `/assessments/${assessmentId}/assignable-assessors`);
     return response.data;
   },
+};
+
+/**
+ * "View as another role". Every call carries the ORIGINAL (super admin) token explicitly:
+ * these endpoints, and the organization lists the pickers use, refuse an assumed token, and
+ * the assumed role usually cannot list roles or organizations anyway. A 401 here means the
+ * original token has expired, which the response interceptor handles by ending the session.
+ */
+const originalAuth = () => ({ headers: { Authorization: `Bearer ${originalToken() ?? ''}` } });
+
+export const assumeRoleApi = {
+  options: () =>
+    api.get<AssumeRoleOptions>('/auth/assume-role/options', originalAuth()).then(r => r.data),
+  assume: (body: AssumeRoleRequest) =>
+    api.post<AssumeRoleResponse>('/auth/assume-role', body, originalAuth()).then(r => r.data),
+  resume: () =>
+    api.post<{ message: string }>('/auth/assume-role/resume', undefined, originalAuth()).then(r => r.data),
+  organizations: (query = '') => {
+    const params = new URLSearchParams({ page: '0', size: '20' });
+    if (query) params.append('search', query);
+    return api.get<PagedApiResponse<Organization[]>>(`/organizations?${params.toString()}`, originalAuth())
+      .then(r => r.data);
+  },
+  subOrganizations: (orgId: string) =>
+    api.get<ApiResponse<SubOrganization[]>>(`/organizations/${orgId}/sub-organizations`, originalAuth())
+      .then(r => r.data),
 };
 
 export const subOrganizationsApi = {
@@ -2233,6 +2278,11 @@ export const aiConfigApi = {
 };
 
 export const auditLogsApi = {
+  getRoleAssumptionLogs: (page: number, size: number) =>
+    api.get<PagedApiResponse<RoleAssumptionLog[]>>(
+      `/admin/logs/role-assumptions?${new URLSearchParams({ page: String(page), size: String(size) }).toString()}`)
+      .then(r => r.data),
+
   getAiLogs: (page: number, size: number, username?: string, action?: string, sort?: string) => {
     const params = new URLSearchParams({ page: String(page), size: String(size) });
     if (username) params.set('username', username);

@@ -3,6 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useParams } from 'rea
 import { PageTitleProvider } from './context/PageTitleContext';
 import { authApi } from './api';
 import { getCurrentUser } from './utils/permissions';
+import { clearAssumption } from './utils/assumeRole';
+import Toast from './components/Toast';
 import { BrandingProvider } from './context/BrandingContext';
 import { EditionProvider } from './context/EditionContext';
 import { TerminologyProvider } from './context/TerminologyContext';
@@ -65,6 +67,26 @@ function AssessmentsForType() {
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [readOnlyToast, setReadOnlyToast] = useState<{ message: string; key: number } | null>(null);
+
+  // The API interceptor announces a refused write under a client-role view; show it here.
+  useEffect(() => {
+    const onReadOnly = (e: Event) => {
+      const message = (e as CustomEvent<string>).detail;
+      setReadOnlyToast({ message, key: Date.now() });
+    };
+    window.addEventListener('assume-role:read-only', onReadOnly);
+    return () => window.removeEventListener('assume-role:read-only', onReadOnly);
+  }, []);
+
+  // Another tab assumed or resumed a role: its token is now ours too, so reload onto it.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'token') window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     const isTokenExpired = (token: string): boolean => {
@@ -81,6 +103,7 @@ function App() {
       if (!token || isTokenExpired(token)) {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
+        clearAssumption();
         setIsAuthenticated(false);
       } else {
         setIsAuthenticated(true);
@@ -116,7 +139,7 @@ function App() {
         const current = getCurrentUser();
         if (current) {
           localStorage.setItem('user', JSON.stringify({
-            ...current, isInternal: me.isInternal ?? false }));
+            ...current, isInternal: me.isInternal ?? false, assumed: me.assumed }));
         }
       })
       .catch(() => { /* the API is the real gate; a missing flag only hides a control */ });
@@ -145,6 +168,10 @@ function App() {
   const content = (
     <>
     <UpgradeDialog />
+    {readOnlyToast && (
+      <Toast key={readOnlyToast.key} message={readOnlyToast.message} variant="warning"
+             onDone={() => setReadOnlyToast(null)} />
+    )}
     <Router>
       <Routes>
         <Route
