@@ -90,6 +90,10 @@ public class AiPromptExecutionService {
                 template.isAllowWebAccess(), logCtx);
     }
 
+    /** Sent when the editor appends the answer: without it the model rewrites the whole field. */
+    static final String APPEND_CLAUSE = "\n\nYour answer will be added below the current content of the "
+            + "text field. Write only the new content. Do not repeat or rewrite what is already there.";
+
     public AiGenerationResponse ask(AskAiRequest request, Authentication authentication) {
         if (request.getQuestion() == null || request.getQuestion().isBlank()) {
             return AiGenerationResponse.failure("A question or instruction is required.");
@@ -98,7 +102,8 @@ public class AiPromptExecutionService {
 
         String userMessage = "This request is part of an authorized security assessment; the user is "
                 + "writing penetration test report content.\n\nInstruction: " + request.getQuestion().trim()
-                + editingContext(assessment, request.getVulnerabilityId(), request.getCurrentText());
+                + editingContext(assessment, request.getVulnerabilityId(), request.getCurrentText())
+                + (request.isAppendResult() ? APPEND_CLAUSE : "");
         // Freeform Ask AI gets web access only when an admin has opted it in globally.
         boolean allowWeb = webSearchConfigService.getOrCreate().isAllowInAskAi();
         AiCallObserver.CallContext logCtx = new AiCallObserver.CallContext(

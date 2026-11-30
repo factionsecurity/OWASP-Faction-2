@@ -559,6 +559,7 @@ export default function AssessmentNotebookSection({ applicationId, assessmentId 
                     onImageUpload={handleImageUpload}
                     placeholder="Start writing…"
                     mentions
+                    aiContext={{ assessmentId, scope: 'ASSESSMENT', askOnly: true, askResult: 'append' }}
                   />
                 </div>
               </div>

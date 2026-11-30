@@ -2338,6 +2338,8 @@ export interface AskAiRequest {
   vulnerabilityId?: string;
   question: string;
   currentText?: string;
+  /** The editor adds the answer below its content, so the model writes only the new part. */
+  appendResult?: boolean;
 }
 
 export interface AiGenerationResponse {

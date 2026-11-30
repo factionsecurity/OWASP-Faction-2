@@ -316,6 +316,30 @@ class AiPromptExecutionDelegatedTest {
     }
 
     @Test
+    void ask_AppendResult_TellsTheModelToWriteOnlyNewContent() {
+        AskAiRequest append = new AskAiRequest();
+        append.setAssessmentId("a1");
+        append.setQuestion("summarize the findings");
+        append.setCurrentText("<p>existing note</p>");
+        append.setAppendResult(true);
+        assertThat(service.ask(append, auth).isSuccess()).isTrue();
+
+        AskAiRequest replace = new AskAiRequest();
+        replace.setAssessmentId("a1");
+        replace.setQuestion("summarize the findings");
+        replace.setCurrentText("<p>existing note</p>");
+        assertThat(service.ask(replace, auth).isSuccess()).isTrue();
+
+        assertThat(seen).hasSize(2);
+        assertThat(seen.get(0).maskedUserMessage())
+                .contains("existing note")
+                .endsWith(AiPromptExecutionService.APPEND_CLAUSE);
+        assertThat(seen.get(1).maskedUserMessage())
+                .contains("existing note")
+                .doesNotContain("added below the current content");
+    }
+
+    @Test
     void delegatedDefault_AppliesToAskAndSuggestTitle() {
         AskAiRequest ask = new AskAiRequest();
         ask.setAssessmentId("a1");

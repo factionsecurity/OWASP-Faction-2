@@ -1081,6 +1081,9 @@ function markdownToHtml(markdown: string): string {
   return applyEditorPresentation(DOMPurify.sanitize(String(marked.parse(preserveBlankLines(markdown)))));
 }
 
+/** Width of the Ask AI panel in px; keep in step with .rte-ai-ask in RichTextEditor.css. */
+const ASK_AI_PANEL_WIDTH = 300;
+
 /**
  * Enables the AI toolbar actions (admin-defined prompts + Ask AI). The backend
  * limits the AI's data access to this assessment; scope picks which admin
@@ -1090,6 +1093,13 @@ export interface RichTextEditorAiContext {
   assessmentId: string;
   vulnerabilityId?: string;
   scope: AiPromptScope;
+  /** Offer only Ask AI, without the admin prompt menu. */
+  askOnly?: boolean;
+  /**
+   * What Ask AI does with its answer. 'replace' (the default) swaps the editor's text for it;
+   * 'append' adds it below what is already there, for free-form notes that should be kept.
+   */
+  askResult?: 'replace' | 'append';
 }
 
 export interface RichTextEditorProps {
@@ -1475,6 +1485,9 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
     const askAiWrapRef = useRef<HTMLDivElement>(null);
     const [showAiMenu, setShowAiMenu] = useState(false);
     const [showAskAi, setShowAskAi] = useState(false);
+    // The panel hangs from the button's right edge; when the button has wrapped to the start of a
+    // toolbar row there is no room on that side, so it hangs from the left edge instead.
+    const [askAiAlignLeft, setAskAiAlignLeft] = useState(false);
     const [aiPrompts, setAiPrompts] = useState<AiPromptSummary[] | null>(null); // null = not fetched yet
     const [aiPromptsLoading, setAiPromptsLoading] = useState(false);
     const [askAiText, setAskAiText] = useState('');
@@ -1801,6 +1814,9 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
     function toggleAskAi() {
       setShowAiMenu(false);
       setAiError(null);
+      const wrap = askAiWrapRef.current?.getBoundingClientRect();
+      const editor = editorRef.current?.getBoundingClientRect();
+      setAskAiAlignLeft(!!wrap && !!editor && wrap.right - ASK_AI_PANEL_WIDTH < editor.left);
       setShowAskAi(v => !v);
     }
 
@@ -1858,6 +1874,7 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
     async function runAskAi(retryQuestion?: string) {
       const question = (typeof retryQuestion === 'string' ? retryQuestion : askAiText).trim();
       if (!aiContext || aiBusy || !question) return;
+      const append = aiContext.askResult === 'append';
       setShowAskAi(false);
       setAiBusy(true);
       setAiError(null);
@@ -1868,9 +1885,11 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
           vulnerabilityId: aiContext.vulnerabilityId,
           question,
           currentText: editorRef.current?.innerHTML || '',
+          appendResult: append || undefined,
         });
         if (res.data?.success && res.data.content) {
-          replaceEditorContent(res.data.content);
+          // Read the editor again: the user may have kept typing while the AI worked.
+          replaceEditorContent(append && editorHasContent() ? `${editorHtml()}${res.data.content}` : res.data.content);
           setAskAiText('');
         } else {
           setAiError(res.data?.message || 'AI generation failed.');
@@ -4601,6 +4620,7 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
               <>
                 <div className="rte-sep" />
 
+                {!aiContext.askOnly && (
                 <div className="rte-ai-wrap" ref={aiMenuWrapRef}>
                   <button
                     type="button"
@@ -4641,6 +4661,7 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="rte-ai-wrap" ref={askAiWrapRef}>
                   <button
@@ -4654,13 +4675,15 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
                     <MessageCircleQuestion size={13} />
                   </button>
                   {showAskAi && (
-                    <div className="rte-ai-ask">
+                    <div className={`rte-ai-ask${askAiAlignLeft ? ' rte-ai-ask--left' : ''}`}>
                       <div className="rte-ai-ask-title">Ask AI</div>
                       <textarea
                         className="rte-ai-ask-input"
                         value={askAiText}
                         onChange={e => setAskAiText(e.target.value)}
-                        placeholder="e.g. Summarize the details field, rewrite in simpler language, expand with remediation steps…"
+                        placeholder={aiContext.askResult === 'append'
+                          ? 'e.g. Summarize the open findings, list the high severity issues, explain how login works in the code…'
+                          : 'e.g. Summarize the details field, rewrite in simpler language, expand with remediation steps…'}
                         rows={3}
                         autoFocus
                         onKeyDown={e => {
@@ -4671,7 +4694,9 @@ const RichTextEditor = forwardRef<RichTextEditorRef, RichTextEditorProps>(
                         }}
                       />
                       <div className="rte-ai-ask-hint">
-                        The result replaces this editor's text. Ctrl+Z restores it.
+                        {aiContext.askResult === 'append'
+                          ? 'The result is added below the current text. Ctrl+Z removes it.'
+                          : "The result replaces this editor's text. Ctrl+Z restores it."}
                       </div>
                       <div className="rte-ai-ask-actions">
                         <button type="button" className="rte-ai-ask-cancel" onClick={() => setShowAskAi(false)}>
