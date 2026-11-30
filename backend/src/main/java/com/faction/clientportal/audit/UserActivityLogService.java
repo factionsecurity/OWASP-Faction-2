@@ -47,6 +47,7 @@ public class UserActivityLogService {
     static final int MAX_TYPE = 128;
     static final int MAX_VERB = 64;
     static final int MAX_SHORT = 255;
+    static final int MAX_CHANGES = 50;
 
     private final UserActivityLogRepository repository;
     private final UserRepository userRepository;
@@ -114,13 +115,32 @@ public class UserActivityLogService {
                     .recordName(truncate(entry.recordName(), MAX_NAME))
                     .context(truncate(entry.context(), MAX_CONTEXT))
                     .summary(truncate(summary(entry), MAX_SUMMARY))
-                    .changes(entry.changes() == null ? new ArrayList<>() : new ArrayList<>(entry.changes()))
+                    .changes(capped(entry.changes()))
                     .ipAddress(truncate(entry.ipAddress(), ClientInfo.MAX_IP))
                     .build();
             newTransaction.executeWithoutResult(status -> repository.save(row));
         } catch (Exception e) {
             log.error("Could not record a change in the user activity log", e);
         }
+    }
+
+    /**
+     * At most {@value #MAX_CHANGES} changes, the last saying how many more fields there were, and no
+     * value longer than a collection's change text.
+     */
+    static List<FieldChange> capped(List<FieldChange> changes) {
+        List<FieldChange> capped = new ArrayList<>();
+        if (changes == null) return capped;
+        for (FieldChange change : changes) {
+            if (capped.size() == MAX_CHANGES) {
+                capped.add(new FieldChange("… and " + (changes.size() - MAX_CHANGES) + " more fields", null, null));
+                break;
+            }
+            capped.add(new FieldChange(truncate(change.field(), MAX_SHORT),
+                    ActivityRecordDescriptor.cut(change.before(), ActivityRecordDescriptor.MAX_COLLECTION),
+                    ActivityRecordDescriptor.cut(change.after(), ActivityRecordDescriptor.MAX_COLLECTION)));
+        }
+        return capped;
     }
 
     /** {@code <actor> <verb> <type>[ "<name>"][ on <context>]}. */

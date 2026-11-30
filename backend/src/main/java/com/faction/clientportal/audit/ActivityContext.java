@@ -1,5 +1,6 @@
 package com.faction.clientportal.audit;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
@@ -8,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * What the current change is about, filled in while the request runs and read once it has
@@ -19,6 +21,7 @@ import java.util.Optional;
  * declared type takes over from one of another type: a service that touches the parent assessment
  * before the vulnerability being closed does not steal the row.
  */
+@Slf4j
 public final class ActivityContext {
 
     /** The request attribute the context lives under. */
@@ -31,7 +34,9 @@ public final class ActivityContext {
     private String recordId;
     private String recordName;
     private String contextLine;
+    private Supplier<String> contextLater;
     private final List<FieldChange> changes = new ArrayList<>();
+    private final List<Supplier<FieldChange>> changesLater = new ArrayList<>();
     private boolean skipped;
 
     ActivityContext(String declaredType, String verb, String idFromPath) {
@@ -58,8 +63,24 @@ public final class ActivityContext {
         } else if (!Objects.equals(recordType, declaredType) && Objects.equals(type, declaredType)) {
             set(type, id, name);
             changes.clear();
+            changesLater.clear();
             contextLine = null;
+            contextLater = null;
         }
+    }
+
+    /** True when {@code type}/{@code id} is the record this row is about. */
+    boolean isPrimary(String type, String id) {
+        return Objects.equals(recordType, type) && Objects.equals(recordId, id);
+    }
+
+    String declaredType() {
+        return declaredType;
+    }
+
+    /** True when the handler's path named the record it acts on. */
+    boolean hasIdFromPath() {
+        return idFromPath != null;
     }
 
     private void set(String type, String id, String name) {
@@ -73,9 +94,22 @@ public final class ActivityContext {
         this.contextLine = contextLine;
     }
 
+    /**
+     * The context line, worked out only when the row is written — after the action, outside its
+     * flush — so it may read other records. A line set with {@link #context(String)} wins.
+     */
+    void contextLater(Supplier<String> contextLine) {
+        this.contextLater = contextLine;
+    }
+
     /** Field changes on the primary record; dropped if another record later becomes the primary. */
     public void changes(List<FieldChange> changes) {
         if (changes != null) this.changes.addAll(changes);
+    }
+
+    /** As {@link #changes(List)}, each change worked out only when the row is written. */
+    void changesLater(List<Supplier<FieldChange>> changes) {
+        if (changes != null) this.changesLater.addAll(changes);
     }
 
     /**
@@ -115,10 +149,25 @@ public final class ActivityContext {
     }
 
     public String contextLine() {
-        return contextLine;
+        if (contextLine != null || contextLater == null) return contextLine;
+        try {
+            return contextLater.get();
+        } catch (Exception e) {
+            log.error("Could not work out the context of an activity log entry", e);
+            return null;
+        }
     }
 
     public List<FieldChange> changes() {
-        return Collections.unmodifiableList(new ArrayList<>(changes));
+        List<FieldChange> all = new ArrayList<>(changes);
+        for (Supplier<FieldChange> later : changesLater) {
+            try {
+                FieldChange change = later.get();
+                if (change != null) all.add(change);
+            } catch (Exception e) {
+                log.error("Could not work out a change for an activity log entry", e);
+            }
+        }
+        return Collections.unmodifiableList(all);
     }
 }

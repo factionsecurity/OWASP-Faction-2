@@ -81,11 +81,17 @@ public class ActivityLogInterceptor implements HandlerInterceptor {
     private static ActivityContext seed(HttpServletRequest request, HandlerMethod handler) {
         LogActivity onMethod = AnnotatedElementUtils.findMergedAnnotation(handler.getMethod(), LogActivity.class);
         LogActivity onClass = AnnotatedElementUtils.findMergedAnnotation(handler.getBeanType(), LogActivity.class);
-        String type = first(onMethod == null ? null : onMethod.type(), onClass == null ? null : onClass.type(),
-                defaultType(handler.getBeanType()));
         String verb = first(onMethod == null ? null : onMethod.verb(), onClass == null ? null : onClass.verb(),
                 defaultVerb(request.getMethod()));
-        return new ActivityContext(type, verb, idFromPath(request));
+        return new ActivityContext(declaredType(handler), verb, idFromPath(request));
+    }
+
+    /** The record type a handler's rows start with: its {@link LogActivity} type, or the controller's name. */
+    static String declaredType(HandlerMethod handler) {
+        LogActivity onMethod = AnnotatedElementUtils.findMergedAnnotation(handler.getMethod(), LogActivity.class);
+        LogActivity onClass = AnnotatedElementUtils.findMergedAnnotation(handler.getBeanType(), LogActivity.class);
+        return first(onMethod == null ? null : onMethod.type(), onClass == null ? null : onClass.type(),
+                defaultType(handler.getBeanType()));
     }
 
     private static String first(String... values) {
