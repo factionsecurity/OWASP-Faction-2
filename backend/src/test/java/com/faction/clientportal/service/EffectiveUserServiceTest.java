@@ -138,6 +138,25 @@ class EffectiveUserServiceTest extends TestContainersConfig {
     }
 
     @Test
+    void externalAssumptionDropsTheAdminsTeamsAndRoles() {
+        User row = userRepository.findById(admin.getId()).orElseThrow();
+        row.setTeamIds(new java.util.ArrayList<>(List.of("red-team")));
+        row.setRoleIds(new java.util.ArrayList<>(List.of("super-admin-role")));
+        userRepository.save(row);
+
+        User external = effectiveUserService.resolve(assumedAuth(orgA, null)).orElseThrow();
+        assertThat(external.getTeamIds()).isEmpty();
+        assertThat(external.getRoleIds()).isEmpty();
+        assertThat(external.isAssumedExternalView()).isTrue();
+
+        // An internal assumption keeps the admin's own teams by design.
+        Authentication internal = new AssumedRoleAuthenticationToken("admin",
+                List.of(new SimpleGrantedAuthority(Permission.ASSESSMENTS_READ_TEAM.getPermission())),
+                new AssumedRole("internal-role", null, null));
+        assertThat(effectiveUserService.resolve(internal).orElseThrow().getTeamIds()).containsExactly("red-team");
+    }
+
+    @Test
     void subOrganizationReplacesOrganization() {
         User resolved = effectiveUserService.resolve(assumedAuth(orgA, subA1)).orElseThrow();
 

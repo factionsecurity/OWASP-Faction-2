@@ -302,7 +302,9 @@ public class RetestService {
     private void checkEvidenceWriteAccess(Retest retest, String evidence, Authentication authentication) {
         if (authentication == null || evidence == null || evidence.equals(retest.getEvidence())) return;
         List<String> assigned = retest.getAssignedAssessorIds();
+        // The admin's own retest assignments do not carry into a client view.
         boolean isAssignee = assigned != null && accessScopeService.currentUser(authentication)
+                .filter(u -> !u.isAssumedExternalView())
                 .map(User::getId)
                 .filter(assigned::contains)
                 .isPresent();

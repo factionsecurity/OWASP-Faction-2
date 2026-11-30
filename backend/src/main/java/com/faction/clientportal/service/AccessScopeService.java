@@ -320,10 +320,19 @@ public class AccessScopeService {
         }
         if (authorities.contains(Permission.ASSESSMENTS_READ_ASSIGNED.getPermission())) {
             return currentUser(authentication)
-                    .map(u -> AssessmentScope.assigned(u.getId()))
+                    .map(AccessScopeService::assignedScope)
                     .orElseGet(AssessmentScope::deny);
         }
         return AssessmentScope.deny();
+    }
+
+    /**
+     * The assigned tier for {@code user}: the assessments they are an assessor on. Nothing in an
+     * assumed client view — the assignments are the admin's own, and a member of the chosen
+     * organization would have none of them.
+     */
+    private static AssessmentScope assignedScope(User user) {
+        return user.isAssumedExternalView() ? AssessmentScope.deny() : AssessmentScope.assigned(user.getId());
     }
 
     /**
@@ -358,7 +367,7 @@ public class AccessScopeService {
             // assessor on. It used to fall through to deny, which only went unnoticed because the
             // endpoints that accept it never checked scope.
             return currentUser(authentication)
-                    .map(u -> AssessmentScope.assigned(u.getId()))
+                    .map(AccessScopeService::assignedScope)
                     .orElseGet(AssessmentScope::deny);
         }
         return AssessmentScope.deny();

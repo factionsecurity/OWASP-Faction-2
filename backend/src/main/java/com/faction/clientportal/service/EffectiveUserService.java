@@ -26,6 +26,12 @@ import java.util.Optional;
  *
  * <p>An assumed organization or sub-organization that no longer exists (or a sub-organization that
  * is not in the assumed organization) grants no membership at all: the view shows less, never more.
+ *
+ * <p>The client copy also carries none of the admin's own teams or roles, and is flagged
+ * {@link User#isAssumedExternalView()} so that tiers keyed on the caller's id — assessor,
+ * retest assignee, application assignment — grant nothing. A real member of the organization in
+ * that role has no teams and no assignments of the admin's, so the view must not either. An
+ * internal assumption keeps the admin's own teams and assignments by design.
  */
 @Service
 @RequiredArgsConstructor
@@ -59,8 +65,9 @@ public class EffectiveUserService {
 
     /**
      * {@code real} as seen under {@code assumed}: unchanged for an internal assumption; otherwise a
-     * new, detached {@link User} with the same id and username, {@code isInternal = false}, and the
-     * chosen organization — or only the chosen sub-organization — as its sole membership.
+     * new, detached {@link User} with the same id and username, {@code isInternal = false}, no
+     * teams, no roles, and the chosen organization — or only the chosen sub-organization — as its
+     * sole membership.
      */
     public User overlay(User real, AssumedRole assumed) {
         if (assumed == null || !assumed.external()) return real;
@@ -85,8 +92,10 @@ public class EffectiveUserService {
                 .assumedExternalView(true)
                 .organizationIds(organizationIds)
                 .subOrganizationIds(subOrganizationIds)
-                .roleIds(copy(real.getRoleIds()))
-                .teamIds(copy(real.getTeamIds()))
+                // The admin's own teams and roles describe the admin, not a member of the chosen
+                // organization: every :team scope must resolve to nothing in a client view.
+                .roleIds(new ArrayList<>())
+                .teamIds(new ArrayList<>())
                 .recentAssumedRoles(copy(real.getRecentAssumedRoles()))
                 .build();
     }

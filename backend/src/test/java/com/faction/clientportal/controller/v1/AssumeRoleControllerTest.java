@@ -10,6 +10,7 @@ import com.faction.clientportal.model.Organization;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.model.Role;
 import com.faction.clientportal.model.SubOrganization;
+import com.faction.clientportal.model.Team;
 import com.faction.clientportal.model.User;
 import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.model.VulnerabilitySeverity;
@@ -21,6 +22,7 @@ import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.RoleAssumptionLogRepository;
 import com.faction.clientportal.repository.RoleRepository;
 import com.faction.clientportal.repository.SubOrganizationRepository;
+import com.faction.clientportal.repository.TeamRepository;
 import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.faction.clientportal.security.JwtTokenProvider;
@@ -44,6 +46,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -96,6 +99,8 @@ class AssumeRoleControllerTest extends TestContainersConfig {
     @Autowired private VulnerabilityRepository vulnerabilityRepository;
     @Autowired private InlineImageRepository inlineImageRepository;
     @Autowired private RoleAssumptionLogRepository roleAssumptionLogRepository;
+    @Autowired private TeamRepository teamRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
 
     @MockBean private StorageService storageService;
 
@@ -127,6 +132,7 @@ class AssumeRoleControllerTest extends TestContainersConfig {
         organizationRepository.deleteAll();
         userRepository.deleteAll();
         roleRepository.deleteAll();
+        teamRepository.deleteAll();
 
         when(storageService.openStream(anyString()))
                 .thenReturn(StoredObjects.of("png".getBytes(StandardCharsets.UTF_8), "image/png"));
@@ -306,6 +312,120 @@ class AssumeRoleControllerTest extends TestContainersConfig {
         assertThat(reloaded.getOrganizationIds()).isEmpty();
         assertThat(reloaded.getSubOrganizationIds()).isEmpty();
         assertThat(reloaded.getRoleIds()).containsExactlyElementsOf(admin.getRoleIds());
+    }
+
+    // ── the admin's own teams and assignments ───────────────────────────────────
+
+    @Test
+    void clientViewIgnoresTheAdminsTeamsAndAssignments() throws Exception {
+        AdminsOwnWork work = adminsOwnWorkInOrgB();
+        Role teamClient = roleRepository.save(Role.builder().name("Team Client").externalRole(true)
+                .permissions(List.of(
+                        Permission.ASSESSMENTS_READ_TEAM.getPermission(),
+                        Permission.VULNERABILITIES_READ_TEAM.getPermission(),
+                        Permission.USERS_READ_TEAM.getPermission(),
+                        Permission.ASSESSMENTS_READ_ASSIGNED.getPermission()))
+                .build());
+
+        String token = assumedToken(teamClient.getId(), orgA.getId(), null);
+
+        // A real member of A in this role has no teams and no assessor assignments: they see none
+        // of it, and neither may the admin viewing as them.
+        String assessments = list("/api/v1/assessments", token);
+        assertThat(JsonPath.<List<String>>read(assessments, "$.data[*].id"))
+                .doesNotContain(work.teamAssessmentId(), work.assignedAssessmentId());
+        assertThat(JsonPath.<List<String>>read(assessments, "$.data[*].organizationId"))
+                .doesNotContain(orgB.getId());
+
+        String vulnerabilities = list("/api/v1/vulnerabilities", token);
+        assertThat(JsonPath.<List<String>>read(vulnerabilities, "$.data[*].name"))
+                .doesNotContain("Team finding", "Assigned finding");
+        assertThat(JsonPath.<List<String>>read(vulnerabilities, "$.data[*].organizationId"))
+                .doesNotContain(orgB.getId());
+
+        String users = list("/api/v1/users", token);
+        assertThat(JsonPath.<List<String>>read(users, "$.data[*].username")).doesNotContain("teammate");
+    }
+
+    @Test
+    void clientViewWithTheAssignedTierShowsNoneOfTheAdminsAssignments() throws Exception {
+        AdminsOwnWork work = adminsOwnWorkInOrgB();
+        Role assignedClient = roleRepository.save(Role.builder().name("Assigned Client").externalRole(true)
+                .permissions(List.of(
+                        Permission.ASSESSMENTS_READ_ASSIGNED.getPermission(),
+                        Permission.VULNERABILITIES_READ_ASSESSMENT.getPermission()))
+                .build());
+
+        String token = assumedToken(assignedClient.getId(), orgA.getId(), null);
+
+        assertThat(JsonPath.<List<String>>read(list("/api/v1/assessments", token), "$.data[*].id"))
+                .doesNotContain(work.assignedAssessmentId());
+        mockMvc.perform(get("/api/v1/assessments/{id}", work.assignedAssessmentId())
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(403, 404));
+        // vulnerabilities:read:assessment borrows the assessment scope, so the findings go too.
+        mockMvc.perform(get("/api/v1/assessments/{id}/vulnerabilities", work.assignedAssessmentId())
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(403, 404));
+    }
+
+    @Test
+    void internalViewKeepsTheAdminsTeamAndAssignments() throws Exception {
+        AdminsOwnWork work = adminsOwnWorkInOrgB();
+        Role teamTester = roleRepository.save(Role.builder().name("Team Tester")
+                .permissions(List.of(
+                        Permission.ASSESSMENTS_READ_TEAM.getPermission(),
+                        Permission.VULNERABILITIES_READ_TEAM.getPermission(),
+                        Permission.USERS_READ_TEAM.getPermission()))
+                .build());
+        Role assignedTester = roleRepository.save(Role.builder().name("Assigned Tester")
+                .permissions(List.of(Permission.ASSESSMENTS_READ_ASSIGNED.getPermission()))
+                .build());
+
+        String token = assumedToken(teamTester.getId(), null, null);
+        assertThat(JsonPath.<List<String>>read(list("/api/v1/assessments", token), "$.data[*].id"))
+                .contains(work.teamAssessmentId());
+        assertThat(JsonPath.<List<String>>read(list("/api/v1/vulnerabilities", token), "$.data[*].name"))
+                .contains("Team finding");
+        assertThat(JsonPath.<List<String>>read(list("/api/v1/users", token), "$.data[*].username"))
+                .contains("teammate");
+
+        String assigned = assumedToken(assignedTester.getId(), null, null);
+        assertThat(JsonPath.<List<String>>read(list("/api/v1/assessments", assigned), "$.data[*].id"))
+                .contains(work.assignedAssessmentId());
+    }
+
+    @Test
+    void globalSearchIsRefusedInAClientView() throws Exception {
+        String token = assumedToken(clientRead.getId(), orgA.getId(), null);
+        mockMvc.perform(get("/api/v1/search").param("q", "Assessment")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void assumingWorksAfterSigningInWithDifferentCase() throws Exception {
+        // Usernames are case-insensitive at sign-in; the token carries the stored name, which is
+        // what the assumed token, /auth/me and the effective-user lookup key on.
+        User row = userRepository.findById(admin.getId()).orElseThrow();
+        row.setPassword(passwordEncoder.encode("secret-pass"));
+        userRepository.save(row);
+
+        String json = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ADMIN\",\"password\":\"secret-pass\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = JsonPath.read(json, "$.token");
+        assertThat(jwtTokenProvider.getUsername(token)).isEqualTo("admin");
+
+        String assumed = JsonPath.read(assume(token, clientRead.getId(), orgA.getId(), null)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.token");
+        mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + assumed))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("admin"))
+                .andExpect(jsonPath("$.isInternal").value(false));
+        mockMvc.perform(post("/api/v1/auth/assume-role/resume").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
     }
 
     // ── /auth/me ────────────────────────────────────────────────────────────────
@@ -540,6 +660,49 @@ class AssumeRoleControllerTest extends TestContainersConfig {
                 .loginOption(LoginOption.NATIVE).isInternal(true)
                 .roleIds(new ArrayList<>(List.of(role.getId())))
                 .createdAt(LocalDateTime.now()).failedLoginAttempts(0)
+                .build());
+    }
+
+    private record AdminsOwnWork(String teamAssessmentId, String assignedAssessmentId) {}
+
+    /**
+     * Work in organization B that reaches the admin only through their own account: an assessment
+     * of a team they are on (with a teammate on the same team), and one they are an assessor on.
+     */
+    private AdminsOwnWork adminsOwnWorkInOrgB() {
+        Team team = teamRepository.save(Team.builder().name("Red Team").createdAt(LocalDateTime.now()).build());
+        User row = userRepository.findById(admin.getId()).orElseThrow();
+        row.setTeamIds(new ArrayList<>(List.of(team.getId())));
+        userRepository.save(row);
+        User teammate = saveUser("teammate", pentester);
+        teammate.setTeamIds(new ArrayList<>(List.of(team.getId())));
+        userRepository.save(teammate);
+
+        Application app = applicationRepository.save(Application.builder()
+                .name("appB-own").organizationId(orgB.getId()).createdAt(LocalDateTime.now()).build());
+        Assessment teamAssessment = assessmentRepository.save(Assessment.builder()
+                .name("Team assessment").applicationId(app.getId()).organizationId(orgB.getId())
+                .assessmentTypeId(typeId).status("Testing").teamId(team.getId())
+                .fieldDefinitions(new ArrayList<>()).fieldValues(new HashMap<>())
+                .createdAt(LocalDateTime.now()).build());
+        Assessment assignedAssessment = assessmentRepository.save(Assessment.builder()
+                .name("Assigned assessment").applicationId(app.getId()).organizationId(orgB.getId())
+                .assessmentTypeId(typeId).status("Testing")
+                .assessorId(admin.getId()).assessorIds(new ArrayList<>(List.of(admin.getId())))
+                .fieldDefinitions(new ArrayList<>()).fieldValues(new HashMap<>())
+                .createdAt(LocalDateTime.now()).build());
+        saveVulnerability(teamAssessment, "Team finding");
+        saveVulnerability(assignedAssessment, "Assigned finding");
+        return new AdminsOwnWork(teamAssessment.getId(), assignedAssessment.getId());
+    }
+
+    private void saveVulnerability(Assessment assessment, String name) {
+        vulnerabilityRepository.save(Vulnerability.builder()
+                .name(name).severity(VulnerabilitySeverity.HIGH)
+                .assessmentId(assessment.getId()).order(0)
+                .status("Open").openedAt(LocalDateTime.now())
+                .createdBy("system").lastUpdatedBy("system")
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now())
                 .build());
     }
 
