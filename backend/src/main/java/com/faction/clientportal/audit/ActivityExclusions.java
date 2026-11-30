@@ -16,44 +16,48 @@ import java.util.Set;
  */
 public final class ActivityExclusions {
 
-    /** {@code Controller#method} names left out of the activity log. */
+    /**
+     * Fully-qualified {@code Controller#method} names left out of the activity log. Qualified, so a
+     * controller elsewhere (enterprise) with the same simple name never inherits an exclusion; an
+     * enterprise handler excludes itself with {@code @LogActivity(exclude = true)} rather than here.
+     */
     static final Set<String> LISTED = Set.of(
             // The user access log records these.
-            "AuthController#login",
-            "AuthController#logout",
+            "com.faction.clientportal.controller.v1.AuthController#login",
+            "com.faction.clientportal.controller.v1.AuthController#logout",
             // The role-change log records these.
-            "AssumeRoleController#assume",
-            "AssumeRoleController#resume",
+            "com.faction.clientportal.controller.v1.AssumeRoleController#assume",
+            "com.faction.clientportal.controller.v1.AssumeRoleController#resume",
             // The AI request log records these; they store nothing.
-            "AiActionsController#executePrompt",
-            "AiActionsController#ask",
-            "AiActionsController#suggestTitle",
+            "com.faction.clientportal.controller.v1.AiActionsController#executePrompt",
+            "com.faction.clientportal.controller.v1.AiActionsController#ask",
+            "com.faction.clientportal.controller.v1.AiActionsController#suggestTitle",
             // Probes of unsaved settings.
-            "AiProviderConfigController#testProvider",
-            "EmailConfigController#test",
+            "com.faction.clientportal.controller.v1.AiProviderConfigController#testProvider",
+            "com.faction.clientportal.controller.v1.EmailConfigController#test",
             // Dry runs, validation and lookups that write nothing.
-            "AssessmentController#previewImport",
-            "AssessmentController#validateFieldValues",
-            "AssessmentController#checkConflicts",
-            "AssessmentController#assessorAvailability",
+            "com.faction.clientportal.controller.v1.AssessmentController#previewImport",
+            "com.faction.clientportal.controller.v1.AssessmentController#validateFieldValues",
+            "com.faction.clientportal.controller.v1.AssessmentController#checkConflicts",
+            "com.faction.clientportal.controller.v1.AssessmentController#assessorAvailability",
             // In-memory editor locks for collaborative editing.
-            "AssessmentController#acquireFieldLock",
-            "AssessmentController#releaseFieldLock",
-            "PeerReviewController#acquireFieldLock",
-            "PeerReviewController#releaseFieldLock",
+            "com.faction.clientportal.controller.v1.AssessmentController#acquireFieldLock",
+            "com.faction.clientportal.controller.v1.AssessmentController#releaseFieldLock",
+            "com.faction.clientportal.controller.v1.PeerReviewController#acquireFieldLock",
+            "com.faction.clientportal.controller.v1.PeerReviewController#releaseFieldLock",
             // First two steps of a three-call upload; the confirm call attaches the file and is logged.
-            "AssessmentController#prepareUpload",
-            "AssessmentController#uploadContent",
-            "NotebookController#prepareUpload",
-            "NotebookController#uploadContent",
-            "VulnerabilityController#prepareExceptionFile",
-            "VulnerabilityController#uploadExceptionFileContent",
+            "com.faction.clientportal.controller.v1.AssessmentController#prepareUpload",
+            "com.faction.clientportal.controller.v1.AssessmentController#uploadContent",
+            "com.faction.clientportal.controller.v1.NotebookController#prepareUpload",
+            "com.faction.clientportal.controller.v1.NotebookController#uploadContent",
+            "com.faction.clientportal.controller.v1.VulnerabilityController#prepareExceptionFile",
+            "com.faction.clientportal.controller.v1.VulnerabilityController#uploadExceptionFileContent",
             // Read/unread toggles on the caller's own notifications.
-            "NotificationController#markRead",
-            "NotificationController#markAllRead",
+            "com.faction.clientportal.controller.v1.NotificationController#markRead",
+            "com.faction.clientportal.controller.v1.NotificationController#markAllRead",
             // Spring Boot's error page: accepts every method but only ever renders an error.
-            "BasicErrorController#error",
-            "BasicErrorController#errorHtml");
+            "org.springframework.boot.autoconfigure.web.servlet.error.BasicErrorController#error",
+            "org.springframework.boot.autoconfigure.web.servlet.error.BasicErrorController#errorHtml");
 
     private ActivityExclusions() {}
 
@@ -68,8 +72,8 @@ public final class ActivityExclusions {
         return LISTED.contains(nameOf(handler));
     }
 
-    /** {@code Controller#method}, the form the exclusion list uses. */
+    /** {@code fully.qualified.Controller#method}, the form the exclusion list uses. */
     public static String nameOf(HandlerMethod handler) {
-        return handler.getBeanType().getSimpleName() + "#" + handler.getMethod().getName();
+        return handler.getBeanType().getName() + "#" + handler.getMethod().getName();
     }
 }

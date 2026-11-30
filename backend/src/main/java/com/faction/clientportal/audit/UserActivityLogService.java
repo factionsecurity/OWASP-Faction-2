@@ -74,6 +74,7 @@ public class UserActivityLogService {
      */
     public void record(ActivityContext context, Authentication authentication, UserActivityLog.Via via,
                        String apiKeyId, String ipAddress) {
+        if (context == null || context.skipped()) return;
         try {
             String actorId = null;
             String actorUsername = ANONYMOUS;

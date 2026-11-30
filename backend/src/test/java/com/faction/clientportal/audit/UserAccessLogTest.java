@@ -10,7 +10,6 @@ import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.service.JwtService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,7 +17,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -42,12 +40,12 @@ class UserAccessLogTest extends TestContainersConfig {
     private static final String LOGS = "/api/v1/admin/logs/access";
 
     @Autowired private MockMvc mockMvc;
-    @MockitoSpyBean private UserAccessLogRepository logs;
+    @Autowired private UserAccessLogRepository logs;
     @Autowired private UserAccessLogPurgeJob purgeJob;
     @Autowired private LogRetentionService retention;
     @Autowired private LogRetentionConfigRepository retentionConfig;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
-    @MockitoSpyBean private UserRepository userRepository;
+    @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
@@ -236,12 +234,18 @@ class UserAccessLogTest extends TestContainersConfig {
 
     @Test
     void signInStillWorksWhenLoggingFails() throws Exception {
-        Mockito.doThrow(new IllegalStateException("database down")).when(logs).save(Mockito.any());
-
-        login("alice", PASSWORD)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty());
-        login("alice", "nope").andExpect(status().isUnauthorized());
+        // A real failure of the log's own insert. A mock would give this class its own Spring
+        // context, and the suite already runs at the edge of the database's connection limit.
+        jdbc.execute("ALTER TABLE user_access_log ADD CONSTRAINT reject_every_row CHECK (false) NOT VALID");
+        try {
+            login("alice", PASSWORD)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.token").isNotEmpty());
+            login("alice", "nope").andExpect(status().isUnauthorized());
+        } finally {
+            jdbc.execute("ALTER TABLE user_access_log DROP CONSTRAINT reject_every_row");
+        }
+        assertThat(logs.findAll()).isEmpty();
     }
 
     @Test
@@ -271,10 +275,16 @@ class UserAccessLogTest extends TestContainersConfig {
     @Test
     void signOutStillWorksWhenUserLookupFails() throws Exception {
         String token = tokenFor(alice);
-        Mockito.doThrow(new IllegalStateException("database down")).when(userRepository).findByUsername("alice");
-
-        mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + token))
-                .andExpect(status().isOk());
+        // A real failure of the account lookup: the users table is briefly not there. Nothing else
+        // on the logout path reads it, so only the logging path's lookup fails.
+        jdbc.execute("ALTER TABLE users RENAME TO users_unavailable");
+        try {
+            mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
+        } finally {
+            jdbc.execute("ALTER TABLE users_unavailable RENAME TO users");
+        }
+        assertThat(logs.findAll()).isEmpty();
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

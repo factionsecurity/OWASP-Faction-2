@@ -27,9 +27,10 @@ import java.util.Set;
  * and the handler and its services can name the record through {@link ActivityContext#current()}.
  *
  * <p>After the request completes — and so after the action's own transaction has committed — the
- * row is written in a transaction of its own, only when the response is 2xx and no exception
- * escaped. An error the exception handler turned into a response arrives here as its 4xx/5xx
- * status with no exception, and is skipped by the status.
+ * row is written in a transaction of its own, only when the response is 2xx, no exception escaped,
+ * and the handler did not {@linkplain ActivityContext#skip() skip} it (a dry run). An error the
+ * exception handler turned into a response arrives here as its 4xx/5xx status with no exception,
+ * and is skipped by the status.
  */
 @Slf4j
 @Component
@@ -65,7 +66,7 @@ public class ActivityLogInterceptor implements HandlerInterceptor {
         if (!(request.getAttribute(ActivityContext.ATTRIBUTE) instanceof ActivityContext context)) return;
         request.removeAttribute(ActivityContext.ATTRIBUTE);
         int status = response.getStatus();
-        if (ex != null || status < 200 || status > 299) return;
+        if (ex != null || status < 200 || status > 299 || context.skipped()) return;
         try {
             Object apiKeyId = request.getAttribute(ApiKeyAuthenticationFilter.API_KEY_ID_ATTRIBUTE);
             activityLog.record(context, SecurityContextHolder.getContext().getAuthentication(),

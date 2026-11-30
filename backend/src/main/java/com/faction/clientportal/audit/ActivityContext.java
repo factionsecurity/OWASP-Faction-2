@@ -32,6 +32,7 @@ public final class ActivityContext {
     private String recordName;
     private String contextLine;
     private final List<FieldChange> changes = new ArrayList<>();
+    private boolean skipped;
 
     ActivityContext(String declaredType, String verb, String idFromPath) {
         this.declaredType = declaredType;
@@ -75,6 +76,18 @@ public final class ActivityContext {
     /** Field changes on the primary record; dropped if another record later becomes the primary. */
     public void changes(List<FieldChange> changes) {
         if (changes != null) this.changes.addAll(changes);
+    }
+
+    /**
+     * This request changes nothing after all — a dry run or preview through a handler that otherwise
+     * writes — so no row is written for it.
+     */
+    public void skip() {
+        skipped = true;
+    }
+
+    boolean skipped() {
+        return skipped;
     }
 
     public void verb(String verb) {
