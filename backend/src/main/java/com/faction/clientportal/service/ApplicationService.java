@@ -95,7 +95,7 @@ public class ApplicationService {
                 userRepository.findById(userId).ifPresent(user -> {
                     // App-level-restricted users get assigned to their new app so it
                     // joins their visible set; org-level users own it via the org.
-                    if (accessScopeService.isAppLevelRestricted(user.getId())) {
+                    if (accessScopeService.isAppLevelRestricted(user)) {
                         assignedUsers.add(AssignedUser.builder()
                                 .userId(user.getId())
                                 .displayName(buildDisplayName(user))
@@ -164,8 +164,10 @@ public class ApplicationService {
 
             if (!isSuperAdmin && !hasEditAll) {
                 if (hasReadOwned) {
-                    String currentUserId = resolveUserId(authentication);
-                    if (!accessScopeService.canWriteApplication(currentUserId, application)) {
+                    boolean canWrite = accessScopeService.currentUser(authentication)
+                            .map(u -> accessScopeService.canWriteApplication(u, application))
+                            .orElse(false);
+                    if (!canWrite) {
                         throw new AccessDeniedException("Access denied");
                     }
                     // Owned editors cannot move an application to a different organization
@@ -271,8 +273,10 @@ public class ApplicationService {
 
             if (!isSuperAdmin && !hasReadAll) {
                 if (hasReadOwned) {
-                    String currentUserId = resolveUserId(authentication);
-                    if (!accessScopeService.ownsApplication(currentUserId, application)) {
+                    boolean owns = accessScopeService.currentUser(authentication)
+                            .map(u -> accessScopeService.ownsApplication(u, application))
+                            .orElse(false);
+                    if (!owns) {
                         throw new ResourceNotFoundException("Application not found with id: " + id);
                     }
                 } else if (hasReadOrg) {
@@ -303,9 +307,7 @@ public class ApplicationService {
 
             if (!isSuperAdmin && !hasReadAll) {
                 if (hasReadOwned) {
-                    String currentUserId = resolveUserId(authentication);
-                    List<Application> owned = applicationRepository.findAllById(
-                            accessScopeService.ownedApplicationIds(currentUserId));
+                    List<Application> owned = applicationRepository.findAllById(ownedApplicationIds(authentication));
                     List<ApplicationDto> dtos = owned.stream().map(this::toDto).collect(Collectors.toList());
                     int start = (int) pageable.getOffset();
                     int end = Math.min(start + pageable.getPageSize(), dtos.size());
@@ -423,8 +425,7 @@ public class ApplicationService {
             if (!isSuperAdmin && !hasReadAll) {
                 List<Application> source;
                 if (hasReadOwned) {
-                    source = applicationRepository.findAllById(
-                            accessScopeService.ownedApplicationIds(resolveUserId(authentication)));
+                    source = applicationRepository.findAllById(ownedApplicationIds(authentication));
                 } else if (hasReadOrg) {
                     source = applicationRepository.findAllById(
                             accessScopeService.applicationIdsFor(accessScopeService.resolveOrgAccess(authentication)));
@@ -659,11 +660,11 @@ public class ApplicationService {
 
     // ==================== PRIVATE HELPERS ====================
 
-    private String resolveUserId(Authentication authentication) {
-        String username = authentication.getName();
-        return userRepository.findByUsername(username)
-                .map(User::getId)
-                .orElse(username);
+    /** The caller's owned applications, resolved through the effective caller. */
+    private Set<String> ownedApplicationIds(Authentication authentication) {
+        return accessScopeService.currentUser(authentication)
+                .map(accessScopeService::ownedApplicationIds)
+                .orElse(Set.of());
     }
 
     /**
@@ -796,7 +797,7 @@ public class ApplicationService {
             return current;
         }
         if (authentication != null) {
-            boolean callerInternal = userRepository.findById(resolveUserId(authentication))
+            boolean callerInternal = accessScopeService.currentUser(authentication)
                     .map(u -> Boolean.TRUE.equals(u.getIsInternal()))
                     .orElse(false);
             if (!callerInternal) {

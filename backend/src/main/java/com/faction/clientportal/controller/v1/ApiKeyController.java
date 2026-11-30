@@ -10,7 +10,7 @@ import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.ApiKey;
 import com.faction.clientportal.model.User;
 import com.faction.clientportal.service.ApiKeyService;
-import com.faction.clientportal.service.UserService;
+import com.faction.clientportal.service.EffectiveUserService;
 import com.faction.clientportal.util.ResponseUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -66,7 +66,7 @@ import java.util.List;
 public class ApiKeyController {
 
     private final ApiKeyService apiKeyService;
-    private final UserService userService;
+    private final EffectiveUserService effectiveUserService;
 
     // ── User keys (self-service) ─────────────────────────────────────────────
 
@@ -274,7 +274,7 @@ public class ApiKeyController {
      * {@code system:<name>} principal is not a username) — a system key has nothing to own here.
      */
     private User requireInternalUser(Authentication authentication) {
-        return userService.findByUsername(authentication.getName())
+        return effectiveUserService.resolve(authentication)
                 .filter(u -> Boolean.TRUE.equals(u.getIsInternal()))
                 .orElseThrow(() -> new AccessDeniedException("API key management is restricted to internal users"));
     }
@@ -289,7 +289,7 @@ public class ApiKeyController {
      * user can never collide with a system-key principal.)
      */
     private void requireNotExternalUser(Authentication authentication) {
-        userService.findByUsername(authentication.getName())
+        effectiveUserService.resolve(authentication)
                 .filter(u -> !Boolean.TRUE.equals(u.getIsInternal()))
                 .ifPresent(u -> {
                     throw new AccessDeniedException("API key management is restricted to internal users");

@@ -46,6 +46,7 @@ public class RetestService {
     private final AssessmentRepository assessmentRepository;
     private final com.faction.clientportal.repository.ApplicationRepository applicationRepository;
     private final UserRepository userRepository;
+    private final EffectiveUserService effectiveUserService;
     private final NotificationService notificationService;
     private final VulnerabilityService vulnerabilityService;
     private final WorkflowCatalogService workflowCatalogService;
@@ -760,7 +761,7 @@ public class RetestService {
      * staff work.
      */
     private void denyExternalUser(String username, String action) {
-        boolean external = userRepository.findByUsername(username)
+        boolean external = effectiveUserService.resolve(username)
                 .map(u -> Boolean.FALSE.equals(u.getIsInternal()))
                 .orElse(false);
         if (external) {

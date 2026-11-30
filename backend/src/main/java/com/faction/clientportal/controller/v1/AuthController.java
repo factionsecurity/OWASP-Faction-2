@@ -4,6 +4,7 @@ import com.faction.clientportal.dto.LoginRequest;
 import com.faction.clientportal.dto.LoginResponse;
 import com.faction.clientportal.model.User;
 import com.faction.clientportal.service.AuthService;
+import com.faction.clientportal.service.EffectiveUserService;
 import com.faction.clientportal.service.JwtService;
 import com.faction.clientportal.service.PasswordResetService;
 import com.faction.clientportal.security.MediaAccessCookie;
@@ -43,6 +44,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final EffectiveUserService effectiveUserService;
     private final JwtService jwtService;
     private final PasswordResetService passwordResetService;
     private final MediaAccessCookie mediaAccessCookie;
@@ -145,7 +147,8 @@ public class AuthController {
         // The user id isn't carried on the Authentication, so look it up — but only real user
         // principals (JWT / user keys) resolve. A system-key principal ("system:<name>") has no
         // user row, so "id" is omitted entirely rather than returned as null (or 500-ing).
-        userService.findByUsername(username).ifPresent(user -> {
+        // isInternal is the effective caller's: false while viewing the app as a client role.
+        effectiveUserService.resolve(authentication).ifPresent(user -> {
             body.put("id", user.getId());
             body.put("roles", authService.getRoleNames(user));
             body.put("isInternal", Boolean.TRUE.equals(user.getIsInternal()));
