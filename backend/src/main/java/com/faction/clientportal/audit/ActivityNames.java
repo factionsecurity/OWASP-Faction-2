@@ -11,6 +11,7 @@ import com.faction.clientportal.model.Role;
 import com.faction.clientportal.model.SubOrganization;
 import com.faction.clientportal.model.Team;
 import com.faction.clientportal.model.User;
+import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.model.VulnerabilityCategory;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
@@ -24,6 +25,7 @@ import com.faction.clientportal.repository.SubOrganizationRepository;
 import com.faction.clientportal.repository.TeamRepository;
 import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityCategoryRepository;
+import com.faction.clientportal.repository.VulnerabilityRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.stereotype.Component;
@@ -51,6 +53,7 @@ public class ActivityNames {
     private final CampaignRepository campaigns;
     private final VulnerabilityCategoryRepository categories;
     private final ReportTemplateRepository reportTemplates;
+    private final VulnerabilityRepository vulnerabilities;
 
     /** A person's full name, or their username when they have none. */
     public String user(String id) {
@@ -86,6 +89,17 @@ public class ActivityNames {
         return name(assessments, id, Assessment::getName);
     }
 
+    public String vulnerability(String id) {
+        return name(vulnerabilities, id, Vulnerability::getName);
+    }
+
+    /** The name of the application an assessment belongs to. */
+    public String applicationOfAssessment(String assessmentId) {
+        if (assessmentId == null) return null;
+        return assessments.findById(assessmentId).map(assessment -> application(assessment.getApplicationId()))
+                .orElse(null);
+    }
+
     public String assessmentType(String id) {
         return name(assessmentTypes, id, AssessmentType::getName);
     }
@@ -106,6 +120,13 @@ public class ActivityNames {
         return name(reportTemplates, id, ReportTemplate::getName);
     }
 
+    /** A person on an access list as the log shows them: {@code Alice Smith (Write)}. */
+    public static String withAccess(String person, String accessLevel) {
+        if (accessLevel == null || accessLevel.isBlank()) return person;
+        String level = accessLevel.toLowerCase(java.util.Locale.ROOT);
+        return person + " (" + Character.toUpperCase(level.charAt(0)) + level.substring(1) + ")";
+    }
+
     /** {@code <application> / <assessment>}, or whichever of the two can be found. */
     public String applicationAndAssessment(String assessmentId) {
         if (assessmentId == null) return null;
@@ -117,7 +138,8 @@ public class ActivityNames {
                 .orElse(null);
     }
 
-    private static String personName(User user) {
+    /** A person's full name, or their username when they have none. */
+    public static String personName(User user) {
         String full = ((user.getFirstName() == null ? "" : user.getFirstName()) + " "
                 + (user.getLastName() == null ? "" : user.getLastName())).trim();
         return full.isEmpty() ? user.getUsername() : full;

@@ -36,7 +36,8 @@ import java.util.function.Supplier;
  *       and a write that changes only these does not by itself name the record.</li>
  * </ul>
  * A property that is not declared is treated as {@code longText} under a label made from its name,
- * so an unknown property never leaks a value.
+ * so an unknown property never leaks a value — except on a {@linkplain Builder#namingOnly() naming-only}
+ * descriptor, which exists only to name its record and shows none of its properties.
  *
  * <p>Context, field formats and collection resolvers run when the row is written, after the action
  * has completed — never inside Hibernate's flush — so they may read through repositories. The name
@@ -58,6 +59,9 @@ public final class ActivityRecordDescriptor<T> {
     private final Class<T> entityType;
     private final String recordType;
     private final Function<T, String> name;
+    private final boolean nameLater;
+    private final String namePrefix;
+    private final boolean namingOnly;
     private final Function<T, String> context;
     private final Supplier<T> defaults;
     private final boolean onlyWhenDeclared;
@@ -67,6 +71,9 @@ public final class ActivityRecordDescriptor<T> {
         this.entityType = builder.entityType;
         this.recordType = builder.recordType;
         this.name = builder.name;
+        this.nameLater = builder.nameLater;
+        this.namePrefix = builder.namePrefix;
+        this.namingOnly = builder.namingOnly;
         this.context = builder.context;
         this.defaults = builder.defaults;
         this.onlyWhenDeclared = builder.onlyWhenDeclared;
@@ -91,6 +98,28 @@ public final class ActivityRecordDescriptor<T> {
         return name == null ? null : name.apply(entity);
     }
 
+    public boolean hasName() {
+        return name != null;
+    }
+
+    /**
+     * True when the name comes from another record — a retest is named after its vulnerability — so
+     * it is looked up when the row is written rather than read during the flush.
+     */
+    public boolean namesLater() {
+        return nameLater;
+    }
+
+    /** The word the summary puts before the name, e.g. {@code "for"}; null for none. */
+    public String namePrefix() {
+        return namePrefix;
+    }
+
+    /** True for a descriptor that only names its record: none of its properties are ever shown. */
+    public boolean namingOnly() {
+        return namingOnly;
+    }
+
     /** Where the record sits, e.g. {@code "Acme Web / Q4 Pentest"}; null when nothing is declared. */
     public String contextOf(T entity) {
         return context == null ? null : context.apply(entity);
@@ -98,6 +127,16 @@ public final class ActivityRecordDescriptor<T> {
 
     public boolean hasContext() {
         return context != null;
+    }
+
+    /**
+     * Hands {@code activity} what is worked out about this record when the row is written: a name
+     * that comes from another record, the word before it, and where the record sits.
+     */
+    void describeLater(ActivityContext activity, T entity) {
+        if (nameLater) activity.nameLater(() -> name.apply(entity));
+        if (namePrefix != null) activity.namePrefix(namePrefix);
+        if (context != null) activity.contextLater(() -> context.apply(entity));
     }
 
     /** True for a settings record, whose first save is compared with the defaults it replaced. */
@@ -122,7 +161,15 @@ public final class ActivityRecordDescriptor<T> {
 
     public Kind kindOf(String property) {
         Property declared = properties.get(property);
-        return declared == null ? Kind.UNDECLARED : declared.kind();
+        if (declared == null) return namingOnly ? Kind.IGNORE : Kind.UNDECLARED;
+        return declared.kind();
+    }
+
+    /** The labels of the properties shown with their values. */
+    Set<String> fieldLabels() {
+        Set<String> labels = new LinkedHashSet<>();
+        properties.values().stream().filter(p -> p.kind() == Kind.FIELD).forEach(p -> labels.add(p.label()));
+        return labels;
     }
 
     /** Every property this descriptor decides on, ignored ones included. */
@@ -136,50 +183,58 @@ public final class ActivityRecordDescriptor<T> {
      * bare fact that the field changed.
      *
      * <p>Secret and undeclared properties are compared for inequality only. Their values never
-     * leave this method.
+     * leave this method. A collection whose items were only reordered has not changed.
      */
     public List<Supplier<FieldChange>> diff(String[] propertyNames, Object[] before, Object[] after) {
         List<Supplier<FieldChange>> changes = new ArrayList<>();
+        if (namingOnly) return changes;
         for (int i = 0; i < propertyNames.length; i++) {
             String property = propertyNames[i];
             Property declared = properties.get(property);
-            Kind kind = declared == null ? Kind.UNDECLARED : declared.kind();
+            Kind kind = kindOf(property);
             if (kind == Kind.IGNORE) continue;
             Object old = before == null ? null : before[i];
             Object now = after == null ? null : after[i];
             if (Objects.deepEquals(old, now)) continue;
             String label = declared == null ? labelFor(property) : declared.label();
-            Supplier<FieldChange> change = switch (kind) {
-                case FIELD -> () -> new FieldChange(label, cut(declared.format().apply(old), MAX_VALUE),
+            Supplier<FieldChange> change;
+            if (kind == Kind.COLLECTION) {
+                List<Object> added = new ArrayList<>(new LinkedHashSet<>(items(now)));
+                added.removeAll(items(old));
+                List<Object> removed = new ArrayList<>(new LinkedHashSet<>(items(old)));
+                removed.removeAll(items(now));
+                if (added.isEmpty() && removed.isEmpty()) continue;
+                change = collectionChange(label, added, removed, declared.format());
+            } else if (kind == Kind.FIELD) {
+                change = () -> new FieldChange(label, cut(declared.format().apply(old), MAX_VALUE),
                         cut(declared.format().apply(now), MAX_VALUE));
-                case COLLECTION -> collectionChange(label, items(old), items(now), declared.format());
-                default -> () -> new FieldChange(label, null, null);
-            };
+            } else {
+                change = () -> new FieldChange(label, null, null);
+            }
             changes.add(safely(label, change));
         }
         return changes;
     }
 
     /** {@code + a, + b, − c}: what was added, then what was removed, each named by the resolver. */
-    private static Supplier<FieldChange> collectionChange(String label, List<Object> before, List<Object> after,
+    private static Supplier<FieldChange> collectionChange(String label, List<Object> added, List<Object> removed,
                                                          Function<Object, String> resolver) {
-        List<Object> added = new ArrayList<>(new LinkedHashSet<>(after));
-        added.removeAll(before);
-        List<Object> removed = new ArrayList<>(new LinkedHashSet<>(before));
-        removed.removeAll(after);
         return () -> {
-            List<String> entries = new ArrayList<>();
-            added.forEach(item -> entries.add("+ " + resolver.apply(item)));
-            removed.forEach(item -> entries.add("− " + resolver.apply(item)));
-            return new FieldChange(label, null, entries.isEmpty() ? null : joinCapped(entries));
+            List<Supplier<String>> entries = new ArrayList<>();
+            added.forEach(item -> entries.add(() -> "+ " + resolver.apply(item)));
+            removed.forEach(item -> entries.add(() -> "− " + resolver.apply(item)));
+            return new FieldChange(label, null, joinCapped(entries));
         };
     }
 
-    /** Joins entries up to {@value #MAX_COLLECTION} characters, ending {@code … (+N more)} when cut. */
-    static String joinCapped(List<String> entries) {
+    /**
+     * Joins entries up to {@value #MAX_COLLECTION} characters, ending {@code … (+N more)} when cut.
+     * Each entry is worked out only when it is reached, so a long list costs no lookups past the cap.
+     */
+    static String joinCapped(List<Supplier<String>> entries) {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < entries.size(); i++) {
-            String next = (i == 0 ? "" : ", ") + entries.get(i);
+            String next = (i == 0 ? "" : ", ") + entries.get(i).get();
             String more = "… (+" + (entries.size() - i) + " more)";
             boolean last = i == entries.size() - 1;
             if (text.length() + next.length() + (last ? 0 : more.length() + 2) > MAX_COLLECTION) {
@@ -238,6 +293,9 @@ public final class ActivityRecordDescriptor<T> {
         private final Class<T> entityType;
         private final String recordType;
         private Function<T, String> name;
+        private boolean nameLater;
+        private String namePrefix;
+        private boolean namingOnly;
         private Function<T, String> context;
         private Supplier<T> defaults;
         private boolean onlyWhenDeclared;
@@ -254,6 +312,32 @@ public final class ActivityRecordDescriptor<T> {
          */
         public Builder<T> name(Function<T, String> name) {
             this.name = name;
+            this.nameLater = false;
+            return this;
+        }
+
+        /**
+         * A name that comes from another record — a retest is named after its vulnerability — so it
+         * may read through repositories: it is worked out when the row is written, not in the flush.
+         */
+        public Builder<T> nameLater(Function<T, String> name) {
+            this.name = name;
+            this.nameLater = true;
+            return this;
+        }
+
+        /** A word the summary puts before the name: {@code "for"} reads {@code retest for "SQL injection"}. */
+        public Builder<T> namePrefix(String prefix) {
+            this.namePrefix = prefix;
+            return this;
+        }
+
+        /**
+         * This descriptor only names its record and says where it sits: no property is ever shown,
+         * and only {@link #secret} may be declared, so a secret column is visibly accounted for.
+         */
+        public Builder<T> namingOnly() {
+            this.namingOnly = true;
             return this;
         }
 
@@ -323,6 +407,10 @@ public final class ActivityRecordDescriptor<T> {
         }
 
         public ActivityRecordDescriptor<T> build() {
+            if (namingOnly && properties.values().stream().anyMatch(p -> p.kind() != Kind.SECRET)) {
+                throw new IllegalStateException(entityType.getSimpleName() + " names its record only: "
+                        + "it may declare secrets, nothing else");
+            }
             return new ActivityRecordDescriptor<>(this);
         }
     }

@@ -1,5 +1,6 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.AssessmentImportPreviewDto;
 import com.faction.clientportal.dto.AssessmentImportResultDto;
 import com.faction.clientportal.dto.CreateAssessmentRequest;
@@ -140,6 +141,7 @@ public class AssessmentCsvImportService {
         log.info("CSV assessment import by {}: {} created, {} new applications, {} new campaigns, notify={}",
                 userId, outcome.assessments().size(), outcome.createdApplications().size(),
                 outcome.createdCampaigns().size(), notifyStakeholders);
+        ActivityContext.current().ifPresent(activity -> activity.count(outcome.assessments().size()));
         return AssessmentImportResultDto.builder()
                 .created(outcome.assessments().size())
                 .createdApplications(outcome.createdApplications())

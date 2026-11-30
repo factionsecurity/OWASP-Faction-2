@@ -51,7 +51,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<TerminologyConfig> terminologyActivity() {
-        return ActivityRecordDescriptor.of(TerminologyConfig.class, "terminology config")
+        return ActivityRecordDescriptor.of(TerminologyConfig.class, "terminology settings")
                 .settings(() -> TerminologyConfig.builder().build())
                 .field("organizationSingular", "Organization (singular)")
                 .field("organizationPlural", "Organizations (plural)")
@@ -67,7 +67,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<RegionConfig> regionActivity() {
-        return ActivityRecordDescriptor.of(RegionConfig.class, "region config")
+        return ActivityRecordDescriptor.of(RegionConfig.class, "region settings")
                 .settings(() -> RegionConfig.builder().build())
                 .collection("regions", "Regions")
                 .build();
@@ -75,7 +75,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<ApplicationIdConfig> applicationIdActivity() {
-        return ActivityRecordDescriptor.of(ApplicationIdConfig.class, "application id config")
+        return ActivityRecordDescriptor.of(ApplicationIdConfig.class, "application ID settings")
                 // What ApplicationIdConfigService creates on first use.
                 .settings(() -> ApplicationIdConfig.builder().prefix("ASMT").nextNumber(1).padding(0)
                         .enabled(true).build())
@@ -89,7 +89,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<EmailConfig> emailActivity() {
-        return ActivityRecordDescriptor.of(EmailConfig.class, "email config")
+        return ActivityRecordDescriptor.of(EmailConfig.class, "email settings")
                 .settings(() -> EmailConfig.builder().build())
                 .field("enabled", "Enabled")
                 .field("provider", "Email Provider")
@@ -108,7 +108,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<EmailNotificationConfig> emailNotificationActivity() {
-        return ActivityRecordDescriptor.of(EmailNotificationConfig.class, "email notification config")
+        return ActivityRecordDescriptor.of(EmailNotificationConfig.class, "email notification settings")
                 .settings(() -> EmailNotificationConfig.builder().build())
                 .field("enabled", "Enabled")
                 .longText("events", "Events")
@@ -119,7 +119,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<WebSearchConfig> webSearchActivity() {
-        return ActivityRecordDescriptor.of(WebSearchConfig.class, "ai provider config")
+        return ActivityRecordDescriptor.of(WebSearchConfig.class, "web search settings")
                 .settings(() -> WebSearchConfig.builder().build())
                 .field("enabled", "Web Search")
                 .field("allowInAskAi", "Allow web search in \"Ask AI\" queries")
@@ -130,7 +130,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<AiAnonymizationConfig> aiAnonymizationActivity() {
-        return ActivityRecordDescriptor.of(AiAnonymizationConfig.class, "ai provider config")
+        return ActivityRecordDescriptor.of(AiAnonymizationConfig.class, "AI anonymization settings")
                 .settings(() -> AiAnonymizationConfig.builder().build())
                 .field("enabled", "Anonymization")
                 .field("presidioUrl", "Presidio Analyzer URL")
@@ -140,7 +140,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<AiProviderConfig> aiProviderActivity() {
-        return ActivityRecordDescriptor.of(AiProviderConfig.class, "ai provider config")
+        return ActivityRecordDescriptor.of(AiProviderConfig.class, "AI provider")
                 .onlyWhenDeclared()
                 .name(AiProviderConfig::getName)
                 .field("name", "Name")
@@ -157,7 +157,7 @@ public class SettingsActivityDescriptors {
 
     @Bean
     ActivityRecordDescriptor<EntityFieldConfig> entityFieldActivity() {
-        return ActivityRecordDescriptor.of(EntityFieldConfig.class, "entity field config")
+        return ActivityRecordDescriptor.of(EntityFieldConfig.class, "custom field settings")
                 .settings(() -> EntityFieldConfig.builder().build())
                 .name(config -> ActivityRecordDescriptor.display(config.getScope()))
                 .collection("fieldDefinitions", "Fields", UserDefinedField::getDisplayName)

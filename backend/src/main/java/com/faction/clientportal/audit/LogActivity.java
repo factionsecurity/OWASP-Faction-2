@@ -22,6 +22,20 @@ public @interface LogActivity {
     /** A past-tense verb, e.g. {@code "closed"}. Empty means the default. */
     String verb() default "";
 
+    /**
+     * The path variable that holds the id of the record the row is about, for a path that names
+     * more than one — {@code "id"} in {@code /vulnerabilities/{id}/comments/{commentId}}. Empty
+     * means the last path variable named {@code id} or ending in {@code Id}. Read on a method only.
+     */
+    String id() default "";
+
+    /**
+     * The label of a changed field whose new value ends the summary: {@code "Status"} makes it read
+     * "… changed the status of vulnerability "X" on … to Closed". Adds nothing when that field did
+     * not change. Read on a method only.
+     */
+    String to() default "";
+
     /** True for a write handler that changes nothing worth recording. */
     boolean exclude() default false;
 }

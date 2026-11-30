@@ -102,10 +102,10 @@ public class ActivityEntityListener implements PostInsertEventListener, PostUpda
         // written alongside (a team's members, an application's assessments) is a side effect.
         if (!declared && (!significant || descriptor.onlyWhenDeclared() || context.hasIdFromPath())) return;
         String recordId = id == null ? null : String.valueOf(id);
-        context.record(type, recordId, descriptor.nameOf(entity));
+        context.record(type, recordId, descriptor.namesLater() ? null : descriptor.nameOf(entity));
         if (!context.isPrimary(type, recordId)) return;
         context.changesLater(changes);
-        if (descriptor.hasContext()) context.contextLater(() -> descriptor.contextOf(entity));
+        descriptor.describeLater(context, entity);
     }
 
     @SuppressWarnings("unchecked")

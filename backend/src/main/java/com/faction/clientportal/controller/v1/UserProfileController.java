@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.dto.UserDto;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -33,6 +34,7 @@ import java.util.Map;
 @AuthenticatedOnly
 @RequiredArgsConstructor
 @Tag(name = "User Profile", description = "Self-service profile: password changes and profile images")
+@LogActivity(type = "user")
 public class UserProfileController {
 
     private final UserProfileService userProfileService;
@@ -47,6 +49,7 @@ public class UserProfileController {
         return ResponseUtil.success("Profile retrieved successfully", dto);
     }
 
+    @LogActivity(verb = "changed the password of")
     @PostMapping("/api/v1/users/me/change-password")
     @Operation(summary = "Change own password",
                description = "Changes the current user's password after verifying the current one. "
@@ -60,6 +63,7 @@ public class UserProfileController {
         return ResponseUtil.success("Password changed successfully", null);
     }
 
+    @LogActivity(verb = "changed the profile image of")
     @PostMapping("/api/v1/users/me/profile-image")
     @Operation(summary = "Upload own profile image",
                description = "Uploads a profile image (PNG/JPEG/GIF/WebP, max 2 MB) for the current "
@@ -74,6 +78,7 @@ public class UserProfileController {
                 Map.of("profileImageId", imageId));
     }
 
+    @LogActivity(verb = "removed the profile image of")
     @DeleteMapping("/api/v1/users/me/profile-image")
     @Operation(summary = "Remove own profile image",
                description = "Removes the current user's uploaded profile image, reverting to the default avatar.")

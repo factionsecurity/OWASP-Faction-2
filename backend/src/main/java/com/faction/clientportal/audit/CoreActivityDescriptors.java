@@ -16,7 +16,8 @@ import java.time.LocalDateTime;
 /**
  * How the activity log shows core's main records. Labels are the ones the screens use: the finding
  * drawer and form, the assessment's Edit info dialog and scheduling form, the Users and Roles
- * pages. Settings records are in {@link SettingsActivityDescriptors}.
+ * pages. Settings records are in {@link SettingsActivityDescriptors}; records the log only names are in
+ * {@link NamingActivityDescriptors}.
  */
 @Configuration
 public class CoreActivityDescriptors {

@@ -53,15 +53,17 @@ public class UserActivityLogService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final ApiKeyRepository apiKeyRepository;
+    private final ActivityRecordLookup recordLookup;
     private final TransactionTemplate newTransaction;
 
     public UserActivityLogService(UserActivityLogRepository repository, UserRepository userRepository,
                                   RoleRepository roleRepository, ApiKeyRepository apiKeyRepository,
-                                  PlatformTransactionManager transactionManager) {
+                                  ActivityRecordLookup recordLookup, PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.apiKeyRepository = apiKeyRepository;
+        this.recordLookup = recordLookup;
         this.newTransaction = new TransactionTemplate(transactionManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -91,9 +93,10 @@ public class UserActivityLogService {
             }
             String viaName = apiKeyId == null ? null
                     : apiKeyRepository.findById(apiKeyId).map(ApiKey::getName).orElse(null);
+            recordLookup.nameFromId(context);
             write(new ActivityEntry(actorId, actorUsername, via, viaName, viewingAs, context.verb(),
                     context.recordType(), context.recordId(), context.recordName(), context.contextLine(),
-                    context.changes(), ipAddress));
+                    context.changes(), ipAddress, context.namePrefix(), context.count(), context.to()));
         } catch (Exception e) {
             log.error("Could not record a change in the user activity log", e);
         }
@@ -133,7 +136,8 @@ public class UserActivityLogService {
         if (changes == null) return capped;
         for (FieldChange change : changes) {
             if (capped.size() == MAX_CHANGES) {
-                capped.add(new FieldChange("… and " + (changes.size() - MAX_CHANGES) + " more fields", null, null));
+                int more = changes.size() - MAX_CHANGES;
+                capped.add(new FieldChange("… and " + more + (more == 1 ? " more field" : " more fields"), null, null));
                 break;
             }
             capped.add(new FieldChange(truncate(change.field(), MAX_SHORT),
@@ -143,19 +147,41 @@ public class UserActivityLogService {
         return capped;
     }
 
-    /** {@code <actor> <verb> <type>[ "<name>"][ on <context>]}. */
+    /**
+     * {@code <actor> <verb> <type>[ <prefix>][ "<name>"][ on <context>][ to <value>]}, or for a bulk
+     * action {@code <actor> <verb> <count> <types>[ on <context>]}.
+     */
     static String summary(ActivityEntry entry) {
         StringBuilder summary = new StringBuilder()
                 .append(entry.actorUsername()).append(' ')
-                .append(entry.verb()).append(' ')
-                .append(entry.recordType());
-        if (entry.recordName() != null && !entry.recordName().isBlank()) {
-            summary.append(" \"").append(entry.recordName()).append('"');
+                .append(entry.verb()).append(' ');
+        if (entry.count() != null) {
+            summary.append(entry.count()).append(' ')
+                    .append(entry.count() == 1 ? entry.recordType() : plural(entry.recordType()));
+        } else {
+            summary.append(entry.recordType());
+            if (entry.recordName() != null && !entry.recordName().isBlank()) {
+                if (entry.namePrefix() != null) summary.append(' ').append(entry.namePrefix());
+                summary.append(" \"").append(entry.recordName()).append('"');
+            }
         }
         if (entry.context() != null && !entry.context().isBlank()) {
             summary.append(" on ").append(entry.context());
         }
+        if (entry.to() != null && !entry.to().isBlank()) {
+            summary.append(" to ").append(entry.to());
+        }
         return summary.toString();
+    }
+
+    /** {@code vulnerability} → {@code vulnerabilities}, {@code API key} → {@code API keys}. */
+    static String plural(String noun) {
+        if (noun == null || noun.isEmpty()) return noun;
+        if (noun.endsWith("y") && noun.length() > 1 && "aeiou".indexOf(noun.charAt(noun.length() - 2)) < 0) {
+            return noun.substring(0, noun.length() - 1) + "ies";
+        }
+        if (noun.endsWith("s") || noun.endsWith("x") || noun.endsWith("ch") || noun.endsWith("sh")) return noun + "es";
+        return noun + "s";
     }
 
     /** Rows matching the filters, in the pageable's order. Every filter is optional. */

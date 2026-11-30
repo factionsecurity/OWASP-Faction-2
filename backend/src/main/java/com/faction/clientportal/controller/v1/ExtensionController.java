@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.ExtensionDto;
 import com.faction.clientportal.dto.ExtensionLogDto;
 import com.faction.clientportal.dto.UpdateExtensionConfigRequest;
@@ -62,6 +63,7 @@ public class ExtensionController {
         return ResponseUtil.success("Extension logs retrieved successfully", extensionService.logs(id));
     }
 
+    @LogActivity(verb = "installed")
     @PostMapping("/upload")
     @RequiresPermission(Permission.EXTENSIONS_WRITE)
     @Operation(
@@ -80,6 +82,7 @@ public class ExtensionController {
                 extensionService.install(readJar(file), authentication.getName()));
     }
 
+    @LogActivity(verb = "upgraded")
     @PostMapping("/{id}/upgrade")
     @RequiresPermission(Permission.EXTENSIONS_WRITE)
     @Operation(
@@ -104,6 +107,7 @@ public class ExtensionController {
                 extensionService.update(id, request, authentication.getName()));
     }
 
+    @LogActivity(verb = "changed the settings of")
     @PutMapping("/{id}/config")
     @RequiresPermission(Permission.EXTENSIONS_WRITE)
     @Operation(
@@ -118,6 +122,7 @@ public class ExtensionController {
                 extensionService.updateConfig(id, request, authentication.getName()));
     }
 
+    @LogActivity(verb = "uninstalled")
     @DeleteMapping("/{id}")
     @RequiresPermission(Permission.EXTENSIONS_WRITE)
     @Operation(summary = "Uninstall an extension")

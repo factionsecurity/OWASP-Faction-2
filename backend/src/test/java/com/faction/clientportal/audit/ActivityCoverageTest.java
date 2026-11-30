@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -71,6 +72,9 @@ class ActivityCoverageTest extends TestContainersConfig {
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping handlerMapping;
+
+    @Autowired
+    private ActivityDescriptorRegistry registry;
 
     /**
      * Resolves every write mapping through the real handler mapping, exactly as a request would be,
@@ -142,6 +146,28 @@ class ActivityCoverageTest extends TestContainersConfig {
         });
 
         assertThat(excluded).isEqualTo(new TreeSet<>(EXPECTED_EXCLUSIONS));
+    }
+
+    @Test
+    void whatAHandlerNamesForItsSummaryExists() {
+        handlerMapping.getHandlerMethods().forEach((info, handler) -> {
+            LogActivity declared = AnnotatedElementUtils.findMergedAnnotation(handler.getMethod(), LogActivity.class);
+            if (declared == null) return;
+            String name = ActivityExclusions.nameOf(handler);
+            // The path variable said to hold the record's id is in every path the handler serves...
+            if (!declared.id().isBlank()) {
+                info.getPatternValues().forEach(pattern -> assertThat(pattern)
+                        .as("%s names its record by {%s}", name, declared.id()).contains("{" + declared.id() + "}"));
+            }
+            // ...and the field its summary ends on is one its record type shows.
+            if (!declared.to().isBlank()) {
+                String type = ActivityLogInterceptor.declaredType(handler);
+                assertThat(registry.all().stream().filter(d -> d.recordType().equals(type))
+                        .flatMap(d -> d.fieldLabels().stream()))
+                        .as("%s ends its summary on a %s field \"%s\"", name, type, declared.to())
+                        .contains(declared.to());
+            }
+        });
     }
 
     /** The write methods a mapping accepts; a mapping that names no method accepts them all. */

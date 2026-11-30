@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.dto.NotificationDto;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -75,6 +76,7 @@ public class NotificationController {
         return ResponseUtil.success("All notifications marked as read", null);
     }
 
+    @LogActivity(type = "mention list", verb = "cleared their")
     @DeleteMapping("/api/v1/notifications/mentions")
     @Operation(summary = "Delete mentions and thread replies for the current user",
             description = "Clears the whole feed, or one section of it: targetType may be "
@@ -92,6 +94,7 @@ public class NotificationController {
         return ResponseUtil.success("Mentions deleted", null);
     }
 
+    @LogActivity(type = "notification list", verb = "cleared their")
     @DeleteMapping("/api/v1/notifications")
     @Operation(summary = "Delete all notifications for the current user")
     public ResponseEntity<JsonApiResponse<Void>> deleteAll(Authentication authentication) {
@@ -99,6 +102,7 @@ public class NotificationController {
         return ResponseUtil.success("All notifications deleted", null);
     }
 
+    @LogActivity(verb = "deleted a")
     @DeleteMapping("/api/v1/notifications/{id}")
     @Operation(summary = "Delete a notification")
     public ResponseEntity<JsonApiResponse<Void>> delete(

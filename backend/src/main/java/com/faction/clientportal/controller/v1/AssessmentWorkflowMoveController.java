@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.dto.workflow.MoveWorkflowRequest;
@@ -30,6 +31,7 @@ public class AssessmentWorkflowMoveController {
 
     private final AssessmentWorkflowMoveService moveService;
 
+    @LogActivity(type = "assessment", verb = "moved", to = "Workflow")
     @PostMapping("/{id}/move-workflow")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Move an assessment to another workflow",

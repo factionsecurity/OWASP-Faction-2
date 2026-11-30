@@ -47,6 +47,7 @@ public class AssessmentWorkflowConfigController {
         return ResponseUtil.success("Config updated successfully", service.updateConfig(config));
     }
 
+    @LogActivity(type = "vulnerability", verb = "recalculated the SLA dates of every")
     @PostMapping("/recalculate-sla")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Recalculate stored SLA due dates",

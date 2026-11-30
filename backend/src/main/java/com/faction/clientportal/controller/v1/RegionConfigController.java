@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.service.RegionConfigService;
@@ -19,6 +20,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Region Config", description = "Manage application regions")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "region settings")
 public class RegionConfigController {
 
     private final RegionConfigService regionConfigService;

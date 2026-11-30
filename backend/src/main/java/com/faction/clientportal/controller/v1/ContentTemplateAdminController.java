@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.ContentTemplateDto;
 import com.faction.clientportal.dto.SaveContentTemplateRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -19,6 +20,7 @@ import java.util.List;
 @RequestMapping("/api/v1/admin/content-templates")
 @RequiredArgsConstructor
 @Tag(name = "Content Templates", description = "Reusable rich text boilerplate for editors")
+@LogActivity(type = "content template")
 public class ContentTemplateAdminController {
 
     private final ContentTemplateService contentTemplateService;

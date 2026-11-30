@@ -1,5 +1,6 @@
 package com.faction.clientportal.service.email;
 
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.model.EmailReplyToken;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.Vulnerability;
@@ -39,6 +40,13 @@ public class EmailUnsubscribeService {
      */
     @Transactional
     public Result unsubscribe(String token) {
+        Result result = unsubscribeFrom(token);
+        // A link that did not work changed nothing, so following it is not activity.
+        if (!result.success()) ActivityContext.current().ifPresent(ActivityContext::skip);
+        return result;
+    }
+
+    private Result unsubscribeFrom(String token) {
         if (token == null || token.isBlank()) {
             return new Result(false, "This unsubscribe link is not valid.");
         }

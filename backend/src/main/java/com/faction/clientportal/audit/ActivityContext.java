@@ -20,6 +20,9 @@ import java.util.function.Supplier;
  * The first {@link #record} call names the primary record, except that a later call for the
  * declared type takes over from one of another type: a service that touches the parent assessment
  * before the vulnerability being closed does not steal the row.
+ *
+ * <p>Whatever is worked out late — the name, the context line, the changes — is worked out the
+ * first time it is read, and kept.
  */
 @Slf4j
 public final class ActivityContext {
@@ -29,20 +32,34 @@ public final class ActivityContext {
 
     private final String declaredType;
     private final String idFromPath;
+    private final String toField;
     private String verb;
     private String recordType;
     private String recordId;
     private String recordName;
+    private Supplier<String> nameLater;
+    private String namePrefix;
     private String contextLine;
     private Supplier<String> contextLater;
     private final List<FieldChange> changes = new ArrayList<>();
     private final List<Supplier<FieldChange>> changesLater = new ArrayList<>();
+    private final List<FieldChange> resolvedLater = new ArrayList<>();
+    private Integer count;
     private boolean skipped;
 
     ActivityContext(String declaredType, String verb, String idFromPath) {
+        this(declaredType, verb, idFromPath, null);
+    }
+
+    /**
+     * @param toField the label of a changed field whose new value ends the summary — {@code "Status"}
+     *                makes it read "… to Closed" — or null
+     */
+    ActivityContext(String declaredType, String verb, String idFromPath, String toField) {
         this.declaredType = declaredType;
         this.verb = verb;
         this.idFromPath = idFromPath;
+        this.toField = toField == null || toField.isBlank() ? null : toField;
     }
 
     /** The context of the change the current request is making; empty outside a logged request. */
@@ -54,24 +71,50 @@ public final class ActivityContext {
                 .map(ActivityContext.class::cast);
     }
 
+    /**
+     * Adds one change to the row the current request writes, when it writes one — for what no
+     * described record carries, such as the person added to a team.
+     */
+    public static void changed(String field, String before, String after) {
+        current().ifPresent(context -> context.changes(List.of(new FieldChange(field, before, after))));
+    }
+
     /** Names the record the change is about. See the class comment for which call wins. */
     public void record(String type, String id, String name) {
+        if (count != null) return;
         if (recordType == null) {
             set(type, id, name);
         } else if (Objects.equals(recordType, type) && Objects.equals(recordId, id)) {
             if (name != null) recordName = name;
         } else if (!Objects.equals(recordType, declaredType) && Objects.equals(type, declaredType)) {
             set(type, id, name);
-            changes.clear();
-            changesLater.clear();
-            contextLine = null;
-            contextLater = null;
+            dropDetail();
         }
+    }
+
+    /**
+     * This request acted on {@code count} records of its type at once — an import, a bulk change —
+     * so the row says how many, and names none of them: whatever record was named before, or is
+     * named after, is dropped along with its context and changes.
+     */
+    public void count(int count) {
+        this.count = count;
+        recordType = null;
+        recordId = null;
+        recordName = null;
+        nameLater = null;
+        namePrefix = null;
+        dropDetail();
+    }
+
+    /** How many records the request acted on, when it acted on many at once; otherwise null. */
+    public Integer count() {
+        return count;
     }
 
     /** True when {@code type}/{@code id} is the record this row is about. */
     boolean isPrimary(String type, String id) {
-        return Objects.equals(recordType, type) && Objects.equals(recordId, id);
+        return count == null && Objects.equals(recordType, type) && Objects.equals(recordId, id);
     }
 
     String declaredType() {
@@ -87,11 +130,38 @@ public final class ActivityContext {
         recordType = type;
         recordId = id;
         recordName = name;
+        nameLater = null;
+        namePrefix = null;
+    }
+
+    private void dropDetail() {
+        changes.clear();
+        changesLater.clear();
+        resolvedLater.clear();
+        contextLine = null;
+        contextLater = null;
+    }
+
+    /**
+     * The primary record's name, worked out when the row is written because it comes from another
+     * record — a retest is named after its vulnerability. A name given to {@link #record} wins.
+     */
+    void nameLater(Supplier<String> name) {
+        if (count == null) this.nameLater = name;
+    }
+
+    /** A word the summary puts before the name: {@code "for"} reads {@code retest for "SQL injection"}. */
+    void namePrefix(String prefix) {
+        if (count == null) this.namePrefix = prefix;
+    }
+
+    String namePrefix() {
+        return namePrefix;
     }
 
     /** Where the record sits, e.g. {@code "Acme Web / Q4 Pentest"}. */
     public void context(String contextLine) {
-        this.contextLine = contextLine;
+        if (count == null) this.contextLine = contextLine;
     }
 
     /**
@@ -99,17 +169,17 @@ public final class ActivityContext {
      * flush — so it may read other records. A line set with {@link #context(String)} wins.
      */
     void contextLater(Supplier<String> contextLine) {
-        this.contextLater = contextLine;
+        if (count == null) this.contextLater = contextLine;
     }
 
     /** Field changes on the primary record; dropped if another record later becomes the primary. */
     public void changes(List<FieldChange> changes) {
-        if (changes != null) this.changes.addAll(changes);
+        if (changes != null && count == null) this.changes.addAll(changes);
     }
 
     /** As {@link #changes(List)}, each change worked out only when the row is written. */
     void changesLater(List<Supplier<FieldChange>> changes) {
-        if (changes != null) this.changesLater.addAll(changes);
+        if (changes != null && count == null) this.changesLater.addAll(changes);
     }
 
     /**
@@ -138,6 +208,7 @@ public final class ActivityContext {
 
     /** The named record's id, or for the declared type with none named, the id from the path. */
     public String recordId() {
+        if (count != null) return null;
         if (recordType == null || (recordId == null && Objects.equals(recordType, declaredType))) {
             return recordId != null ? recordId : idFromPath;
         }
@@ -145,29 +216,50 @@ public final class ActivityContext {
     }
 
     public String recordName() {
+        if (recordName == null && nameLater != null) {
+            Supplier<String> later = nameLater;
+            nameLater = null;
+            recordName = resolve(later, "name");
+        }
         return recordName;
     }
 
     public String contextLine() {
-        if (contextLine != null || contextLater == null) return contextLine;
-        try {
-            return contextLater.get();
-        } catch (Exception e) {
-            log.error("Could not work out the context of an activity log entry", e);
-            return null;
+        if (contextLine == null && contextLater != null) {
+            Supplier<String> later = contextLater;
+            contextLater = null;
+            contextLine = resolve(later, "context");
         }
+        return contextLine;
     }
 
     public List<FieldChange> changes() {
-        List<FieldChange> all = new ArrayList<>(changes);
         for (Supplier<FieldChange> later : changesLater) {
-            try {
-                FieldChange change = later.get();
-                if (change != null) all.add(change);
-            } catch (Exception e) {
-                log.error("Could not work out a change for an activity log entry", e);
-            }
+            FieldChange change = resolve(later, "change");
+            if (change != null) resolvedLater.add(change);
         }
+        changesLater.clear();
+        List<FieldChange> all = new ArrayList<>(changes);
+        all.addAll(resolvedLater);
         return Collections.unmodifiableList(all);
+    }
+
+    /** The new value of the field the summary ends on ("… to Closed"); null when it did not change. */
+    public String to() {
+        if (toField == null) return null;
+        String to = null;
+        for (FieldChange change : changes()) {
+            if (toField.equals(change.field()) && change.after() != null) to = change.after();
+        }
+        return to;
+    }
+
+    private static <T> T resolve(Supplier<T> later, String what) {
+        try {
+            return later.get();
+        } catch (Exception e) {
+            log.error("Could not work out the {} of an activity log entry", what, e);
+            return null;
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.ApiKeyDto;
 import com.faction.clientportal.dto.CreateApiKeyRequest;
 import com.faction.clientportal.dto.CreateApiKeyResponse;
@@ -67,6 +68,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "API Keys", description = "Management of programmatic API keys")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "API key")
 public class ApiKeyController {
 
     private final ApiKeyService apiKeyService;
@@ -128,6 +130,7 @@ public class ApiKeyController {
         return ResponseUtil.success("API keys retrieved successfully", keys);
     }
 
+    @LogActivity(verb = "revoked")
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('super_admin','apikeys:delete:self')")
     @Operation(
@@ -213,6 +216,7 @@ public class ApiKeyController {
         return ResponseUtil.success("System API keys retrieved successfully", keys);
     }
 
+    @LogActivity(verb = "revoked")
     @DeleteMapping("/system/{id}")
     @PreAuthorize("hasAnyAuthority('super_admin','apikeys:delete:system')")
     @Operation(

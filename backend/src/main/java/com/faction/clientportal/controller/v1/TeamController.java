@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.CreateTeamRequest;
 import com.faction.clientportal.util.PageableUtil;
 import com.faction.clientportal.util.PageableUtil.SortField;
@@ -105,6 +106,7 @@ public class TeamController {
         return ResponseEntity.ok(JsonApiResponse.success(null));
     }
 
+    @LogActivity(verb = "added a member to", id = "teamId")
     @PostMapping("/{teamId}/users/{userId}")
     @PreAuthorize("hasAuthority('super_admin')")
     @Operation(
@@ -118,6 +120,7 @@ public class TeamController {
         return ResponseEntity.ok(JsonApiResponse.success("User added to team successfully"));
     }
 
+    @LogActivity(verb = "removed a member from", id = "teamId")
     @DeleteMapping("/{teamId}/users/{userId}")
     @PreAuthorize("hasAuthority('super_admin')")
     @Operation(

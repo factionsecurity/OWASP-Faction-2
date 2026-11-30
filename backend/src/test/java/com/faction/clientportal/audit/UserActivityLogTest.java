@@ -113,7 +113,7 @@ class UserActivityLogTest extends TestContainersConfig {
             assertThat(row.getViewingAs()).isNull();
             assertThat(row.getVerb()).isEqualTo("created");
             assertThat(row.getRecordType()).isEqualTo("organization");
-            assertThat(row.getSummary()).isEqualTo("writer created organization");
+            assertThat(row.getSummary()).isEqualTo("writer created organization \"Acme\"");
             assertThat(row.getIpAddress()).isNotBlank();
             assertThat(row.getCreatedAt()).isCloseTo(LocalDateTime.now(ZoneOffset.UTC),
                     org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MINUTES));

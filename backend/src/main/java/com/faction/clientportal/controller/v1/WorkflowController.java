@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.dto.workflow.CreateWorkflowRequest;
 import com.faction.clientportal.dto.workflow.UpdateWorkflowRequest;
@@ -79,6 +80,7 @@ public class WorkflowController {
         return ResponseUtil.success("Workflow updated successfully", workflowAdminService.update(id, request));
     }
 
+    @LogActivity(verb = "archived")
     @PostMapping("/{id}/archive")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Archive a workflow", description = "Hides a workflow from pickers; its assessments keep working. Refused for Default Workflow or while an assessment type uses it.")
@@ -86,6 +88,7 @@ public class WorkflowController {
         return ResponseUtil.success("Workflow archived successfully", workflowAdminService.archive(id));
     }
 
+    @LogActivity(verb = "unarchived")
     @PostMapping("/{id}/unarchive")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Unarchive a workflow")

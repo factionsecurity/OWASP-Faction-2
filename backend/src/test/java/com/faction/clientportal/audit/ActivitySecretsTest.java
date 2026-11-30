@@ -26,6 +26,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -123,9 +124,31 @@ class ActivitySecretsTest extends TestContainersConfig {
         // property is meant to have been decided on — and a declared name that is not a property
         // is a typo that would silently leave the real one undeclared.
         for (ActivityRecordDescriptor<?> descriptor : registry.all()) {
+            if (descriptor.namingOnly()) continue;
             assertThat(descriptor.declaredProperties())
                     .as(descriptor.entityType().getSimpleName())
                     .isEqualTo(properties(descriptor.entityType()));
+        }
+    }
+
+    @Test
+    void aNamingOnlyDescriptorShowsNoValue() {
+        // It names its record and nothing else: every property is hidden, and the only ones it may
+        // declare are its secrets — which must be real properties.
+        List<ActivityRecordDescriptor<?>> namingOnly = registry.all().stream()
+                .filter(ActivityRecordDescriptor::namingOnly).toList();
+        assertThat(namingOnly).extracting(ActivityRecordDescriptor::recordType)
+                .contains("team", "retest", "API key", "sub-organization", "note");
+        for (ActivityRecordDescriptor<?> descriptor : namingOnly) {
+            String entity = descriptor.entityType().getSimpleName();
+            Set<String> properties = properties(descriptor.entityType());
+            assertThat(properties).as(entity).containsAll(descriptor.declaredProperties());
+            properties.forEach(property -> assertThat(descriptor.kindOf(property)).as("%s.%s", entity, property)
+                    .isIn(ActivityRecordDescriptor.Kind.IGNORE, ActivityRecordDescriptor.Kind.SECRET));
+            String[] names = properties.toArray(String[]::new);
+            Object[] after = new Object[names.length];
+            Arrays.fill(after, "changed");
+            assertThat(descriptor.diff(names, new Object[names.length], after)).as(entity).isEmpty();
         }
     }
 

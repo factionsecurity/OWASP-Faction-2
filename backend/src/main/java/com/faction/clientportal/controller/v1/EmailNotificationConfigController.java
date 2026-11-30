@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.EmailNotificationConfigDto;
 import com.faction.clientportal.dto.UpdateEmailNotificationConfigRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/admin/email-notification-config")
 @RequiredArgsConstructor
 @Tag(name = "Email Notification Settings")
+@LogActivity(type = "email notification settings")
 public class EmailNotificationConfigController {
 
     private static final String ADMIN_AUTH = "hasAuthority('super_admin')";

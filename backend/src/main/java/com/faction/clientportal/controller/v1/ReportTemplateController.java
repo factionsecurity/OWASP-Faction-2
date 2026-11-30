@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.util.PageableUtil;
 import com.faction.clientportal.model.Permission;
@@ -97,6 +98,7 @@ public class ReportTemplateController {
         return ResponseUtil.success("Report template cloned successfully", template);
     }
 
+    @LogActivity(verb = "uploaded a template file to")
     @PostMapping("/{id}/file")
     @RequiresPermission(Permission.REPORT_TEMPLATES_EDIT_ALL)
     @Operation(
@@ -150,6 +152,7 @@ public class ReportTemplateController {
             .body(new ByteArrayResource(bytes));
     }
 
+    @LogActivity(verb = "uploaded a retest template file to")
     @PostMapping("/{id}/retest-file")
     @RequiresPermission(Permission.REPORT_TEMPLATES_EDIT_ALL)
     @Operation(

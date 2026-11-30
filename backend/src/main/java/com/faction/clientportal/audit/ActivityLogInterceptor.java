@@ -83,7 +83,8 @@ public class ActivityLogInterceptor implements HandlerInterceptor {
         LogActivity onClass = AnnotatedElementUtils.findMergedAnnotation(handler.getBeanType(), LogActivity.class);
         String verb = first(onMethod == null ? null : onMethod.verb(), onClass == null ? null : onClass.verb(),
                 defaultVerb(request.getMethod()));
-        return new ActivityContext(declaredType(handler), verb, idFromPath(request));
+        return new ActivityContext(declaredType(handler), verb,
+                idFromPath(request, onMethod == null ? null : onMethod.id()), onMethod == null ? null : onMethod.to());
     }
 
     /** The record type a handler's rows start with: its {@link LogActivity} type, or the controller's name. */
@@ -117,11 +118,12 @@ public class ActivityLogInterceptor implements HandlerInterceptor {
                 .toLowerCase();
     }
 
-    /** The last path variable named {@code id} or ending in {@code Id}. */
+    /** The path variable {@code named}, or else the last one named {@code id} or ending in {@code Id}. */
     @SuppressWarnings("unchecked")
-    private static String idFromPath(HttpServletRequest request) {
+    private static String idFromPath(HttpServletRequest request, String named) {
         Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         if (!(variables instanceof Map<?, ?> map)) return null;
+        if (named != null && !named.isBlank()) return ((Map<String, String>) map).get(named);
         String id = null;
         for (Map.Entry<String, String> entry : ((Map<String, String>) map).entrySet()) {
             if (entry.getKey().equals("id") || entry.getKey().endsWith("Id")) id = entry.getValue();

@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.CreateUserRequest;
 import com.faction.clientportal.dto.MentionableUserDto;
 import com.faction.clientportal.util.PageableUtil;
@@ -218,6 +219,7 @@ public class UserController {
         return ResponseUtil.success("User updated successfully", updatedUser);
     }
 
+    @LogActivity(verb = "sent a password reset link to")
     @PostMapping("/{id}/password-reset")
     @RequiresPermission({Permission.USERS_EDIT_ALL, Permission.USERS_EDIT_TEAM})
     @Operation(
@@ -272,6 +274,7 @@ public class UserController {
                 applicationService.getUserAssignments(id));
     }
 
+    @LogActivity(verb = "changed the application access of")
     @PutMapping("/{id}/application-assignments")
     @RequiresPermission(Permission.APPLICATIONS_EDIT_ALL)
     @Operation(summary = "Replace the full set of a user's application assignments",

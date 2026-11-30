@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.AiProviderConfigDto;
 import com.faction.clientportal.edition.Feature;
 import com.faction.clientportal.security.RequiresFeature;
@@ -34,6 +35,7 @@ import java.util.List;
 @RequestMapping("/api/v1/admin/ai-config")
 @RequiredArgsConstructor
 @Tag(name = "AI Configuration", description = "AI provider configuration management")
+@LogActivity(type = "AI provider")
 public class AiProviderConfigController {
 
     private final AiProviderConfigService aiProviderConfigService;
@@ -67,6 +69,7 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success(webSearchConfigService.getConfig()));
     }
 
+    @LogActivity(type = "web search settings")
     @PutMapping("/web-search")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Update web search configuration",
@@ -144,6 +147,7 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success(aiAnonymizationConfigService.getConfig()));
     }
 
+    @LogActivity(type = "AI anonymization settings")
     @PutMapping("/anonymization")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Update AI anonymization settings",

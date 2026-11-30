@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityNames;
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.*;
@@ -382,6 +384,7 @@ public class OrganizationService {
 
         organization.getAssignedUsers().add(assignedUser);
         organizationRepository.save(organization);
+        ActivityContext.changed("User", null, ActivityNames.withAccess(displayName, req.getAccessLevel()));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -394,8 +397,11 @@ public class OrganizationService {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("User not assigned to this organization"));
 
+        String before = ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel());
         assignedUser.setAccessLevel(req.getAccessLevel());
         organizationRepository.save(organization);
+        ActivityContext.changed("User", before,
+                ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel()));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -403,7 +409,12 @@ public class OrganizationService {
         Organization organization = organizationRepository.findById(orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found with id: " + orgId));
 
+        AssignedUser leaving = organization.getAssignedUsers().stream()
+                .filter(u -> u.getUserId().equals(userId)).findFirst().orElse(null);
         boolean removed = organization.getAssignedUsers().removeIf(u -> u.getUserId().equals(userId));
+        if (leaving != null) {
+            ActivityContext.changed("User", ActivityNames.withAccess(leaving.getDisplayName(), leaving.getAccessLevel()), null);
+        }
         if (!removed) {
             throw new ResourceNotFoundException("User not assigned to this organization");
         }

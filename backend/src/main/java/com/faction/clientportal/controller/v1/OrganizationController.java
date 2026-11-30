@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.util.PageableUtil;
 import com.faction.clientportal.util.PageableUtil.SortField;
@@ -164,6 +165,7 @@ public class OrganizationController {
         return ResponseUtil.success("Assigned users retrieved successfully", users);
     }
 
+    @LogActivity(verb = "assigned a user to")
     @PostMapping("/{id}/users")
     @RequiresPermission(Permission.ORGANIZATIONS_EDIT_ALL)
     @Operation(summary = "Assign a user to organization")
@@ -175,6 +177,7 @@ public class OrganizationController {
         return ResponseUtil.created("User assigned successfully", dto);
     }
 
+    @LogActivity(verb = "changed a user's access to", id = "id")
     @PutMapping("/{id}/users/{userId}")
     @RequiresPermission(Permission.ORGANIZATIONS_EDIT_ALL)
     @Operation(summary = "Update assigned user access level")
@@ -187,6 +190,7 @@ public class OrganizationController {
         return ResponseUtil.success("Assigned user updated successfully", dto);
     }
 
+    @LogActivity(verb = "removed a user from", id = "id")
     @DeleteMapping("/{id}/users/{userId}")
     @RequiresPermission(Permission.ORGANIZATIONS_EDIT_ALL)
     @Operation(summary = "Remove assigned user from organization")
