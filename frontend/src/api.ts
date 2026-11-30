@@ -150,7 +150,17 @@ export const authApi = {
    * still drop their own copy of the token; this only revokes the browser's
    * ability to fetch images and file downloads.
    */
-  logout: () => api.post<{ message: string }>('/auth/logout').then(r => r.data),
+  // The caller clears the stored token right after calling this, before the request
+  // interceptor runs, so the token is passed in: without it the server sees nobody and
+  // records no sign-out.
+  logout: (token?: string | null) =>
+    api
+      .post<{ message: string }>(
+        '/auth/logout',
+        undefined,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+      )
+      .then(r => r.data),
   forgotPassword: (email: string) =>
     api.post<{ message: string }>('/auth/forgot-password', { email }).then(r => r.data),
   resetPassword: (token: string, newPassword: string) =>
