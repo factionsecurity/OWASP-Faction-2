@@ -1,6 +1,10 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.CsvWriter;
 import com.faction.clientportal.audit.LogRetentionService;
+import com.faction.clientportal.audit.UserAccessLog;
+import com.faction.clientportal.audit.UserAccessLogDto;
+import com.faction.clientportal.audit.UserAccessLogService;
 import com.faction.clientportal.dto.RetestActivitySummaryDto;
 import com.faction.clientportal.dto.RoleAssumptionLogDto;
 import com.faction.clientportal.service.AssumeRoleService;
@@ -18,6 +22,9 @@ import com.faction.clientportal.util.PageableUtil.SortField;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -43,6 +50,7 @@ public class AuditLogController {
     private final RetestActivityLogService retestActivityLogService;
     private final AssumeRoleService assumeRoleService;
     private final LogRetentionService logRetentionService;
+    private final UserAccessLogService userAccessLogService;
 
     // ── Retest completions ────────────────────────────────────────────────────
 
@@ -102,6 +110,56 @@ public class AuditLogController {
                 assumeRoleService.log(Math.max(page, 0), Math.clamp(size, 1, 100)));
     }
 
+    // ── User access ───────────────────────────────────────────────────────────
+
+    /** The most rows one CSV export returns. */
+    private static final int ACCESS_EXPORT_LIMIT = 50_000;
+
+    private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt");
+
+    @GetMapping("/access")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "List sign-ins, failed sign-ins and sign-outs",
+            description = "The user access log, newest first. `from` and `to` are ISO dates (UTC, "
+                    + "inclusive) and both optional; `username` is a case-insensitive contains match; "
+                    + "`event` is SIGN_IN, SIGN_IN_FAILED or SIGN_OUT.")
+    public ResponseEntity<JsonApiResponse<List<UserAccessLogDto>>> getAccessLog(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) UserAccessLog.Event event) {
+        Page<UserAccessLogDto> rows = userAccessLogService.find(optionalStart(from), optionalEnd(to), username,
+                event, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), NEWEST_FIRST))
+                .map(UserAccessLogDto::from);
+        return ResponseUtil.paginated("User access log retrieved", rows);
+    }
+
+    @GetMapping("/access/export")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "Export the user access log as CSV",
+            description = "The same filters as the listing, newest first, capped at 50,000 rows.")
+    public ResponseEntity<String> exportAccessLog(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) UserAccessLog.Event event) {
+        StringBuilder csv = new StringBuilder(CsvWriter.row(
+                "When", "User", "Event", "Method", "Failure reason", "IP address", "User agent")).append("\r\n");
+        userAccessLogService.find(optionalStart(from), optionalEnd(to), username, event,
+                        PageRequest.of(0, ACCESS_EXPORT_LIMIT, NEWEST_FIRST))
+                .forEach(row -> csv.append(CsvWriter.row(
+                        row.getCreatedAt() + "Z", row.getUsername(), row.getEvent().name(),
+                        row.getMethod() == null ? null : row.getMethod().name(),
+                        row.getFailureReason() == null ? null : row.getFailureReason().name(),
+                        row.getIpAddress(), row.getUserAgent())).append("\r\n"));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"user-access-log.csv\"")
+                .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                .body(csv.toString());
+    }
+
     // ── Retention ─────────────────────────────────────────────────────────────
 
     /** The retention setting as the API shows it. */
@@ -132,6 +190,18 @@ public class AuditLogController {
     public ResponseEntity<JsonApiResponse<RetentionDto>> setRetention(@RequestBody RetentionRequest request) {
         logRetentionService.setDays(request.days());
         return ResponseUtil.success("Log retention updated", retention());
+    }
+
+    /** Start of the given ISO date, or null when it is absent or unparseable (no lower bound). */
+    private static LocalDateTime optionalStart(String date) {
+        LocalDate parsed = parse(date, null);
+        return parsed == null ? null : parsed.atStartOfDay();
+    }
+
+    /** End of the given ISO date, inclusive, or null when it is absent or unparseable (no upper bound). */
+    private static LocalDateTime optionalEnd(String date) {
+        LocalDate parsed = parse(date, null);
+        return parsed == null ? null : parsed.atTime(java.time.LocalTime.MAX);
     }
 
     /** Start of the given ISO date, or of {@code fallback} when it is absent or unparseable. */

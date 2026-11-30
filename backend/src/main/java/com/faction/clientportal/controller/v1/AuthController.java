@@ -1,5 +1,9 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.ClientInfo;
+import com.faction.clientportal.audit.LoginFailedException;
+import com.faction.clientportal.audit.UserAccessLog;
+import com.faction.clientportal.audit.UserAccessLogService;
 import com.faction.clientportal.dto.LoginRequest;
 import com.faction.clientportal.dto.LoginResponse;
 import com.faction.clientportal.dto.AssumedRoleDto;
@@ -27,6 +31,7 @@ import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,6 +57,7 @@ public class AuthController {
     private final PasswordResetService passwordResetService;
     private final MediaAccessCookie mediaAccessCookie;
     private final AssumeRoleService assumeRoleService;
+    private final UserAccessLogService accessLog;
 
     @PostMapping("/login")
     @Operation(
@@ -71,10 +77,19 @@ public class AuthController {
     )
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest loginRequest,
                                                HttpServletRequest servletRequest) {
-        String token = authService.login(loginRequest.getUsername(), loginRequest.getPassword());
+        ClientInfo client = ClientInfo.from(servletRequest);
+        String token;
+        try {
+            token = authService.login(loginRequest.getUsername(), loginRequest.getPassword());
+        } catch (LoginFailedException e) {
+            accessLog.signInFailed(loginRequest.getUsername(), e.user(), UserAccessLog.Method.PASSWORD,
+                    e.reason(), client);
+            throw e;
+        }
 
         User user = userService.findByUsernameAsTyped(loginRequest.getUsername())
                 .orElseThrow(() -> new RuntimeException("User not found"));
+        accessLog.signedIn(user, UserAccessLog.Method.PASSWORD, client);
 
         List<String> authorities = authService.getPermissions(user);
 
@@ -101,7 +116,15 @@ public class AuthController {
     @Operation(summary = "Log out",
                description = "Clears the media access cookie. The JWT itself is stateless, so the "
                        + "client must also discard its copy of the token.")
-    public ResponseEntity<Map<String, String>> logout(HttpServletRequest servletRequest) {
+    public ResponseEntity<Map<String, String>> logout(Authentication authentication,
+                                                      HttpServletRequest servletRequest) {
+        // No token, or an expired one, means there is nobody to record. While viewing the app as
+        // another role the token's name is still the administrator's, which is who signed out.
+        if (authentication != null && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken)) {
+            userService.findByUsername(authentication.getName())
+                    .ifPresent(user -> accessLog.signedOut(user, ClientInfo.from(servletRequest)));
+        }
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, mediaAccessCookie.clear(servletRequest).toString())
                 .body(Map.of("message", "Logged out."));
