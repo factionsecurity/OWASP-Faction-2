@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogRetentionService;
 import com.faction.clientportal.dto.RetestActivitySummaryDto;
 import com.faction.clientportal.dto.RoleAssumptionLogDto;
 import com.faction.clientportal.service.AssumeRoleService;
@@ -41,6 +42,7 @@ public class AuditLogController {
 
     private final RetestActivityLogService retestActivityLogService;
     private final AssumeRoleService assumeRoleService;
+    private final LogRetentionService logRetentionService;
 
     // ── Retest completions ────────────────────────────────────────────────────
 
@@ -98,6 +100,38 @@ public class AuditLogController {
             @RequestParam(defaultValue = "25") int size) {
         return ResponseUtil.paginated("Role assumptions retrieved",
                 assumeRoleService.log(Math.max(page, 0), Math.clamp(size, 1, 100)));
+    }
+
+    // ── Retention ─────────────────────────────────────────────────────────────
+
+    /** The retention setting as the API shows it. */
+    public record RetentionDto(int days, int minDays, int maxDays) {}
+
+    /** Body of the retention update. */
+    public record RetentionRequest(int days) {}
+
+    private RetentionDto retention() {
+        return new RetentionDto(logRetentionService.getDays(),
+                LogRetentionService.MIN_DAYS, LogRetentionService.MAX_DAYS);
+    }
+
+    @GetMapping("/retention")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "Log retention",
+            description = "How many days every log is kept before the nightly purge removes it, and the "
+                    + "allowed range.")
+    public ResponseEntity<JsonApiResponse<RetentionDto>> getRetention() {
+        return ResponseUtil.success("Log retention retrieved", retention());
+    }
+
+    @PutMapping("/retention")
+    @RequiresPermission(Permission.CONFIG_WRITE)
+    @Operation(summary = "Change log retention",
+            description = "Sets how many days logs are kept. Values outside the allowed range are rejected "
+                    + "with 400 and the current value is left alone.")
+    public ResponseEntity<JsonApiResponse<RetentionDto>> setRetention(@RequestBody RetentionRequest request) {
+        logRetentionService.setDays(request.days());
+        return ResponseUtil.success("Log retention updated", retention());
     }
 
     /** Start of the given ISO date, or of {@code fallback} when it is absent or unparseable. */
