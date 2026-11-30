@@ -73,13 +73,44 @@ public final class ActivityContext {
         this.toRecord = toRecord == null || toRecord.isBlank() ? null : toRecord;
     }
 
-    /** The context of the change the current request is making; empty outside a logged request. */
+    /**
+     * The context of an action logged outside the interceptor — an MCP tool call — while it runs on
+     * this thread. It wins over the request's, so the request that carries the call (the MCP
+     * gateway's) never takes the call's records.
+     */
+    private static final ThreadLocal<ActivityContext> STANDALONE = new ThreadLocal<>();
+
+    /**
+     * The context of the change being made: a standalone action's while one runs on this thread,
+     * otherwise the current request's; empty outside both.
+     */
     public static Optional<ActivityContext> current() {
+        ActivityContext standalone = STANDALONE.get();
+        if (standalone != null) return Optional.of(standalone);
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (attributes == null) return Optional.empty();
         return Optional.ofNullable(attributes.getAttribute(ATTRIBUTE, RequestAttributes.SCOPE_REQUEST))
                 .filter(ActivityContext.class::isInstance)
                 .map(ActivityContext.class::cast);
+    }
+
+    /**
+     * Runs {@code body} with {@code context} as the {@linkplain #current() current} one on this
+     * thread, and puts back whatever was current before, however {@code body} ends. Each call is
+     * its own context: two in a row are two actions, never one.
+     */
+    static <T> T runWith(ActivityContext context, Supplier<T> body) {
+        ActivityContext previous = STANDALONE.get();
+        STANDALONE.set(context);
+        try {
+            return body.get();
+        } finally {
+            if (previous == null) {
+                STANDALONE.remove();
+            } else {
+                STANDALONE.set(previous);
+            }
+        }
     }
 
     /**

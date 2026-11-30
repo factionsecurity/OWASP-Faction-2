@@ -25,12 +25,17 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -38,8 +43,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -467,7 +475,108 @@ class UserActivityLogTest extends TestContainersConfig {
         assertThat(logs.findAll()).isEmpty();
     }
 
+    // ── outside the interceptor (MCP tool calls) ─────────────────────────────
+
+    @Test
+    void aStandaloneActionWritesOneRowAsTheSignedInCaller() {
+        String result = asCaller(writer, () -> service.runStandalone(seed("create_organization", "created"),
+                () -> saveOrganization("Acme").getName()));
+
+        assertThat(result).isEqualTo("Acme");
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getVia()).isEqualTo(UserActivityLog.Via.MCP);
+            assertThat(row.getViaName()).isEqualTo("create_organization");
+            assertThat(row.getActorId()).isEqualTo(writer.getId());
+            assertThat(row.getActorUsername()).isEqualTo("writer");
+            assertThat(row.getRecordType()).isEqualTo("organization");
+            assertThat(row.getRecordName()).isEqualTo("Acme");
+            assertThat(row.getIpAddress()).isEqualTo("10.0.0.9");
+            assertThat(row.getSummary()).isEqualTo("writer created organization \"Acme\"");
+        });
+    }
+
+    @Test
+    void aStandaloneActionThatThrowsOrIsSkippedWritesNothing() {
+        assertThatThrownBy(() -> asCaller(writer, () -> service.runStandalone(seed("create_organization", "created"),
+                () -> {
+                    saveOrganization("Acme");
+                    throw new IllegalStateException("boom");
+                }))).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        asCaller(writer, () -> service.runStandalone(seed("create_organization", "created"), () -> {
+            saveOrganization("Globex");
+            ActivityContext.current().orElseThrow().skip();
+            return null;
+        }));
+
+        assertThat(logs.findAll()).isEmpty();
+        // The context is gone once the call is over, whichever way it ended.
+        assertThat(ActivityContext.current()).isEmpty();
+    }
+
+    @Test
+    void twoStandaloneActionsInOneRequestAreTwoRowsAndLeaveTheRequestAlone() {
+        // An MCP gateway request may carry more than one tool call: each is its own row, and the
+        // request's own context, were it logged, sees none of their records.
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
+        ActivityContext requestContext = new ActivityContext("gateway", "created", null);
+        request.setAttribute(ActivityContext.ATTRIBUTE, requestContext);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            asCaller(writer, () -> {
+                service.runStandalone(seed("create_organization", "created"), () -> saveOrganization("Acme"));
+                service.runStandalone(seed("update_organization", "updated"), () -> saveOrganization("Globex"));
+                return null;
+            });
+            assertThat(ActivityContext.current()).containsSame(requestContext);
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+
+        assertThat(logs.findAll()).extracting(UserActivityLog::getViaName, UserActivityLog::getRecordName)
+                .containsExactlyInAnyOrder(tuple("create_organization", "Acme"), tuple("update_organization", "Globex"));
+        assertThat(requestContext.recordName()).isNull();
+        assertThat(requestContext.recordType()).isEqualTo("gateway");
+    }
+
+    @Test
+    void aStandaloneActionSurvivesALoggingFailure() {
+        jdbc.execute("ALTER TABLE user_activity_log ADD CONSTRAINT reject_every_row CHECK (false) NOT VALID");
+        String result;
+        try {
+            result = asCaller(writer, () -> service.runStandalone(seed("create_organization", "created"),
+                    () -> saveOrganization("Acme").getName()));
+        } finally {
+            jdbc.execute("ALTER TABLE user_activity_log DROP CONSTRAINT reject_every_row");
+        }
+
+        assertThat(result).isEqualTo("Acme");
+        assertThat(organizationRepository.findAll()).extracting(Organization::getName).containsExactly("Acme");
+        assertThat(logs.findAll()).isEmpty();
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    private static ActivityEntry seed(String tool, String verb) {
+        return new ActivityEntry(null, null, UserActivityLog.Via.MCP, tool, null, verb, "organization", null,
+                null, null, List.of(), "10.0.0.9", null, null, null);
+    }
+
+    private Organization saveOrganization(String name) {
+        return organizationRepository.save(Organization.builder().name(name).description("d").build());
+    }
+
+    /** Runs {@code body} signed in as {@code user}, as an MCP tool call is. */
+    private static <T> T asCaller(User user, Supplier<T> body) {
+        SecurityContext previous = SecurityContextHolder.getContext();
+        SecurityContext scoped = SecurityContextHolder.createEmptyContext();
+        scoped.setAuthentication(new UsernamePasswordAuthenticationToken(user.getUsername(), null, List.of()));
+        SecurityContextHolder.setContext(scoped);
+        try {
+            return body.get();
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+    }
 
     private ResultActions createOrganization(String token, String name) throws Exception {
         return mockMvc.perform(post(ORGS).header("Authorization", "Bearer " + token)

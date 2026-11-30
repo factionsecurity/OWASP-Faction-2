@@ -30,6 +30,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
@@ -164,6 +165,77 @@ class ActivitySecretsTest extends TestContainersConfig {
 
         assertThat(descriptor.kindOf("description")).isEqualTo(ActivityRecordDescriptor.Kind.UNDECLARED);
         assertThat(changes).containsExactly(new FieldChange("Description", null, null));
+    }
+
+    @Test
+    void aNestedValueIsShownFieldByFieldAndItsSecretsNeverLeak() {
+        // A settings column holding a whole object (a JSON column, such as one sign-in provider's
+        // settings) is compared field by field, by the nested object's own declarations.
+        ActivityRecordDescriptor<Provider> fields = ActivityRecordDescriptor.of(Provider.class, "provider")
+                .field("enabled", "Enable provider")
+                .field("clientId", "Provider Client ID")
+                .secret("clientSecret", "Provider Client Secret")
+                .build();
+        ActivityRecordDescriptor<Role> descriptor = ActivityRecordDescriptor.of(Role.class, "role")
+                .nested("description", fields).build();
+        String[] names = {"description"};
+
+        List<FieldChange> changed = descriptor.diff(names,
+                        new Object[] {new Provider(false, "app-1", "hidden-secret-A", "note-A")},
+                        new Object[] {new Provider(true, "app-1", "hidden-secret-B", "note-B")})
+                .stream().map(Supplier::get).toList();
+        List<FieldChange> fromNothing = descriptor.diff(names, new Object[] {null},
+                        new Object[] {new Provider(true, "app-2", "hidden-secret-C", null)})
+                .stream().map(Supplier::get).toList();
+        List<FieldChange> unchanged = descriptor.diff(names,
+                        new Object[] {new Provider(true, "app-1", "same", "n")},
+                        new Object[] {new Provider(true, "app-1", "same", "n")})
+                .stream().map(Supplier::get).toList();
+
+        assertThat(descriptor.kindOf("description")).isEqualTo(ActivityRecordDescriptor.Kind.NESTED);
+        assertThat(descriptor.nestedFields("description")).isSameAs(fields);
+        assertThat(changed).containsExactly(
+                new FieldChange("Enable provider", "No", "Yes"),
+                new FieldChange("Provider Client Secret", null, null),
+                // Undeclared inside the nested value too: only that it changed.
+                new FieldChange("Note", null, null));
+        assertThat(fromNothing).containsExactly(
+                new FieldChange("Enable provider", null, "Yes"),
+                new FieldChange("Provider Client ID", null, "app-2"),
+                new FieldChange("Provider Client Secret", null, null));
+        assertThat(unchanged).isEmpty();
+        assertThat(String.valueOf(changed) + fromNothing).doesNotContain("hidden-secret");
+    }
+
+    /** A value object stored whole in one column, as the paid edition's SSO settings are. */
+    public static final class Provider {
+        private final boolean enabled;
+        private final String clientId;
+        private final String clientSecret;
+        private final String note;
+
+        Provider(boolean enabled, String clientId, String clientSecret, String note) {
+            this.enabled = enabled;
+            this.clientId = clientId;
+            this.clientSecret = clientSecret;
+            this.note = note;
+        }
+
+        public boolean isEnabled() { return enabled; }
+        public String getClientId() { return clientId; }
+        public String getClientSecret() { return clientSecret; }
+        public String getNote() { return note; }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Provider p && enabled == p.enabled && Objects.equals(clientId, p.clientId)
+                    && Objects.equals(clientSecret, p.clientSecret) && Objects.equals(note, p.note);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(enabled, clientId, clientSecret, note);
+        }
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

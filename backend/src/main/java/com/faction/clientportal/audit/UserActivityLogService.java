@@ -14,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -23,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Writes and reads the user activity log.
@@ -77,6 +79,41 @@ public class UserActivityLogService {
      */
     public void record(ActivityContext context, Authentication authentication, UserActivityLog.Via via,
                        String apiKeyId, String ipAddress) {
+        record(context, authentication, via, () -> apiKeyId == null ? null
+                : apiKeyRepository.findById(apiKeyId).map(ApiKey::getName).orElse(null), ipAddress);
+    }
+
+    /**
+     * Runs an action that no request handler carries — an MCP tool call — as one activity row of
+     * its own, the way {@link ActivityLogInterceptor} runs a write request: the entity listener and
+     * services fill in the context while {@code body} runs, and one row is written once it returns.
+     * Nothing is written when {@code body} throws (the exception reaches the caller unchanged) or
+     * {@linkplain ActivityContext#skip() skips} the row; a failure to write is logged and never
+     * reaches the caller.
+     *
+     * <p>From {@code seed} it takes: {@code via}, {@code viaName} (stored as given — for MCP, the
+     * tool's name), {@code verb}, {@code recordType} (the declared type, as a handler's
+     * {@link LogActivity#type()}), {@code recordId} (the record the action names, as a path id),
+     * {@code to} (the label of the field whose new value ends the summary, as
+     * {@link LogActivity#to()}) and {@code ipAddress}. Its other fields are worked out as for a
+     * request: the actor is the authentication in the {@link SecurityContextHolder} when
+     * {@code body} returns — the real user, with any assumed role as {@code viewingAs} — and the
+     * name, context and changes come from what {@code body} writes.
+     */
+    public <T> T runStandalone(ActivityEntry seed, Supplier<T> body) {
+        ActivityContext context = new ActivityContext(seed.recordType(), seed.verb(), seed.recordId(), seed.to());
+        T result = ActivityContext.runWith(context, body);
+        try {
+            record(context, SecurityContextHolder.getContext().getAuthentication(), seed.via(), seed::viaName,
+                    seed.ipAddress());
+        } catch (Exception e) {
+            log.error("Could not record a change in the user activity log", e);
+        }
+        return result;
+    }
+
+    private void record(ActivityContext context, Authentication authentication, UserActivityLog.Via via,
+                        Supplier<String> viaNameOf, String ipAddress) {
         if (context == null || context.skipped()) return;
         try {
             String actorId = null;
@@ -91,8 +128,7 @@ public class UserActivityLogService {
                                 .orElse(assumed.roleId()))
                         .orElse(null);
             }
-            String viaName = apiKeyId == null ? null
-                    : apiKeyRepository.findById(apiKeyId).map(ApiKey::getName).orElse(null);
+            String viaName = viaNameOf.get();
             recordLookup.nameFromId(context);
             write(new ActivityEntry(actorId, actorUsername, via, viaName, viewingAs, context.verb(),
                     context.recordType(), context.recordId(), context.recordName(), context.contextLine(),

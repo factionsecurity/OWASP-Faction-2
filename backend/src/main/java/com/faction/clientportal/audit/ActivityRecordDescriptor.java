@@ -1,7 +1,9 @@
 package com.faction.clientportal.audit;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 
+import java.beans.PropertyDescriptor;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -32,6 +34,9 @@ import java.util.function.Supplier;
  *   <li>{@code secret} — shown only as having changed, and its values are never even read into a
  *       change;</li>
  *   <li>{@code collection} — the items added and removed, by name;</li>
+ *   <li>{@code nested} — a value object kept whole in one column (a JSON column), compared property
+ *       by property under its own descriptor, so each of its fields is shown — or kept secret — as
+ *       that descriptor declares;</li>
  *   <li>{@code ignore} — bookkeeping nobody set (timestamps, counters, derived values): never shown,
  *       and a write that changes only these does not by itself name the record.</li>
  * </ul>
@@ -47,14 +52,19 @@ import java.util.function.Supplier;
 public final class ActivityRecordDescriptor<T> {
 
     /** How one property appears in the log. */
-    public enum Kind { FIELD, LONG_TEXT, SECRET, COLLECTION, IGNORE, UNDECLARED }
+    public enum Kind { FIELD, LONG_TEXT, SECRET, COLLECTION, NESTED, IGNORE, UNDECLARED }
 
     static final int MAX_VALUE = 200;
     static final int MAX_COLLECTION = 1000;
 
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private record Property(Kind kind, String label, Function<Object, String> format) {}
+    private record Property(Kind kind, String label, Function<Object, String> format,
+                            ActivityRecordDescriptor<?> nested) {
+        Property(Kind kind, String label, Function<Object, String> format) {
+            this(kind, label, format, null);
+        }
+    }
 
     private final Class<T> entityType;
     private final String recordType;
@@ -177,6 +187,42 @@ public final class ActivityRecordDescriptor<T> {
         return properties.keySet();
     }
 
+    /** The descriptor a {@code nested} property's value is compared by; null for any other property. */
+    public ActivityRecordDescriptor<?> nestedFields(String property) {
+        Property declared = properties.get(property);
+        return declared == null ? null : declared.nested();
+    }
+
+    /**
+     * The changes between two whole values of this descriptor's type — the old and new value of a
+     * {@code nested} property — compared property by property: the declared ones in declaration
+     * order, then any undeclared bean property, which shows only that it changed.
+     */
+    List<Supplier<FieldChange>> diffValues(Object before, Object after) {
+        List<String> names = new ArrayList<>(properties.keySet());
+        for (PropertyDescriptor bean : BeanUtils.getPropertyDescriptors(entityType)) {
+            if (bean.getReadMethod() != null && !"class".equals(bean.getName()) && !names.contains(bean.getName())) {
+                names.add(bean.getName());
+            }
+        }
+        return diff(names.toArray(String[]::new), valuesOf(names, before), valuesOf(names, after));
+    }
+
+    private Object[] valuesOf(List<String> names, Object value) {
+        Object[] values = new Object[names.size()];
+        if (value == null) return values;
+        for (int i = 0; i < names.size(); i++) {
+            PropertyDescriptor bean = BeanUtils.getPropertyDescriptor(entityType, names.get(i));
+            if (bean == null || bean.getReadMethod() == null) continue;
+            try {
+                values[i] = bean.getReadMethod().invoke(value);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot read " + entityType.getSimpleName() + "." + names.get(i), e);
+            }
+        }
+        return values;
+    }
+
     /**
      * The changes between two states of the record, by property name. Each change is resolved when
      * it is called — after the action — and never throws: a format or resolver that fails yields the
@@ -196,6 +242,10 @@ public final class ActivityRecordDescriptor<T> {
             Object old = before == null ? null : before[i];
             Object now = after == null ? null : after[i];
             if (Objects.deepEquals(old, now)) continue;
+            if (kind == Kind.NESTED) {
+                changes.addAll(declared.nested().diffValues(old, now));
+                continue;
+            }
             String label = declared == null ? labelFor(property) : declared.label();
             Supplier<FieldChange> change;
             if (kind == Kind.COLLECTION) {
@@ -392,6 +442,15 @@ public final class ActivityRecordDescriptor<T> {
         @SuppressWarnings("unchecked")
         public <V> Builder<T> collection(String property, String label, Function<V, String> resolver) {
             return put(property, new Property(Kind.COLLECTION, label, item -> resolver.apply((V) item)));
+        }
+
+        /**
+         * A value object kept whole in one column (a JSON column), shown property by property as
+         * {@code fields} declares them — its labels are the ones shown, so they should say which
+         * part of the settings they belong to.
+         */
+        public <V> Builder<T> nested(String property, ActivityRecordDescriptor<V> fields) {
+            return put(property, new Property(Kind.NESTED, null, null, Objects.requireNonNull(fields)));
         }
 
         public Builder<T> ignore(String... properties) {
