@@ -7,8 +7,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -23,14 +24,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * credentials and do not exist on the application port, while health stays on the application port for the
  * container healthchecks.
  *
- * <p>Same configuration as the other real-server tests, so in the enterprise build the context is shared. In core's
- * own build it is the only real-server context, an extra connection pool on top of the cached mock-server ones,
- * which tipped the test database over its client limit: it is closed after this class.
+ * <p>This is a real-server context of its own, an extra connection pool on top of the cached mock-server ones,
+ * which tipped the test database over its client limit. It keeps that pool to two connections rather than closing
+ * the context after the class: under the test profile's {@code create-drop}, closing a context drops every table
+ * in the database the cached contexts still share, and each test class that runs afterwards fails.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @ActiveProfiles("test")
 class ManagementPortTest extends TestContainersConfig {
+
+    @DynamicPropertySource
+    static void smallPool(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
+    }
 
     @LocalServerPort int port;
     @LocalManagementPort int managementPort;
