@@ -18,6 +18,7 @@ import {
 } from '../components';
 import Page from '../components/Page';
 import UserAvatar from '../components/UserAvatar';
+import AssumeRoleSection from '../components/AssumeRoleSection';
 import NotificationPreferencesSection from '../components/NotificationPreferencesSection';
 import { refreshProfileImageMap } from '../utils/avatars';
 import './ProfilePage.css';
@@ -230,6 +231,8 @@ export default function ProfilePage() {
           </form>
         )}
       </section>
+
+      <AssumeRoleSection />
 
       <ConfirmDialog
         isOpen={confirmRemove}

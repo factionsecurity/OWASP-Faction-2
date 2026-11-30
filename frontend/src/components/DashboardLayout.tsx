@@ -51,6 +51,7 @@ import { useBranding } from '../context/BrandingContext';
 import { useEdition } from '../context/EditionContext';
 import type { AssessmentType, FeatureKey } from '../types';
 import { clearAssumption } from '../utils/assumeRole';
+import AssumedRoleBanner from './AssumedRoleBanner';
 import './DashboardLayout.css';
 import { useTerminology } from '../context/TerminologyContext';
 
@@ -809,6 +810,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
       </aside>
 
       <div className="main-content">
+        <AssumedRoleBanner />
         <header className="top-bar">
           <div className="top-bar-left">
             {breadcrumbs && breadcrumbs.length > 0 ? (
