@@ -47,8 +47,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .map(SimpleGrantedAuthority::new)
                         .collect(Collectors.toList());
 
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(username, null, grantedAuthorities);
+                UsernamePasswordAuthenticationToken authentication = jwtTokenProvider.getAssumedRole(jwt)
+                        .<UsernamePasswordAuthenticationToken>map(assumed ->
+                                new AssumedRoleAuthenticationToken(username, grantedAuthorities, assumed))
+                        .orElseGet(() ->
+                                new UsernamePasswordAuthenticationToken(username, null, grantedAuthorities));
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
