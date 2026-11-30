@@ -19,10 +19,15 @@ export default function AssumeRoleSection() {
   const [roleId, setRoleId] = useState('');
   const [orgId, setOrgId] = useState('');
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [orgName, setOrgName] = useState('');
   const [orgsLoading, setOrgsLoading] = useState(false);
+  const [orgsError, setOrgsError] = useState('');
   const [subId, setSubId] = useState('');
   const [subs, setSubs] = useState<SubOrganization[]>([]);
+  const [subName, setSubName] = useState('');
   const [subsLoading, setSubsLoading] = useState(false);
+  const [subsError, setSubsError] = useState(false);
+  const [subsRetry, setSubsRetry] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [error, setError] = useState('');
@@ -47,8 +52,10 @@ export default function AssumeRoleSection() {
     const seq = ++orgSeq.current;
     setOrgsLoading(true);
     assumeRoleApi.organizations(query)
-      .then((res) => { if (seq === orgSeq.current) setOrgs(res.data ?? []); })
-      .catch(() => { if (seq === orgSeq.current) setOrgs([]); })
+      .then((res) => { if (seq === orgSeq.current) { setOrgs(res.data ?? []); setOrgsError(''); } })
+      .catch(() => {
+        if (seq === orgSeq.current) setOrgsError('Could not load organizations. Try searching again.');
+      })
       .finally(() => { if (seq === orgSeq.current) setOrgsLoading(false); });
   };
 
@@ -60,23 +67,32 @@ export default function AssumeRoleSection() {
 
   useEffect(() => {
     setSubId('');
+    setSubName('');
     setSubs([]);
+    setSubsError(false);
     if (!external || !orgId) return;
     let cancelled = false;
     setSubsLoading(true);
     assumeRoleApi.subOrganizations(orgId)
       .then((res) => { if (!cancelled) setSubs(res.data ?? []); })
-      .catch(() => { if (!cancelled) setSubs([]); })
+      .catch(() => { if (!cancelled) setSubsError(true); })
       .finally(() => { if (!cancelled) setSubsLoading(false); });
     return () => { cancelled = true; };
-  }, [orgId, external]);
+  }, [orgId, external, subsRetry]);
 
   const roleOptions = useMemo(
     () => (options?.roles ?? []).map((r) => ({ value: r.id, label: r.name })), [options]);
-  const orgOptions = useMemo(
-    () => orgs.map((o) => ({ value: o.id, label: o.name })), [orgs]);
-  const subOptions = useMemo(
-    () => subs.map((s) => ({ value: s.id, label: s.name })), [subs]);
+  // The chosen entry is always an option, so its name survives a search that no longer lists it.
+  const orgOptions = useMemo(() => {
+    const list = orgs.map((o) => ({ value: o.id, label: o.name }));
+    if (orgId && !list.some((o) => o.value === orgId)) list.unshift({ value: orgId, label: orgName });
+    return list;
+  }, [orgs, orgId, orgName]);
+  const subOptions = useMemo(() => {
+    const list = subs.map((s) => ({ value: s.id, label: s.name }));
+    if (subId && !list.some((o) => o.value === subId)) list.unshift({ value: subId, label: subName });
+    return list;
+  }, [subs, subId, subName]);
 
   if (!allowed) return null;
 
@@ -101,11 +117,15 @@ export default function AssumeRoleSection() {
 
   const handleResume = async () => {
     setResuming(true);
-    await resumeSuperAdmin();
+    try {
+      await resumeSuperAdmin();
+    } catch {
+      setResuming(false);
+    }
   };
 
   const recent = (options?.recent ?? []).slice(0, 3);
-  const canSubmit = !!role && (!external || !!orgId) && !submitting;
+  const canSubmit = !!role && (!external || (!!orgId && !subsError)) && !submitting;
 
   return (
     <section className="profile-card assume-role">
@@ -172,13 +192,18 @@ export default function AssumeRoleSection() {
                   id="assume-role-org"
                   className="ss-wrap--block"
                   value={orgId}
-                  onChange={(v) => { setOrgId(v); setError(''); }}
+                  onChange={(v) => {
+                    setOrgId(v);
+                    setOrgName(orgOptions.find((o) => o.value === v)?.label ?? '');
+                    setError('');
+                  }}
                   options={orgOptions}
                   placeholder="Select an organization"
                   onQueryChange={searchOrgs}
                   loading={orgsLoading}
                   showClear={false}
                 />
+                {orgsError && <ErrorMessage>{orgsError}</ErrorMessage>}
               </FormGroup>
               <FormGroup>
                 <FormLabel htmlFor="assume-role-sub">Sub-organization (optional)</FormLabel>
@@ -186,12 +211,23 @@ export default function AssumeRoleSection() {
                   id="assume-role-sub"
                   className="ss-wrap--block"
                   value={subId}
-                  onChange={setSubId}
+                  onChange={(v) => {
+                    setSubId(v);
+                    setSubName(subOptions.find((o) => o.value === v)?.label ?? '');
+                  }}
                   options={subOptions}
                   placeholder="Any (whole organization)"
                   loading={subsLoading}
                   disabled={!orgId}
                 />
+                {subsError && (
+                  <>
+                    <ErrorMessage>Could not load sub-organizations for this organization.</ErrorMessage>
+                    <Button variant="secondary" size="sm" onClick={() => setSubsRetry((n) => n + 1)}>
+                      Retry
+                    </Button>
+                  </>
+                )}
               </FormGroup>
             </>
           )}

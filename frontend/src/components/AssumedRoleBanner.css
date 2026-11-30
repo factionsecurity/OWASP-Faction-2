@@ -9,8 +9,9 @@
   justify-content: space-between;
   gap: 0.5rem 1rem;
   padding: 0.5rem 1.25rem;
-  background: var(--warning-color);
-  color: #111827;
+  background: var(--secondary-bg);
+  border-bottom: 2px solid var(--warning-color);
+  color: var(--text-primary);
   font-size: 0.9rem;
   font-weight: 600;
   box-sizing: border-box;
@@ -30,7 +31,7 @@
 }
 
 .assumed-banner-link {
-  color: #111827;
+  color: var(--text-primary);
   text-decoration: underline;
 }
 

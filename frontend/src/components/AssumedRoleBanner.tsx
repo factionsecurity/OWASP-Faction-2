@@ -21,7 +21,14 @@ export default function AssumedRoleBanner() {
           variant="secondary"
           size="sm"
           disabled={resuming}
-          onClick={() => { setResuming(true); resumeSuperAdmin(); }}
+          onClick={async () => {
+            setResuming(true);
+            try {
+              await resumeSuperAdmin();
+            } catch {
+              setResuming(false);
+            }
+          }}
         >
           Resume super admin role
         </Button>
