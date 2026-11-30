@@ -92,6 +92,11 @@ public class User {
     @JdbcTypeCode(SqlTypes.JSON)
     private List<String> subOrganizationIds = new ArrayList<>();
 
+    /** The roles this user most recently viewed the app as, newest first, at most three. */
+    @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
+    private List<RecentAssumption> recentAssumedRoles = new ArrayList<>();
+
     /**
      * True only on the detached copy {@code EffectiveUserService} builds while a super admin views
      * the app as a client role. Never stored. Access checks ignore this user's own application

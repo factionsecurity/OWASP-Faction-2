@@ -6,6 +6,7 @@ import com.faction.clientportal.model.AssignedUser;
 import com.faction.clientportal.model.LoginOption;
 import com.faction.clientportal.model.Organization;
 import com.faction.clientportal.model.Permission;
+import com.faction.clientportal.model.RecentAssumption;
 import com.faction.clientportal.model.SubOrganization;
 import com.faction.clientportal.model.User;
 import com.faction.clientportal.repository.ApplicationRepository;
@@ -157,6 +158,7 @@ class EffectiveUserServiceTest extends TestContainersConfig {
             // Even a careless caller editing the copy's collections must not reach the managed row.
             resolved.getOrganizationIds().add(orgB);
             resolved.getRoleIds().add("leaked-role");
+            resolved.getRecentAssumedRoles().add(new RecentAssumption("leaked-role", null, null));
 
             entityManager.flush();
             entityManager.clear();
@@ -167,6 +169,7 @@ class EffectiveUserServiceTest extends TestContainersConfig {
         assertThat(reloaded.getOrganizationIds()).isEmpty();
         assertThat(reloaded.getSubOrganizationIds()).isEmpty();
         assertThat(reloaded.getRoleIds()).doesNotContain("leaked-role");
+        assertThat(reloaded.getRecentAssumedRoles()).isEmpty();
     }
 
     @Test

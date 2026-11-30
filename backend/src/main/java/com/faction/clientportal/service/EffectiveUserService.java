@@ -87,10 +87,11 @@ public class EffectiveUserService {
                 .subOrganizationIds(subOrganizationIds)
                 .roleIds(copy(real.getRoleIds()))
                 .teamIds(copy(real.getTeamIds()))
+                .recentAssumedRoles(copy(real.getRecentAssumedRoles()))
                 .build();
     }
 
-    private static List<String> copy(List<String> list) {
+    private static <T> List<T> copy(List<T> list) {
         return list == null ? new ArrayList<>() : new ArrayList<>(list);
     }
 }
