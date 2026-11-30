@@ -1,6 +1,7 @@
 package com.faction.clientportal.controller.v1;
 
 import com.faction.clientportal.audit.ClientInfo;
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.audit.LoginFailedException;
 import com.faction.clientportal.audit.UserAccessLog;
 import com.faction.clientportal.audit.UserAccessLogService;
@@ -130,6 +131,7 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
+    @LogActivity(type = "user", verb = "requested a password reset for")
     @Operation(summary = "Request password reset",
                description = "Sends a password reset link to the given email if an account exists. Always returns 200 to avoid revealing whether the email is registered.")
     public ResponseEntity<Map<String, String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
@@ -140,6 +142,7 @@ public class AuthController {
     }
 
     @PostMapping("/reset-password")
+    @LogActivity(type = "user", verb = "reset the password of")
     @Operation(summary = "Reset password",
                description = "Sets a new password using a reset token from the password reset email. Returns 400 if the token is invalid or expired.")
     public ResponseEntity<Map<String, String>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {

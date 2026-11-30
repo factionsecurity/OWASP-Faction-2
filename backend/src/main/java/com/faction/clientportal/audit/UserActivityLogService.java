@@ -1,0 +1,176 @@
+package com.faction.clientportal.audit;
+
+import com.faction.clientportal.model.ApiKey;
+import com.faction.clientportal.model.Role;
+import com.faction.clientportal.model.User;
+import com.faction.clientportal.repository.ApiKeyRepository;
+import com.faction.clientportal.repository.RoleRepository;
+import com.faction.clientportal.repository.UserRepository;
+import com.faction.clientportal.security.AssumedRole;
+import jakarta.persistence.criteria.Predicate;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Writes and reads the user activity log.
+ *
+ * <p>A write never breaks the action being logged. Each one runs in its own transaction
+ * ({@code REQUIRES_NEW}), so it neither joins nor can roll back the caller's, and any failure —
+ * including the lookups that name the actor, key and role — is logged at ERROR and swallowed. The
+ * transaction is opened programmatically inside the try/catch rather than with an annotation: a
+ * failed save leaves its transaction rollback-only, and the resulting commit failure would
+ * otherwise surface from outside the method's own catch.
+ */
+@Slf4j
+@Service
+public class UserActivityLogService {
+
+    /** The actor recorded when nobody is signed in (password reset links, unsubscribe links). */
+    public static final String ANONYMOUS = "anonymous";
+
+    static final int MAX_SUMMARY = 1000;
+    static final int MAX_NAME = 512;
+    static final int MAX_CONTEXT = 512;
+    static final int MAX_TYPE = 128;
+    static final int MAX_VERB = 64;
+    static final int MAX_SHORT = 255;
+
+    private final UserActivityLogRepository repository;
+    private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
+    private final ApiKeyRepository apiKeyRepository;
+    private final TransactionTemplate newTransaction;
+
+    public UserActivityLogService(UserActivityLogRepository repository, UserRepository userRepository,
+                                  RoleRepository roleRepository, ApiKeyRepository apiKeyRepository,
+                                  PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.userRepository = userRepository;
+        this.roleRepository = roleRepository;
+        this.apiKeyRepository = apiKeyRepository;
+        this.newTransaction = new TransactionTemplate(transactionManager);
+        this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /**
+     * Records the change described by {@code context}, made by {@code authentication}. The actor is
+     * always the real user row named on the authentication — never the view of it under an assumed
+     * role — and the assumed role, if any, is recorded by name as {@code viewingAs}.
+     *
+     * @param apiKeyId the id of the API key that authenticated the call, or null
+     */
+    public void record(ActivityContext context, Authentication authentication, UserActivityLog.Via via,
+                       String apiKeyId, String ipAddress) {
+        try {
+            String actorId = null;
+            String actorUsername = ANONYMOUS;
+            String viewingAs = null;
+            if (authentication != null && authentication.isAuthenticated()
+                    && !(authentication instanceof AnonymousAuthenticationToken)) {
+                actorUsername = authentication.getName();
+                actorId = userRepository.findByUsername(actorUsername).map(User::getId).orElse(null);
+                viewingAs = AssumedRole.from(authentication)
+                        .map(assumed -> roleRepository.findById(assumed.roleId()).map(Role::getName)
+                                .orElse(assumed.roleId()))
+                        .orElse(null);
+            }
+            String viaName = apiKeyId == null ? null
+                    : apiKeyRepository.findById(apiKeyId).map(ApiKey::getName).orElse(null);
+            write(new ActivityEntry(actorId, actorUsername, via, viaName, viewingAs, context.verb(),
+                    context.recordType(), context.recordId(), context.recordName(), context.contextLine(),
+                    context.changes(), ipAddress));
+        } catch (Exception e) {
+            log.error("Could not record a change in the user activity log", e);
+        }
+    }
+
+    /** Stores one row in its own transaction. Never throws. */
+    public void write(ActivityEntry entry) {
+        try {
+            UserActivityLog row = UserActivityLog.builder()
+                    .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                    .actorId(truncate(entry.actorId(), MAX_SHORT))
+                    .actorUsername(truncate(entry.actorUsername(), MAX_SHORT))
+                    .via(entry.via())
+                    .viaName(truncate(entry.viaName(), MAX_SHORT))
+                    .viewingAs(truncate(entry.viewingAs(), MAX_SHORT))
+                    .verb(truncate(entry.verb(), MAX_VERB))
+                    .recordType(truncate(entry.recordType(), MAX_TYPE))
+                    .recordId(truncate(entry.recordId(), MAX_SHORT))
+                    .recordName(truncate(entry.recordName(), MAX_NAME))
+                    .context(truncate(entry.context(), MAX_CONTEXT))
+                    .summary(truncate(summary(entry), MAX_SUMMARY))
+                    .changes(entry.changes() == null ? new ArrayList<>() : new ArrayList<>(entry.changes()))
+                    .ipAddress(truncate(entry.ipAddress(), ClientInfo.MAX_IP))
+                    .build();
+            newTransaction.executeWithoutResult(status -> repository.save(row));
+        } catch (Exception e) {
+            log.error("Could not record a change in the user activity log", e);
+        }
+    }
+
+    /** {@code <actor> <verb> <type>[ "<name>"][ on <context>]}. */
+    static String summary(ActivityEntry entry) {
+        StringBuilder summary = new StringBuilder()
+                .append(entry.actorUsername()).append(' ')
+                .append(entry.verb()).append(' ')
+                .append(entry.recordType());
+        if (entry.recordName() != null && !entry.recordName().isBlank()) {
+            summary.append(" \"").append(entry.recordName()).append('"');
+        }
+        if (entry.context() != null && !entry.context().isBlank()) {
+            summary.append(" on ").append(entry.context());
+        }
+        return summary.toString();
+    }
+
+    /** Rows matching the filters, in the pageable's order. Every filter is optional. */
+    public Page<UserActivityLog> find(LocalDateTime from, LocalDateTime to, String username, String recordType,
+                                      String q, Pageable pageable) {
+        return repository.findAll(filter(from, to, username, recordType, q), pageable);
+    }
+
+    /** Every record type present, sorted — the choices for the record type filter. */
+    public List<String> recordTypes() {
+        return repository.findRecordTypes();
+    }
+
+    private static Specification<UserActivityLog> filter(LocalDateTime from, LocalDateTime to, String username,
+                                                         String recordType, String q) {
+        return (root, query, cb) -> {
+            List<Predicate> all = new ArrayList<>();
+            if (from != null) all.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
+            if (to != null) all.add(cb.lessThanOrEqualTo(root.get("createdAt"), to));
+            if (recordType != null && !recordType.isBlank()) all.add(cb.equal(root.get("recordType"), recordType));
+            if (username != null && !username.isBlank()) {
+                all.add(cb.like(cb.lower(root.get("actorUsername")), contains(username), '\\'));
+            }
+            if (q != null && !q.isBlank()) {
+                all.add(cb.like(cb.lower(root.get("summary")), contains(q), '\\'));
+            }
+            return cb.and(all.toArray(new Predicate[0]));
+        };
+    }
+
+    private static String contains(String value) {
+        return "%" + value.trim().toLowerCase()
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    }
+
+    private static String truncate(String value, int max) {
+        return ClientInfo.truncate(value, max);
+    }
+}

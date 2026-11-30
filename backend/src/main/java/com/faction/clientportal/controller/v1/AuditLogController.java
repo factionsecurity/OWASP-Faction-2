@@ -1,10 +1,15 @@
 package com.faction.clientportal.controller.v1;
 
 import com.faction.clientportal.audit.CsvWriter;
+import com.faction.clientportal.audit.FieldChange;
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.audit.LogRetentionService;
 import com.faction.clientportal.audit.UserAccessLog;
 import com.faction.clientportal.audit.UserAccessLogDto;
 import com.faction.clientportal.audit.UserAccessLogService;
+import com.faction.clientportal.audit.UserActivityLog;
+import com.faction.clientportal.audit.UserActivityLogDto;
+import com.faction.clientportal.audit.UserActivityLogService;
 import com.faction.clientportal.dto.RetestActivitySummaryDto;
 import com.faction.clientportal.dto.RoleAssumptionLogDto;
 import com.faction.clientportal.service.AssumeRoleService;
@@ -51,6 +56,7 @@ public class AuditLogController {
     private final AssumeRoleService assumeRoleService;
     private final LogRetentionService logRetentionService;
     private final UserAccessLogService userAccessLogService;
+    private final UserActivityLogService userActivityLogService;
 
     // ── Retest completions ────────────────────────────────────────────────────
 
@@ -113,7 +119,7 @@ public class AuditLogController {
     // ── User access ───────────────────────────────────────────────────────────
 
     /** The most rows one CSV export returns. */
-    private static final int ACCESS_EXPORT_LIMIT = 50_000;
+    private static final int EXPORT_LIMIT = 50_000;
 
     private static final Sort NEWEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt");
 
@@ -148,7 +154,7 @@ public class AuditLogController {
         StringBuilder csv = new StringBuilder(CsvWriter.row(
                 "When", "User", "Event", "Method", "Failure reason", "IP address", "User agent")).append("\r\n");
         userAccessLogService.find(optionalStart(from), optionalEnd(to), username, event,
-                        PageRequest.of(0, ACCESS_EXPORT_LIMIT, NEWEST_FIRST))
+                        PageRequest.of(0, EXPORT_LIMIT, NEWEST_FIRST))
                 .forEach(row -> csv.append(CsvWriter.row(
                         row.getCreatedAt() + "Z", row.getUsername(), row.getEvent().name(),
                         row.getMethod() == null ? null : row.getMethod().name(),
@@ -158,6 +164,79 @@ public class AuditLogController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"user-access-log.csv\"")
                 .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
                 .body(csv.toString());
+    }
+
+    // ── User activity ─────────────────────────────────────────────────────────
+
+    @GetMapping("/activity")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "List changes made in the platform",
+            description = "The user activity log, newest first: one row per successful change, naming the real "
+                    + "user who made it, how (WEB or API_KEY, with the key's name), and the role they were "
+                    + "viewing the app as, if any. `from` and `to` are ISO dates (UTC, inclusive); `username` "
+                    + "is a case-insensitive contains match; `recordType` is exact (see /activity/record-types); "
+                    + "`q` is a case-insensitive contains match on the summary.")
+    public ResponseEntity<JsonApiResponse<List<UserActivityLogDto>>> getActivityLog(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String recordType,
+            @RequestParam(required = false) String q) {
+        Page<UserActivityLogDto> rows = userActivityLogService.find(optionalStart(from), optionalEnd(to), username,
+                recordType, q, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 100), NEWEST_FIRST))
+                .map(UserActivityLogDto::from);
+        return ResponseUtil.paginated("User activity log retrieved", rows);
+    }
+
+    @GetMapping("/activity/record-types")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "Record types in the user activity log",
+            description = "Every record type present in the log, sorted — the choices for the record type filter.")
+    public ResponseEntity<JsonApiResponse<List<String>>> getActivityRecordTypes() {
+        return ResponseUtil.success("Record types retrieved", userActivityLogService.recordTypes());
+    }
+
+    @GetMapping("/activity/export")
+    @RequiresPermission(Permission.AUDIT_LOGS_READ)
+    @Operation(summary = "Export the user activity log as CSV",
+            description = "The same filters as the listing, newest first, capped at 50,000 rows.")
+    public ResponseEntity<String> exportActivityLog(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String recordType,
+            @RequestParam(required = false) String q) {
+        StringBuilder csv = new StringBuilder(CsvWriter.row(
+                "When", "User", "Via", "Viewing as", "Summary", "Changes", "IP address")).append("\r\n");
+        userActivityLogService.find(optionalStart(from), optionalEnd(to), username, recordType, q,
+                        PageRequest.of(0, EXPORT_LIMIT, NEWEST_FIRST))
+                .forEach(row -> csv.append(CsvWriter.row(
+                        row.getCreatedAt() + "Z", row.getActorUsername(), via(row), row.getViewingAs(),
+                        row.getSummary(), changes(row.getChanges()), row.getIpAddress())).append("\r\n"));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"user-activity-log.csv\"")
+                .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                .body(csv.toString());
+    }
+
+    /** {@code API_KEY (ci-key)}, or just the channel when there is no key name. */
+    private static String via(UserActivityLog row) {
+        if (row.getVia() == null) return null;
+        return row.getViaName() == null ? row.getVia().name() : row.getVia().name() + " (" + row.getViaName() + ")";
+    }
+
+    /** {@code Field: before → after; …}. */
+    private static String changes(List<FieldChange> changes) {
+        if (changes == null) return null;
+        return String.join("; ", changes.stream()
+                .map(c -> c.field() + ": " + blank(c.before()) + " → " + blank(c.after()))
+                .toList());
+    }
+
+    private static String blank(String value) {
+        return value == null ? "" : value;
     }
 
     // ── Retention ─────────────────────────────────────────────────────────────
@@ -184,6 +263,7 @@ public class AuditLogController {
 
     @PutMapping("/retention")
     @RequiresPermission(Permission.CONFIG_WRITE)
+    @LogActivity(type = "log retention", verb = "changed")
     @Operation(summary = "Change log retention",
             description = "Sets how many days logs are kept. Values outside the allowed range are rejected "
                     + "with 400 and the current value is left alone.")
