@@ -58,7 +58,7 @@ class AiProviderDefaultTest {
                 mock(EncryptionService.class), new ObjectMapper(), runner);
         rows.add(AiProviderConfig.builder().id("openai").name("OpenAI").providerType(AiProviderType.OPENAI)
                 .enabled(true).models(new ArrayList<>(List.of("gpt"))).defaultModel("gpt").build());
-        rows.add(AiProviderConfig.builder().id("copilot").name("Copilot").providerType(AiProviderType.DELEGATED)
+        rows.add(AiProviderConfig.builder().id("delegated").name("Delegated").providerType(AiProviderType.DELEGATED)
                 .delegateKey("k").enabled(true).models(new ArrayList<>()).build());
         rows.add(AiProviderConfig.builder().id("off").name("Off").providerType(AiProviderType.OPENAI)
                 .enabled(false).models(new ArrayList<>()).build());
@@ -74,14 +74,14 @@ class AiProviderDefaultTest {
 
     @Test
     void makeDefault_MarksOne_AndMovingItClearsThePrevious() {
-        AiProviderConfigDto dto = service.makeDefault("copilot");
+        AiProviderConfigDto dto = service.makeDefault("delegated");
         assertThat(dto.isDefaultProvider()).isTrue();
-        assertThat(row("copilot").orElseThrow().isDefaultProvider()).isTrue();
+        assertThat(row("delegated").orElseThrow().isDefaultProvider()).isTrue();
         assertThat(defaults()).isEqualTo(1);
 
         service.makeDefault("openai");
         assertThat(row("openai").orElseThrow().isDefaultProvider()).isTrue();
-        assertThat(row("copilot").orElseThrow().isDefaultProvider()).isFalse();
+        assertThat(row("delegated").orElseThrow().isDefaultProvider()).isFalse();
         assertThat(defaults()).isEqualTo(1);
 
         // idempotent
@@ -91,7 +91,7 @@ class AiProviderDefaultTest {
 
     @Test
     void makeDefault_LocksEveryProviderRow_SoConcurrentCallsCantLeaveTwoDefaults() {
-        service.makeDefault("copilot");
+        service.makeDefault("delegated");
 
         verify(repository).findAllForUpdate();
         verify(repository, never()).findAll();
@@ -100,12 +100,12 @@ class AiProviderDefaultTest {
     @Test
     void makeDefault_RepairsSeveralDefaults() {
         row("openai").orElseThrow().setDefaultProvider(true);
-        row("copilot").orElseThrow().setDefaultProvider(true);
+        row("delegated").orElseThrow().setDefaultProvider(true);
 
-        service.makeDefault("copilot");
+        service.makeDefault("delegated");
 
         assertThat(defaults()).isEqualTo(1);
-        assertThat(row("copilot").orElseThrow().isDefaultProvider()).isTrue();
+        assertThat(row("delegated").orElseThrow().isDefaultProvider()).isTrue();
     }
 
     @Test
@@ -118,22 +118,22 @@ class AiProviderDefaultTest {
 
     @Test
     void clearDefault_LeavesNoDefault() {
-        service.makeDefault("copilot");
-        assertThat(service.clearDefault("copilot").isDefaultProvider()).isFalse();
+        service.makeDefault("delegated");
+        assertThat(service.clearDefault("delegated").isDefaultProvider()).isFalse();
         assertThat(defaults()).isZero();
         // clearing a provider that isn't the default changes nothing
         service.makeDefault("openai");
-        service.clearDefault("copilot");
+        service.clearDefault("delegated");
         assertThat(row("openai").orElseThrow().isDefaultProvider()).isTrue();
     }
 
     @Test
     void disablingTheDefault_ClearsIt() {
-        service.makeDefault("copilot");
+        service.makeDefault("delegated");
         SaveAiProviderConfigRequest disable = new SaveAiProviderConfigRequest();
         disable.setEnabled(false);
 
-        AiProviderConfigDto dto = service.updateProvider("copilot", disable);
+        AiProviderConfigDto dto = service.updateProvider("delegated", disable);
 
         assertThat(dto.isDefaultProvider()).isFalse();
         assertThat(defaults()).isZero();
@@ -143,5 +143,40 @@ class AiProviderDefaultTest {
     void newProviders_AreNotDefault() {
         assertThat(rows).noneMatch(AiProviderConfig::isDefaultProvider);
         assertThat(AiProviderConfig.builder().build().isDefaultProvider()).isFalse();
+    }
+
+    // ---------------------------------------------------------------- base URL
+
+    @Test
+    void save_RejectsABaseUrlTheServerMustNotCall() {
+        for (String bad : List.of("http://169.254.169.254/latest/meta-data", "file:///etc/passwd",
+                "https://user:pw@example.com/v1", "https://example.com/v1?x=1", "http://metadata.google.internal")) {
+            SaveAiProviderConfigRequest change = new SaveAiProviderConfigRequest();
+            change.setBaseUrl(bad);
+            assertThatThrownBy(() -> service.updateProvider("openai", change))
+                    .as(bad).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Base URL");
+        }
+    }
+
+    @Test
+    void save_KeepsPrivateAndLoopbackHostsForSelfHostedModels() {
+        for (String ok : List.of("http://localhost:11434/v1", "http://10.0.0.5:8000", "https://api.openai.com/v1",
+                "http://ollama_host:11434/v1/", "http://[::1]:11434")) {
+            SaveAiProviderConfigRequest change = new SaveAiProviderConfigRequest();
+            change.setBaseUrl(ok);
+            assertThat(service.updateProvider("openai", change).getBaseUrl()).as(ok).startsWith("http");
+        }
+    }
+
+    @Test
+    void test_RefusesAMetadataAddressWithoutCallingIt() {
+        com.faction.clientportal.dto.TestAiProviderRequest request = new com.faction.clientportal.dto.TestAiProviderRequest();
+        request.setProviderType(AiProviderType.OPENAI_COMPATIBLE);
+        request.setBaseUrl("http://169.254.169.254/latest");
+
+        TestAiProviderResponse response = service.testProvider(request, "admin");
+
+        assertThat(response.isSuccess()).isFalse();
+        assertThat(response.getMessage()).contains("metadata");
     }
 }

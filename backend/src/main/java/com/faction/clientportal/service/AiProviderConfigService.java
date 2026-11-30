@@ -12,6 +12,7 @@ import com.faction.clientportal.edition.EditionPolicy;
 import com.faction.clientportal.edition.Quota;
 import com.faction.clientportal.edition.QuotaUsageService;
 import com.faction.clientportal.repository.AiProviderConfigRepository;
+import com.faction.clientportal.service.ai.AiBaseUrl;
 import com.faction.clientportal.service.ai.DelegatedAiRunner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -133,7 +134,12 @@ public class AiProviderConfigService {
         if (request.getName() != null && !request.getName().isBlank()) config.setName(request.getName().trim());
         if (request.getProviderType() != null) config.setProviderType(request.getProviderType());
         if (request.getBaseUrl() != null) {
-            config.setBaseUrl(request.getBaseUrl().isBlank() ? null : trimTrailingSlash(request.getBaseUrl().trim()));
+            String baseUrl = request.getBaseUrl().isBlank() ? null : trimTrailingSlash(request.getBaseUrl().trim());
+            if (baseUrl != null) {
+                String problem = AiBaseUrl.problem(baseUrl);
+                if (problem != null) throw new IllegalArgumentException(problem);
+            }
+            config.setBaseUrl(baseUrl);
         }
         if (request.getApiVersion() != null) {
             config.setApiVersion(request.getApiVersion().isBlank() ? null : request.getApiVersion().trim());
@@ -237,6 +243,14 @@ public class AiProviderConfigService {
                     .success(false).message("Base URL is required for " + type + " providers.").build();
         }
         baseUrl = trimTrailingSlash(baseUrl.trim());
+        // The server makes this request itself: only a plain http(s) address, never a metadata endpoint.
+        String problem = AiBaseUrl.problem(baseUrl);
+        if (problem != null || !baseUrl.matches(AiBaseUrl.PATTERN)) {
+            return TestAiProviderResponse.builder()
+                    .success(false)
+                    .message(problem != null ? problem : "Base URL is not a valid http or https address.")
+                    .build();
+        }
 
         String url;
         HttpHeaders headers = new HttpHeaders();

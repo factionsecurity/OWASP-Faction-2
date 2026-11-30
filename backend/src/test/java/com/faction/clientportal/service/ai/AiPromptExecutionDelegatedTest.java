@@ -370,8 +370,8 @@ class AiPromptExecutionDelegatedTest {
     }
 
     /** Named after OpenAI on purpose: neither the default-model rule nor name order would ever pick it. */
-    private AiProviderConfig copilot(boolean isDefault) {
-        return AiProviderConfig.builder().id("p-copilot").name("Zz Copilot").providerType(AiProviderType.DELEGATED)
+    private AiProviderConfig delegatedProvider(boolean isDefault) {
+        return AiProviderConfig.builder().id("p-delegated").name("Zz Delegated").providerType(AiProviderType.DELEGATED)
                 .delegateKey("k").enabled(true).defaultProvider(isDefault).build();
     }
 
@@ -391,7 +391,7 @@ class AiPromptExecutionDelegatedTest {
 
     @Test
     void explicitDefault_DelegatedWinsOverProviderWithDefaultModel_ForAskAndSuggestTitle() {
-        when(providers.findAll()).thenReturn(List.of(openAiWithDefaultModel(), copilot(true)));
+        when(providers.findAll()).thenReturn(List.of(openAiWithDefaultModel(), delegatedProvider(true)));
 
         AiGenerationResponse asked = service.ask(askRequest(), auth);
         assertThat(asked.isSuccess()).isTrue();
@@ -422,14 +422,14 @@ class AiPromptExecutionDelegatedTest {
     @Test
     void noExplicitDefault_ImplicitRuleUnchanged() {
         // a provider with a default model beats a delegated one, whatever the names
-        when(providers.findAll()).thenReturn(List.of(openAiWithDefaultModel(), copilot(false)));
+        when(providers.findAll()).thenReturn(List.of(openAiWithDefaultModel(), delegatedProvider(false)));
         when(chatClient.chat(any(), any(), eq("gpt"), any(), any(), any()))
                 .thenReturn(new AiChatResponse("<p>openai</p>", null));
         assertThat(service.ask(askRequest(), auth).getContent()).isEqualTo("<p>openai</p>");
         assertThat(runnerCalls).isZero();
 
         // with no default model anywhere: the first enabled provider by name
-        AiProviderConfig delegatedFirst = AiProviderConfig.builder().id("p-d").name("Aa Copilot")
+        AiProviderConfig delegatedFirst = AiProviderConfig.builder().id("p-d").name("Aa Delegated")
                 .providerType(AiProviderType.DELEGATED).delegateKey("k").enabled(true).build();
         AiProviderConfig noModel = AiProviderConfig.builder().id("p-n").name("Bb OpenAI")
                 .providerType(AiProviderType.OPENAI).enabled(true).models(List.of("m")).build();
@@ -440,7 +440,7 @@ class AiPromptExecutionDelegatedTest {
 
     @Test
     void explicitDefault_Disabled_IsIgnored() {
-        AiProviderConfig disabledDefault = copilot(true);
+        AiProviderConfig disabledDefault = delegatedProvider(true);
         disabledDefault.setEnabled(false);
         when(providers.findAll()).thenReturn(List.of(openAiWithDefaultModel(), disabledDefault));
         when(chatClient.chat(any(), any(), eq("gpt"), any(), any(), any()))
