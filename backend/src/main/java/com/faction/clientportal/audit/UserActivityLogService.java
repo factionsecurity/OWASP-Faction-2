@@ -140,7 +140,17 @@ public class UserActivityLogService {
 
     /** Stores one row in its own transaction. Never throws. */
     public void write(ActivityEntry entry) {
+        write(entry, null);
+    }
+
+    /**
+     * {@link #write(ActivityEntry)}, with the summary ending on how the change was made when no
+     * {@code via} says it — {@code alice created user "alice" through single sign-on}. Never throws.
+     */
+    public void write(ActivityEntry entry, String how) {
         try {
+            String summary = summary(entry);
+            if (how != null && !how.isBlank()) summary = summary + " " + how.strip();
             UserActivityLog row = UserActivityLog.builder()
                     .createdAt(LocalDateTime.now(ZoneOffset.UTC))
                     .actorId(truncate(entry.actorId(), MAX_SHORT))
@@ -153,7 +163,7 @@ public class UserActivityLogService {
                     .recordId(truncate(entry.recordId(), MAX_SHORT))
                     .recordName(truncate(entry.recordName(), MAX_NAME))
                     .context(truncate(entry.context(), MAX_CONTEXT))
-                    .summary(truncate(summary(entry), MAX_SUMMARY))
+                    .summary(truncate(summary, MAX_SUMMARY))
                     .changes(capped(entry.changes()))
                     .ipAddress(truncate(entry.ipAddress(), ClientInfo.MAX_IP))
                     .build();

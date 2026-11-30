@@ -375,6 +375,18 @@ class UserActivityLogTest extends TestContainersConfig {
                 assertThat(row.getChanges()).containsExactly(new FieldChange("Status", "Open", "Closed")));
     }
 
+    @Test
+    void writeCanSayHowTheChangeWasMade() {
+        service.write(new ActivityEntry("u1", "alice@acme.com", UserActivityLog.Via.WEB, null, null, "created",
+                "user", "u1", "alice@acme.com", null, List.of(), "10.0.0.1"), "through single sign-on");
+        service.write(new ActivityEntry(null, "bob", UserActivityLog.Via.WEB, null, null, "updated",
+                "user", "u2", "bob", null, List.of(), "10.0.0.1"), "  ");
+
+        assertThat(logs.findAll()).extracting(UserActivityLog::getSummary).containsExactlyInAnyOrder(
+                "alice@acme.com created user \"alice@acme.com\" through single sign-on",
+                "bob updated user \"bob\"");
+    }
+
     // ── reading ──────────────────────────────────────────────────────────────
 
     @Test
