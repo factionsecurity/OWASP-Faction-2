@@ -240,4 +240,13 @@ class RetestActivityLogServiceTest extends TestContainersConfig {
         assertThat(byApplication.get("Bare App").getApplicationPrimaryHost()).isNull();
         assertThat(byApplication.get("Bare App").getApplicationHostCount()).isNull();
     }
+
+    @Test
+    void rows_NeverLookUpHostsSeparately() {
+        // The page's applications are already loaded to name them; the host summary comes from
+        // those, so the service holds no lookup that could add a query per page.
+        assertThat(java.util.Arrays.stream(RetestActivityLogService.class.getDeclaredFields())
+                .map(java.lang.reflect.Field::getType))
+                .doesNotContain(ApplicationHostLookup.class);
+    }
 }

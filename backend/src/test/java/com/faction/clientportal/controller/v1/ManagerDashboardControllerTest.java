@@ -69,6 +69,9 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
     private com.faction.clientportal.repository.ApplicationRepository applicationRepository;
 
     @Autowired
+    private com.faction.clientportal.service.AssessmentService assessmentService;
+
+    @Autowired
     private AssessmentWorkflowRepository workflowRepository;
 
     private String managerToken;
@@ -699,5 +702,33 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .value(contains(2)))
                 .andExpect(jsonPath("$.data.completedByAssessor[?(@.assessorName == 'Red Assessor')].count")
                         .value(contains(1)));
+    }
+
+    @Test
+    void rows_LookUpTheHostsOncePerPage() throws Exception {
+        // The dashboard copies the host summary from the assessment rows, which look it up once
+        // for the whole page; the dashboard itself holds no lookup.
+        org.assertj.core.api.Assertions.assertThat(java.util.Arrays.stream(
+                        com.faction.clientportal.service.ManagerDashboardService.class.getDeclaredFields())
+                .map(java.lang.reflect.Field::getType))
+                .doesNotContain(com.faction.clientportal.service.ApplicationHostLookup.class);
+
+        com.faction.clientportal.service.AssessmentService target =
+                org.springframework.test.util.AopTestUtils.getUltimateTargetObject(assessmentService);
+        var realLookup = (com.faction.clientportal.service.ApplicationHostLookup)
+                org.springframework.test.util.ReflectionTestUtils.getField(target, "applicationHostLookup");
+        var lookup = org.mockito.Mockito.spy(realLookup);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "applicationHostLookup", lookup);
+        try {
+            mockMvc.perform(get("/api/v1/manager-dashboard/assessments")
+                            .header("Authorization", "Bearer " + managerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(greaterThanOrEqualTo(2)));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(target, "applicationHostLookup", realLookup);
+        }
+        org.mockito.Mockito.verify(lookup, org.mockito.Mockito.times(1))
+                .forApplications(org.mockito.ArgumentMatchers.anyCollection());
+        org.mockito.Mockito.verifyNoMoreInteractions(lookup);
     }
 }
