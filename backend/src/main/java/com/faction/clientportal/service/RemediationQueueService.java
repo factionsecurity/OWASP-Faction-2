@@ -45,7 +45,6 @@ public class RemediationQueueService {
     private final VulnerabilityRepository vulnerabilityRepository;
     private final RetestRepository retestRepository;
     private final VulnerabilityScopeResolver scopeResolver;
-    private final ApplicationHostLookup applicationHostLookup;
 
     /**
      * The nav badge number for this caller: the rows of their queue, scoped exactly as {@link #list}
@@ -283,11 +282,7 @@ public class RemediationQueueService {
     }
 
     private List<RemediationRowDto> toDtos(List<RemediationDueRow> rows) {
-        // One lookup for every application on the page, not one per row.
-        var hostsByApplication = applicationHostLookup.forApplications(
-                rows.stream().map(RemediationDueRow::applicationId).toList());
         return rows.stream().map(r -> {
-            var hosts = r.applicationId() == null ? null : hostsByApplication.get(r.applicationId());
             boolean isVuln = "VULNERABILITY".equals(r.rowType());
             return RemediationRowDto.builder()
                     .key((isVuln ? "vuln-" : "retest-") + r.rowId())
@@ -300,8 +295,6 @@ public class RemediationQueueService {
                     .workflowId(r.workflowId() == null ? AssessmentWorkflow.DEFAULT_ID : r.workflowId())
                     .applicationId(r.applicationId())
                     .applicationName(r.applicationName())
-                    .applicationPrimaryHost(hosts == null ? null : hosts.primary())
-                    .applicationHostCount(hosts == null ? null : hosts.count())
                     .organizationId(r.organizationId())
                     .organizationName(r.organizationName())
                     .dueDate(r.dueDate())

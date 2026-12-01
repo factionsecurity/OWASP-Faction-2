@@ -69,7 +69,6 @@ public class AssessmentService {
     private final WorkflowCatalogService workflowCatalogService;
     private final AssessmentWorkflowMoveService workflowMoveService;
     private final UnavailabilitySource unavailabilitySource;
-    private final ApplicationHostLookup applicationHostLookup;
 
     /**
      * Create a new assessment from a report template.
@@ -79,7 +78,7 @@ public class AssessmentService {
         WorkflowCatalog catalog = workflowCatalogService.load();
         Assessment saved = persistNewAssessment(request, userId, catalog);
         announceNewAssessment(saved, true);
-        return withHostSummary(migrateAndConvertToDto(saved, catalog));
+        return migrateAndConvertToDto(saved, catalog);
     }
 
     /**
@@ -674,7 +673,7 @@ public class AssessmentService {
                     updatedAssessment, previousStatus);
         }
 
-        return withHostSummary(migrateAndConvertToDto(updatedAssessment, catalog));
+        return migrateAndConvertToDto(updatedAssessment, catalog);
     }
 
     /**
@@ -740,7 +739,7 @@ public class AssessmentService {
         syncFieldDefinitionsIfNeeded(assessment);
         WorkflowCatalog catalog = workflowCatalogService.load();
         applyDateTransitionIfNeeded(assessment, catalog.forAssessment(assessment));
-        return withHostSummary(migrateAndConvertToDto(assessment, catalog));
+        return migrateAndConvertToDto(assessment, catalog);
     }
 
     /**
@@ -934,7 +933,7 @@ public class AssessmentService {
         }
 
         WorkflowCatalog catalog = workflowCatalogService.load();
-        return toDtoPage(assessments, catalog);
+        return assessments.map(a -> migrateAndConvertToDto(a, catalog));
     }
 
     /**
@@ -1040,48 +1039,6 @@ public class AssessmentService {
         Pageable pageable,
         Authentication authentication
     ) {
-        return searchAssessmentsAdvanced(search, applicationId, applicationIds, organizationId,
-                assessmentTypeId, assessmentTypeIds, assessorId, status, statuses, openSurveysOnly,
-                startDateFrom, startDateTo, endDateFrom, endDateTo, completedDateFrom, completedDateTo,
-                activityFrom, activityTo, pastDue, showCompleted, onlyCompleted, assignedToMe, currentUserId,
-                teamId, campaignId, severities, pageable, authentication, true);
-    }
-
-    /**
-     * As above; {@code withHostSummaries} false leaves out the applications' primary host and entry
-     * count, for callers that never show them (dashboard stats, exports), so they make no lookup.
-     */
-    public Page<AssessmentDto> searchAssessmentsAdvanced(
-        String search,
-        String applicationId,
-        Collection<String> applicationIds,
-        String organizationId,
-        String assessmentTypeId,
-        Collection<String> assessmentTypeIds,
-        String assessorId,
-        String status,
-        Collection<String> statuses,
-        Boolean openSurveysOnly,
-        LocalDateTime startDateFrom,
-        LocalDateTime startDateTo,
-        LocalDateTime endDateFrom,
-        LocalDateTime endDateTo,
-        LocalDateTime completedDateFrom,
-        LocalDateTime completedDateTo,
-        LocalDateTime activityFrom,
-        LocalDateTime activityTo,
-        Boolean pastDue,
-        Boolean showCompleted,
-        Boolean onlyCompleted,
-        Boolean assignedToMe,
-        String currentUserId,
-        String teamId,
-        String campaignId,
-        List<VulnerabilitySeverity> severities,
-        Pageable pageable,
-        Authentication authentication,
-        boolean withHostSummaries
-    ) {
         // Force-scope the result set to what the caller may read. The tiers are resolved centrally
         // (AccessScopeService#resolveAssessmentScope) and applied here as mandatory query filters —
         // an org-scoped caller can never query another org, and a team- or assigned-scoped pentester
@@ -1178,7 +1135,9 @@ public class AssessmentService {
 
         Page<Assessment> page = assessmentRepository.searchAdvanced(criteria, pageable);
 
-        List<AssessmentDto> dtos = toDtos(page.getContent(), catalog, withHostSummaries);
+        List<AssessmentDto> dtos = page.getContent().stream()
+                .map(a -> migrateAndConvertToDto(a, catalog))
+                .collect(Collectors.toList());
 
         return new PageImpl<>(dtos, pageable, page.getTotalElements());
     }
@@ -1323,7 +1282,8 @@ public class AssessmentService {
         }
         WorkflowCatalog catalog = workflowCatalogService.load();
         if (scope.unrestricted()) {
-            return toDtoPage(assessmentRepository.findByApplicationIdAndDeletedAtIsNull(applicationId, pageable), catalog);
+            return assessmentRepository.findByApplicationIdAndDeletedAtIsNull(applicationId, pageable)
+                    .map(a -> migrateAndConvertToDto(a, catalog));
         }
         var criteria = AssessmentSearchCriteria.builder()
                 .applicationId(applicationId)
@@ -1335,7 +1295,7 @@ public class AssessmentService {
                 .now(LocalDateTime.now())
                 .build();
         Page<Assessment> page = assessmentRepository.searchAdvanced(criteria, pageable);
-        return new PageImpl<>(toDtos(page.getContent(), catalog),
+        return new PageImpl<>(page.getContent().stream().map(a -> migrateAndConvertToDto(a, catalog)).toList(),
                 pageable, page.getTotalElements());
     }
 
@@ -1577,11 +1537,11 @@ public class AssessmentService {
                     .filter(scope::permits)
                     .collect(Collectors.toList());
             return new PageImpl<>(
-                    toDtos(filtered, catalog),
+                    filtered.stream().map(a -> migrateAndConvertToDto(a, catalog)).collect(Collectors.toList()),
                     pageable, filtered.size());
         }
         Page<Assessment> assessments = assessmentRepository.findByDateRange(startDate, endDate, pageable);
-        return toDtoPage(assessments, catalog);
+        return assessments.map(a -> migrateAndConvertToDto(a, catalog));
     }
 
     /**
@@ -1611,8 +1571,9 @@ public class AssessmentService {
             }
 
             WorkflowCatalog catalog = workflowCatalogService.load();
-            // A conflict warning names assessments only, so it needs no host lookup.
-            return toDtos(conflicts, catalog, false);
+            return conflicts.stream()
+                .map(a -> migrateAndConvertToDto(a, catalog))
+                .collect(Collectors.toList());
         } catch (JsonProcessingException e) {
             log.error("Failed to serialize assessor IDs", e);
             return Collections.emptyList();
@@ -1754,44 +1715,6 @@ public class AssessmentService {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
-    }
-
-    /** Converts a page's assessments, then adds the applications' host summaries with one lookup. */
-    private List<AssessmentDto> toDtos(List<Assessment> assessments, WorkflowCatalog catalog) {
-        return toDtos(assessments, catalog, true);
-    }
-
-    private List<AssessmentDto> toDtos(List<Assessment> assessments, WorkflowCatalog catalog,
-                                       boolean withHostSummaries) {
-        List<AssessmentDto> dtos = assessments.stream()
-                .map(a -> migrateAndConvertToDto(a, catalog))
-                .collect(Collectors.toList());
-        if (withHostSummaries) {
-            addHostSummaries(dtos);
-        }
-        return dtos;
-    }
-
-    private Page<AssessmentDto> toDtoPage(Page<Assessment> page, WorkflowCatalog catalog) {
-        return new PageImpl<>(toDtos(page.getContent(), catalog), page.getPageable(), page.getTotalElements());
-    }
-
-    private AssessmentDto withHostSummary(AssessmentDto dto) {
-        addHostSummaries(List.of(dto));
-        return dto;
-    }
-
-    /** Fills each row's primary host and entry count; one lookup for all the applications on the page. */
-    private void addHostSummaries(List<AssessmentDto> dtos) {
-        var summaries = applicationHostLookup.forApplications(
-                dtos.stream().map(AssessmentDto::getApplicationId).toList());
-        for (AssessmentDto dto : dtos) {
-            var summary = dto.getApplicationId() == null ? null : summaries.get(dto.getApplicationId());
-            if (summary != null) {
-                dto.setApplicationPrimaryHost(summary.primary());
-                dto.setApplicationHostCount(summary.count());
-            }
-        }
     }
 
     /**

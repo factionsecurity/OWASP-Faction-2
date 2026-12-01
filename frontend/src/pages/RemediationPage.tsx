@@ -1,4 +1,3 @@
-import ApplicationHost from '../components/ApplicationHost';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarRange, Download, Eye, Pencil, Trash2, XCircle, AlertTriangle } from 'lucide-react';
@@ -484,12 +483,7 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
     {
       header: 'Application',
       sortKey: 'applicationName',
-      render: r => (
-        <div>
-          <div>{r.applicationName || '—'}</div>
-          <ApplicationHost muted primary={r.applicationPrimaryHost} count={r.applicationHostCount} />
-        </div>
-      ),
+      render: r => r.applicationName || '—',
     },
     {
       header: organizationSingular,

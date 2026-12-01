@@ -30,7 +30,6 @@ import type {
   Team,
   User,
 } from '../types';
-import ApplicationHost from '../components/ApplicationHost';
 
 // Flattened assessment row: the assessment plus its assessors' team names
 type AssessmentRow = Assessment & { teamNames: string[] };
@@ -484,7 +483,6 @@ export default function ManagerDashboard() {
       render: (row) => (
         <div>
           <div>{row.appId || '-'}</div>
-          <ApplicationHost muted primary={row.applicationPrimaryHost} count={row.applicationHostCount} />
           {row.isPastDue && (
             <Badge variant="danger" size="sm">
               <AlertCircle size={12} style={{ marginRight: '0.25rem' }} />

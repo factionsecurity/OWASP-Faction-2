@@ -168,15 +168,4 @@ public interface ApplicationRepository extends JpaRepository<Application, String
     List<Application> findByAssignedUsersUserId(String userId);
 
     List<Application> findByOrganizationIdIn(java.util.Collection<String> organizationIds);
-
-    /** Just an application's id and address list: what a table row needs to show its primary host. */
-    interface UrlsView {
-        String getId();
-
-        List<com.faction.clientportal.model.ApplicationUrl> getUrls();
-    }
-
-    /** The address lists of the given applications in one query, without loading whole applications. */
-    @Query("SELECT a.id AS id, a.urls AS urls FROM Application a WHERE a.id IN :ids")
-    List<UrlsView> findUrlsByIdIn(@org.springframework.data.repository.query.Param("ids") java.util.Collection<String> ids);
 }

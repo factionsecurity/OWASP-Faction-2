@@ -24,8 +24,6 @@ import com.faction.clientportal.security.RequiresPermissionAuthorizationManager;
 import com.faction.clientportal.testsupport.TestWorkflows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentMatchers;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
@@ -36,8 +34,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.util.AopTestUtils;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -1027,53 +1023,5 @@ class RemediationQueueListTest extends TestContainersConfig {
         List<GrantedAuthority> granted = Arrays.stream(authorities)
                 .map(a -> (GrantedAuthority) new SimpleGrantedAuthority(a)).toList();
         return new UsernamePasswordAuthenticationToken(username, null, granted);
-    }
-
-    @Test
-    void rows_CarryTheApplicationsPrimaryHostAndCount() {
-        var withHosts = application(orgId, "Hosted App");
-        withHosts.setUrls(new java.util.ArrayList<>(List.of(
-                new com.faction.clientportal.model.ApplicationUrl("a.example.com", null, true),
-                new com.faction.clientportal.model.ApplicationUrl("billing01", null, false))));
-        applicationRepository.save(withHosts);
-        var hostedAssessment = assessment(orgId, withHosts.getId(), "Hosted Pentest");
-        vuln("OnDefaultApp", VulnerabilitySeverity.CRITICAL, 10);
-        vulnBuilder("OnHostedApp", VulnerabilitySeverity.CRITICAL, 10).assessment(hostedAssessment).save();
-
-        var rows = list();
-
-        assertThat(row(rows, "OnHostedApp").getApplicationPrimaryHost()).isEqualTo("a.example.com");
-        assertThat(row(rows, "OnHostedApp").getApplicationHostCount()).isEqualTo(2);
-        assertThat(row(rows, "OnDefaultApp").getApplicationPrimaryHost()).isNull();
-        assertThat(row(rows, "OnDefaultApp").getApplicationHostCount()).isNull();
-    }
-
-    @Test
-    void rows_LookUpTheHostsOncePerPage() {
-        // Rows on three applications, vulnerabilities and a retest alike.
-        var second = application(orgId, "Second App");
-        var third = application(orgId, "Third App");
-        vuln("OnDefaultApp", VulnerabilitySeverity.CRITICAL, 10);
-        vulnBuilder("OnSecondApp", VulnerabilitySeverity.CRITICAL, 10)
-                .assessment(assessment(orgId, second.getId(), "Second Pentest")).save();
-        vulnBuilder("OnThirdApp", VulnerabilitySeverity.CRITICAL, 10)
-                .assessment(assessment(orgId, third.getId(), "Third Pentest")).save();
-        retest("RetestOnDefaultApp", "IN_PROGRESS", -10, -5);
-
-        RemediationQueueService target = AopTestUtils.getUltimateTargetObject(service);
-        var realLookup = (ApplicationHostLookup) ReflectionTestUtils.getField(target, "applicationHostLookup");
-        var lookup = Mockito.spy(realLookup);
-        ReflectionTestUtils.setField(target, "applicationHostLookup", lookup);
-        List<RemediationRowDto> rows;
-        try {
-            rows = list();
-        } finally {
-            ReflectionTestUtils.setField(target, "applicationHostLookup", realLookup);
-        }
-
-        assertThat(rows).hasSize(4);
-        Mockito.verify(lookup, Mockito.times(1)).forApplications(
-                ArgumentMatchers.argThat(ids -> ids.containsAll(List.of(appId, second.getId(), third.getId()))));
-        Mockito.verifyNoMoreInteractions(lookup);
     }
 }

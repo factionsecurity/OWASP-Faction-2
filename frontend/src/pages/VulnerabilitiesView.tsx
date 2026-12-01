@@ -1,4 +1,3 @@
-import ApplicationHost from '../components/ApplicationHost';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
@@ -431,12 +430,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         return <Badge variant={variant}>{v.exceptionState}</Badge>;
       },
     },
-    { header: 'Application', sortKey: 'applicationName', render: (v) => (
-      <div>
-        <div>{v.applicationName || '-'}</div>
-        <ApplicationHost muted primary={v.applicationPrimaryHost} count={v.applicationHostCount} />
-      </div>
-    ) },
+    { header: 'Application', sortKey: 'applicationName', render: (v) => <span>{v.applicationName || '-'}</span> },
     { header: 'Assessment', sortKey: 'assessmentName', render: (v) => <span>{v.assessmentName || '-'}</span> },
     { header: organizationSingular, sortKey: 'organizationName', render: (v) => <span>{v.organizationName || '-'}</span> },
     { header: 'Opened', sortKey: 'openedAt', render: (v) => v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-' },

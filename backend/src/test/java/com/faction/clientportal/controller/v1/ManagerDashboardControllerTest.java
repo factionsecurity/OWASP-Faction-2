@@ -66,12 +66,6 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
     private JwtService jwtService;
 
     @Autowired
-    private com.faction.clientportal.repository.ApplicationRepository applicationRepository;
-
-    @Autowired
-    private com.faction.clientportal.service.AssessmentService assessmentService;
-
-    @Autowired
     private AssessmentWorkflowRepository workflowRepository;
 
     private String managerToken;
@@ -269,29 +263,6 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2));
-    }
-
-    @Test
-    void rows_CarryTheApplicationsPrimaryHostAndCount() throws Exception {
-        var app = applicationRepository.save(com.faction.clientportal.model.Application.builder()
-                .name("MD Hosted App")
-                .urls(new java.util.ArrayList<>(List.of(
-                        new com.faction.clientportal.model.ApplicationUrl("a.example.com", null, true),
-                        new com.faction.clientportal.model.ApplicationUrl("billing01", null, false))))
-                .build());
-        redCompleted.setApplicationId(app.getId());
-        assessmentRepository.save(redCompleted);
-
-        String redRow = "$.data[?(@.assessment.name=='Red Completed Assessment')]";
-        String blueRow = "$.data[?(@.assessment.name=='" + blueDraft.getName() + "')]";
-        mockMvc.perform(get("/api/v1/manager-dashboard/assessments")
-                        .header("Authorization", "Bearer " + managerToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath(redRow + ".applicationPrimaryHost").value(contains("a.example.com")))
-                .andExpect(jsonPath(redRow + ".applicationHostCount").value(contains(2)))
-                .andExpect(jsonPath(redRow + ".assessment.applicationPrimaryHost").value(contains("a.example.com")))
-                .andExpect(jsonPath(blueRow + ".applicationPrimaryHost").value(contains((Object) null)))
-                .andExpect(jsonPath(blueRow + ".applicationHostCount").value(contains((Object) null)));
     }
 
     @Test
@@ -702,59 +673,5 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .value(contains(2)))
                 .andExpect(jsonPath("$.data.completedByAssessor[?(@.assessorName == 'Red Assessor')].count")
                         .value(contains(1)));
-    }
-
-    @Test
-    void rows_LookUpTheHostsOncePerPage() throws Exception {
-        // The dashboard copies the host summary from the assessment rows, which look it up once
-        // for the whole page; the dashboard itself holds no lookup.
-        org.assertj.core.api.Assertions.assertThat(java.util.Arrays.stream(
-                        com.faction.clientportal.service.ManagerDashboardService.class.getDeclaredFields())
-                .map(java.lang.reflect.Field::getType))
-                .doesNotContain(com.faction.clientportal.service.ApplicationHostLookup.class);
-
-        var lookup = withSpiedHostLookup(() -> mockMvc.perform(get("/api/v1/manager-dashboard/assessments")
-                        .header("Authorization", "Bearer " + managerToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(greaterThanOrEqualTo(2))));
-        org.mockito.Mockito.verify(lookup, org.mockito.Mockito.times(1))
-                .forApplications(org.mockito.ArgumentMatchers.anyCollection());
-        org.mockito.Mockito.verifyNoMoreInteractions(lookup);
-    }
-
-    @Test
-    void statsExportsAndVulnerabilities_MakeNoHostLookup() throws Exception {
-        // None of these show an application's hosts, so none may pay for the lookup.
-        for (String path : List.of("/api/v1/manager-dashboard/stats",
-                "/api/v1/manager-dashboard/vulnerabilities",
-                "/api/v1/manager-dashboard/export/assessments.csv",
-                "/api/v1/manager-dashboard/export/vulnerabilities.csv")) {
-            var lookup = withSpiedHostLookup(() -> mockMvc.perform(get(path)
-                            .header("Authorization", "Bearer " + managerToken))
-                    .andExpect(status().isOk()));
-            org.mockito.Mockito.verify(lookup, org.mockito.Mockito.never())
-                    .forApplications(org.mockito.ArgumentMatchers.anyCollection());
-        }
-    }
-
-    /** Runs the request with a spy in place of the assessment service's host lookup, and returns the spy. */
-    private com.faction.clientportal.service.ApplicationHostLookup withSpiedHostLookup(
-            org.junit.jupiter.api.function.Executable request) throws Exception {
-        com.faction.clientportal.service.AssessmentService target =
-                org.springframework.test.util.AopTestUtils.getUltimateTargetObject(assessmentService);
-        var realLookup = (com.faction.clientportal.service.ApplicationHostLookup)
-                org.springframework.test.util.ReflectionTestUtils.getField(target, "applicationHostLookup");
-        var lookup = org.mockito.Mockito.spy(realLookup);
-        org.springframework.test.util.ReflectionTestUtils.setField(target, "applicationHostLookup", lookup);
-        try {
-            request.execute();
-        } catch (Exception | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            throw new IllegalStateException(t);
-        } finally {
-            org.springframework.test.util.ReflectionTestUtils.setField(target, "applicationHostLookup", realLookup);
-        }
-        return lookup;
     }
 }

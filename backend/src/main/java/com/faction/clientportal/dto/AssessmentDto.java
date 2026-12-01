@@ -28,11 +28,6 @@ public class AssessmentDto {
     private String applicationId;
     private String appId; // Human-readable application id, for frontend display
     private String applicationName; // Display name for frontend
-
-    /** The application's primary address (URL or host name); null when it has none. */
-    private String applicationPrimaryHost;
-    /** How many addresses the application lists; null when it has none. */
-    private Integer applicationHostCount;
     private String assessmentTypeId;
     /** The assessment's workflow; judge its status against this workflow's statuses. */
     private String workflowId;

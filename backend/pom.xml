@@ -22,8 +22,6 @@
         <java.version>25</java.version>
         <jjwt.version>0.12.5</jjwt.version>
         <springdoc.version>2.8.9</springdoc.version>
-        <!-- JUnit tags left out of every test run unless asked for (see the tagged-tests profile). -->
-        <surefire.excludedGroups>performance</surefire.excludedGroups>
     </properties>
 
     <dependencies>
@@ -326,8 +324,6 @@
                 <configuration>
                     <!-- Run tests in UTC so the JVM clock matches the (always-UTC) database. -->
                     <argLine>-Duser.timezone=UTC</argLine>
-                    <!-- Benchmarks are tagged "performance" and never run by default. -->
-                    <excludedGroups>${surefire.excludedGroups}</excludedGroups>
                     <systemPropertyVariables>
                         <!-- docker-java defaults to Docker API v1.32, which Docker Engine 29+
                              rejects (minimum 1.40); pin a supported version for Testcontainers -->
@@ -337,22 +333,6 @@
             </plugin>
         </plugins>
     </build>
-
-    <profiles>
-        <!-- Asking for tags (mvn test -Dgroups=performance -Dtest=...) lifts the default exclusion,
-             so the requested benchmark can run; without -Dgroups it stays excluded. -->
-        <profile>
-            <id>tagged-tests</id>
-            <activation>
-                <property>
-                    <name>groups</name>
-                </property>
-            </activation>
-            <properties>
-                <surefire.excludedGroups></surefire.excludedGroups>
-            </properties>
-        </profile>
-    </profiles>
 
 
 </project>
