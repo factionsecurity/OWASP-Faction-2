@@ -666,8 +666,8 @@ export default function Applications() {
           <p className="app-import-lede">
             List columns hold several entries separated by <code>;</code>, with the parts of one
             entry separated by <code>|</code> — technologies are plain names
-            (<code>Java;React</code>), URLs are <code>address|title</code>, and stakeholders are{' '}
-            <code>name|email|role</code>. A filled-in list cell replaces the whole list.
+            (<code>Java;React</code>), addresses are <code>address|title</code> (the title is optional; the first entry is the
+            primary), and stakeholders are <code>name|email|role</code>. A filled-in list cell replaces the whole list.
           </p>
           <p className="app-import-lede">
             <strong>remediationOwner</strong> names an internal user by email, username or full

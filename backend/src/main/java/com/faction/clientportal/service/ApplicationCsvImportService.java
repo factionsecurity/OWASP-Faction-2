@@ -256,18 +256,20 @@ public class ApplicationCsvImportService {
         if (columns.containsKey("urls")) {
             List<String> cells = entries(value(row, columns, "urls"));
             if (!cells.isEmpty()) {
-                List<ApplicationUrl> urls = new ArrayList<>();
+                List<ApplicationUrl> entries = new ArrayList<>();
                 for (String cell : cells) {
                     String[] parts = cell.split(PART_SEPARATOR, -1);
-                    String url = parts[0].trim();
-                    if (url.isEmpty()) {
-                        throw new IllegalArgumentException(
-                                "URL entry '" + cell + "' has no address; expected url|title");
+                    String address = parts[0].trim();
+                    if (address.isEmpty()) {
+                        throw new IllegalArgumentException("URL entry '" + cell
+                                + "' has no address; expected address or address|title");
                     }
-                    // ApplicationUrl carries no builder; its all-args constructor is (url, title).
-                    urls.add(new ApplicationUrl(url,
-                            parts.length > 1 && !parts[1].isBlank() ? parts[1].trim() : url));
+                    String title = parts.length > 1 ? parts[1].trim() : null;
+                    // The first entry in the cell is the primary; a missing title stays empty.
+                    entries.add(new ApplicationUrl(address, title, entries.isEmpty()));
                 }
+                // The cell replaces the whole list; a bad entry fails the row and leaves the stored list as is.
+                List<ApplicationUrl> urls = ApplicationUrls.normalize(entries, true, application.getUrls());
                 application.setUrls(urls);
             }
         }

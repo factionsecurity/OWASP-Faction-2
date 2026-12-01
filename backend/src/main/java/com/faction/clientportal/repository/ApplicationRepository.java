@@ -87,9 +87,9 @@ public interface ApplicationRepository extends JpaRepository<Application, String
      * backs the unfiltered list and any combination of organizations / divisions / statuses, each
      * matched as "any of".
      *
-     * <p>Search matches application id, name, organization name, status, technologies and owner
-     * (the owner object and the legacy owner name/email) — never the description; callers pass
-     * an already-escaped {@code %term%} pattern, hence the paired {@code ESCAPE '!'}. An unused set
+     * <p>Search matches application id, name, organization name, status, technologies, owner
+     * (the owner object and the legacy owner name/email) and URL entries (address or title) —
+     * never the description; callers pass an already-escaped {@code %term%} pattern, hence the paired {@code ESCAPE '!'}. An unused set
      * still needs a non-empty placeholder for the {@code IN} to parse; its flag keeps it inert.
      */
     default Page<Application> searchFiltered(String searchTerm, java.util.Collection<String> organizationIds,
@@ -121,7 +121,10 @@ public interface ApplicationRepository extends JpaRepository<Application, String
                 .toList();
     }
 
-    /** Ids of applications whose technologies or owner object (name or email) contain the pattern. */
+    /**
+     * Ids of applications whose technologies, owner object (name or email), or URL list (any
+     * entry's address or title) contain the pattern.
+     */
     @Query(value = """
             SELECT a.id FROM applications a
             WHERE LOWER(a.app_owner ->> 'fullName') LIKE :pattern ESCAPE '!'
@@ -130,6 +133,11 @@ public interface ApplicationRepository extends JpaRepository<Application, String
                               CASE WHEN jsonb_typeof(a.technologies) = 'array'
                                    THEN a.technologies ELSE '[]'::jsonb END) AS tech(value)
                           WHERE LOWER(tech.value) LIKE :pattern ESCAPE '!')
+               OR EXISTS (SELECT 1 FROM jsonb_array_elements(
+                              CASE WHEN jsonb_typeof(a.urls) = 'array'
+                                   THEN a.urls ELSE '[]'::jsonb END) AS entry(value)
+                          WHERE LOWER(entry.value ->> 'url') LIKE :pattern ESCAPE '!'
+                             OR LOWER(entry.value ->> 'title') LIKE :pattern ESCAPE '!')
             """, nativeQuery = true)
     java.util.List<String> findIdsMatchingJsonSearch(@org.springframework.data.repository.query.Param("pattern") String pattern);
 

@@ -465,7 +465,7 @@ public class ApplicationService {
 
     /**
      * The scoped (in-memory) twin of {@code ApplicationRepository#searchFiltered}'s search: application
-     * id, name, organization name, status, technologies and owner — never the description. Kept field
+     * id, name, organization name, status, technologies, owner and every URL entry's address or title — never the description. Kept field
      * for field with the query so a scoped user's search finds what an admin's would.
      */
     private static boolean matchesSearch(Application a, String lower, Map<String, String> orgNames) {
@@ -478,6 +478,10 @@ public class ApplicationService {
             return true;
         }
         if (a.getTechnologies() != null && a.getTechnologies().stream().anyMatch(t -> containsIgnoringCase(t, lower))) {
+            return true;
+        }
+        if (a.getUrls() != null && a.getUrls().stream().anyMatch(u ->
+                containsIgnoringCase(u.getUrl(), lower) || containsIgnoringCase(u.getTitle(), lower))) {
             return true;
         }
         if (a.getStatus() != null && a.getStatus().name().toLowerCase().contains(lower)) {

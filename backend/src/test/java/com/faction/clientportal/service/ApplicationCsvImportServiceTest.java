@@ -393,7 +393,7 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
     }
 
     @Test
-    void aUrlWithoutATitleFallsBackToTheAddressAndPartialStakeholdersAreAllowed() throws IOException {
+    void aUrlWithoutATitleKeepsNoTitleAndPartialStakeholdersAreAllowed() throws IOException {
         upload("""
                 name,urls,stakeholders
                 Checkout,https://checkout.example.com,Jane Doe
@@ -401,12 +401,70 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
 
         Application app = applicationRepository.findByName("Checkout").orElseThrow();
         assertThat(app.getUrls()).singleElement()
-                .satisfies(url -> assertThat(url.getTitle()).isEqualTo("https://checkout.example.com"));
+                .satisfies(url -> assertThat(url.getTitle()).isNull());
         assertThat(app.getStakeHolders()).singleElement().satisfies(person -> {
             assertThat(person.getName()).isEqualTo("Jane Doe");
             assertThat(person.getEmail()).isNull();
             assertThat(person.getRole()).isNull();
         });
+    }
+
+    @Test
+    void urls_EntryWithoutATitleIsAccepted() throws IOException {
+        upload("""
+                name,urls
+                Checkout,billing01;https://a.example.com|Site
+                """);
+
+        Application app = applicationRepository.findByName("Checkout").orElseThrow();
+        assertThat(app.getUrls()).extracting(ApplicationUrl::getUrl, ApplicationUrl::getTitle)
+                .containsExactly(tuple("billing01", null), tuple("https://a.example.com", "Site"));
+    }
+
+    @Test
+    void urls_FirstEntryInTheCellIsThePrimary() throws IOException {
+        upload("""
+                name,urls
+                Checkout,billing01;https://a.example.com|Site
+                """);
+
+        Application app = applicationRepository.findByName("Checkout").orElseThrow();
+        assertThat(app.getUrls()).extracting(ApplicationUrl::getUrl, ApplicationUrl::isPrimary)
+                .containsExactly(tuple("billing01", true), tuple("https://a.example.com", false));
+    }
+
+    @Test
+    void urls_ReuploadInADifferentOrderMovesThePrimary() throws IOException {
+        upload("""
+                name,urls
+                Checkout,billing01;https://a.example.com|Site
+                """);
+        upload("""
+                name,urls
+                Checkout,https://a.example.com|Site;billing01
+                """);
+
+        Application app = applicationRepository.findByName("Checkout").orElseThrow();
+        assertThat(app.getUrls()).extracting(ApplicationUrl::getUrl, ApplicationUrl::isPrimary)
+                .containsExactly(tuple("https://a.example.com", true), tuple("billing01", false));
+    }
+
+    @Test
+    void urls_AnInvalidEntryIsARowError() throws IOException {
+        upload("""
+                name,urls
+                Checkout,billing01
+                """);
+
+        var result = upload("""
+                name,urls
+                Checkout,ftp://x
+                """);
+
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getErrors().get(0).getMessage()).contains("ftp://x");
+        assertThat(applicationRepository.findByName("Checkout").orElseThrow().getUrls())
+                .extracting(ApplicationUrl::getUrl).containsExactly("billing01");
     }
 
     @Test

@@ -3,7 +3,11 @@ package com.faction.clientportal.service;
 import com.faction.clientportal.config.TestContainersConfig;
 import com.faction.clientportal.dto.ApplicationDto;
 import com.faction.clientportal.model.Application;
+import com.faction.clientportal.model.ApplicationUrl;
 import com.faction.clientportal.model.Assessment;
+import com.faction.clientportal.model.LoginOption;
+import com.faction.clientportal.model.User;
+import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.model.VulnerabilitySeverity;
 import com.faction.clientportal.repository.ApplicationRepository;
@@ -36,6 +40,7 @@ class ApplicationOpenIssueCountTest extends TestContainersConfig {
 
     @Autowired private ApplicationService applicationService;
     @Autowired private ApplicationRepository applicationRepository;
+    @Autowired private UserRepository userRepository;
     @Autowired private AssessmentRepository assessmentRepository;
     @Autowired private VulnerabilityRepository vulnerabilityRepository;
 
@@ -68,6 +73,36 @@ class ApplicationOpenIssueCountTest extends TestContainersConfig {
 
         assertThat(dto(apps, appA).getOpenIssueCount()).isEqualTo(2L);
         assertThat(dto(apps, appB).getOpenIssueCount()).isEqualTo(0L);
+    }
+
+    @Test
+    void search_FindsAnApplicationByANonPrimaryHost() {
+        String id = applicationWithUrls("Hosted",
+                new ApplicationUrl("https://primary.example.com", "Main", true),
+                new ApplicationUrl("db-batch07", null, false));
+        application("Other");
+
+        assertThat(searchIds("BATCH07", superAdmin())).containsExactly(id);
+    }
+
+    @Test
+    void search_FindsAnApplicationByANonPrimaryHostForAScopedUser() {
+        String id = applicationWithUrls("Hosted",
+                new ApplicationUrl("https://primary.example.com", "Main", true),
+                new ApplicationUrl("db-batch07", null, false));
+        application("Other");
+
+        assertThat(searchIds("batch07", scopedReader())).containsExactly(id);
+    }
+
+    @Test
+    void search_MatchesAnEntryTitle() {
+        String id = applicationWithUrls("Hosted",
+                new ApplicationUrl("https://primary.example.com", "Billing Portal", true));
+        application("Other");
+
+        assertThat(searchIds("billing portal", superAdmin())).containsExactly(id);
+        assertThat(searchIds("billing portal", scopedReader())).containsExactly(id);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -112,5 +147,31 @@ class ApplicationOpenIssueCountTest extends TestContainersConfig {
     private Authentication superAdmin() {
         return new UsernamePasswordAuthenticationToken("super", null,
                 List.of(new SimpleGrantedAuthority(RequiresPermissionAuthorizationManager.SUPER_ADMIN)));
+    }
+
+    private List<String> searchIds(String term, Authentication authentication) {
+        return applicationService.searchApplications(term, PageRequest.of(0, 10), authentication)
+                .getContent().stream().map(ApplicationDto::getId).toList();
+    }
+
+    private String applicationWithUrls(String name, ApplicationUrl... urls) {
+        return applicationRepository.save(Application.builder()
+                .name(name + "-" + System.nanoTime())
+                .organizationId("org-1")
+                .urls(new java.util.ArrayList<>(List.of(urls)))
+                .build()).getId();
+    }
+
+    /** A user who reads only what their organization membership grants, so search runs in memory. */
+    private Authentication scopedReader() {
+        String username = "scoped-" + System.nanoTime();
+        userRepository.save(User.builder()
+                .username(username).email(username + "@search.test")
+                .firstName("Scoped").lastName("Reader").password("hashed")
+                .loginOption(LoginOption.NATIVE).roleIds(List.of())
+                .organizationIds(List.of("org-1"))
+                .build());
+        return new UsernamePasswordAuthenticationToken(username, null,
+                List.of(new SimpleGrantedAuthority("applications:read:org")));
     }
 }
