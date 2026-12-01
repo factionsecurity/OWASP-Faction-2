@@ -48,11 +48,26 @@ public class UserAccessLogService {
                 user == null ? null : user.getUsername(), null, client);
     }
 
-    /** {@code usernameAsTyped} is what was typed, kept even when it matches no account. */
+    /**
+     * The name on a failed sign-in is recorded with only its first and last characters showing:
+     * people type passwords into the username box, and a secret must not be readable in the log.
+     * When the name matched an account the row still carries that account's id.
+     */
     public void signInFailed(String usernameAsTyped, User userOrNull, UserAccessLog.Method method,
                              UserAccessLog.FailureReason reason, ClientInfo client) {
         write(UserAccessLog.Event.SIGN_IN_FAILED, method, userOrNull == null ? null : userOrNull.getId(),
-                ClientInfo.truncate(usernameAsTyped, MAX_USERNAME), reason, client);
+                masked(usernameAsTyped), reason, client);
+    }
+
+    /** {@code jordan@acme.com} becomes {@code j...m}; one or two characters become {@code ...}. */
+    static String masked(String typed) {
+        if (typed == null || typed.isEmpty()) {
+            return typed;
+        }
+        if (typed.length() <= 2) {
+            return "...";
+        }
+        return typed.charAt(0) + "..." + typed.charAt(typed.length() - 1);
     }
 
     public void signedOut(User user, ClientInfo client) {

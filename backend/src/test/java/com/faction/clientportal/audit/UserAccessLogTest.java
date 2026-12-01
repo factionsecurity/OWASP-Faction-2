@@ -101,7 +101,9 @@ class UserAccessLogTest extends TestContainersConfig {
         assertThat(body(unknown)).isEqualTo(body(wrong));
 
         UserAccessLog row = logs.findAll().stream()
-                .filter(r -> "ghost".equals(r.getUsername())).findFirst().orElseThrow();
+                .filter(r -> r.getUserId() == null).findFirst().orElseThrow();
+        // It may be a password typed in the wrong box: only the ends are kept.
+        assertThat(row.getUsername()).isEqualTo("g...t");
         assertThat(row.getEvent()).isEqualTo(UserAccessLog.Event.SIGN_IN_FAILED);
         assertThat(row.getFailureReason()).isEqualTo(UserAccessLog.FailureReason.BAD_CREDENTIALS);
         assertThat(row.getUserId()).isNull();
@@ -150,6 +152,96 @@ class UserAccessLogTest extends TestContainersConfig {
     }
 
     @Test
+    void aPasswordTypedAsTheUsernameIsNotReadableInTheLog() throws Exception {
+        login("Tr0ub4dor&3xyz", "whatever").andExpect(status().isUnauthorized());
+
+        List<java.util.Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM user_access_log");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).get("username")).isEqualTo("T...z");
+        rows.get(0).values().forEach(value ->
+                assertThat(String.valueOf(value)).doesNotContain("r0ub4dor"));
+    }
+
+    @Test
+    void aFailedSignInToARealAccountIsShortenedTooButKeepsTheAccountId() throws Exception {
+        login("alice", "nope").andExpect(status().isUnauthorized());
+
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getUsername()).isEqualTo("a...e");
+            assertThat(row.getUserId()).isEqualTo(alice.getId());
+        });
+    }
+
+    @Test
+    void veryShortUnknownNamesAreHiddenEntirely() {
+        assertThat(UserAccessLogService.masked("ab")).isEqualTo("...");
+        assertThat(UserAccessLogService.masked("a")).isEqualTo("...");
+        assertThat(UserAccessLogService.masked("abc")).isEqualTo("a...c");
+        assertThat(UserAccessLogService.masked(null)).isNull();
+    }
+
+    @Test
+    void theAddressComesFromTheConfiguredHeader() throws Exception {
+        // X-Real-IP is the default: the bundled nginx sets it to whoever connected to it.
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .header("X-Real-IP", "203.0.113.7")
+                .header("X-Forwarded-For", "198.51.100.1")
+                .header("CF-Connecting-IP", "198.51.100.2")
+                .content("{\"username\":\"alice\",\"password\":\"nope\"}"))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(logs.findAll()).singleElement()
+                .satisfies(row -> assertThat(row.getIpAddress()).isEqualTo("203.0.113.7"));
+    }
+
+    @Test
+    void withoutTheHeaderTheAddressIsTheConnectionsOwn() throws Exception {
+        login("alice", "nope").andExpect(status().isUnauthorized());
+
+        assertThat(logs.findAll()).singleElement()
+                .satisfies(row -> assertThat(row.getIpAddress()).isEqualTo("127.0.0.1"));
+    }
+
+    @Test
+    void headersAreReadInTheOrderConfigured() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.9");
+        request.addHeader("X-Forwarded-For", "203.0.113.7, 10.0.0.2");
+        request.addHeader("CF-Connecting-IP", "198.51.100.9");
+
+        assertThat(ClientInfo.from(request, List.of("CF-Connecting-IP", "X-Forwarded-For")).ipAddress())
+                .isEqualTo("198.51.100.9");
+        assertThat(ClientInfo.from(request, List.of("X-Forwarded-For")).ipAddress()).isEqualTo("203.0.113.7");
+        assertThat(ClientInfo.from(request, List.of("X-Real-IP", "X-Forwarded-For")).ipAddress())
+                .isEqualTo("203.0.113.7");
+        assertThat(ClientInfo.from(request, List.of()).ipAddress()).isEqualTo("10.0.0.9");
+    }
+
+    @Test
+    void aHeaderThatIsNotAnAddressIsSkipped() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.9");
+        request.addHeader("CF-Connecting-IP", "<script>alert(1)</script>");
+        request.addHeader("X-Forwarded-For", "unknown, 10.0.0.2");
+
+        assertThat(ClientInfo.from(request, List.of("CF-Connecting-IP", "X-Forwarded-For")).ipAddress())
+                .isEqualTo("10.0.0.9");
+        assertThat(ClientInfo.firstAddress("")).isNull();
+        assertThat(ClientInfo.firstAddress(null)).isNull();
+        assertThat(ClientInfo.firstAddress("2001:db8::1")).isEqualTo("2001:db8::1");
+        assertThat(ClientInfo.firstAddress(" 198.51.100.4 ")).isEqualTo("198.51.100.4");
+    }
+
+    @Test
+    void theHeaderListIsReadFromOneCommaSeparatedSetting() {
+        assertThat(ClientIpHeaders.parse("CF-Connecting-IP, X-Forwarded-For"))
+                .containsExactly("CF-Connecting-IP", "X-Forwarded-For");
+        assertThat(ClientIpHeaders.parse("")).isEmpty();
+        assertThat(ClientIpHeaders.parse(" , bad header!, X-Real-IP")).containsExactly("X-Real-IP");
+        assertThat(ClientIpHeaders.DEFAULT).containsExactly("X-Real-IP");
+    }
+
+    @Test
     void passwordNeverStored() throws Exception {
         login("alice", "Sup3rSecret!").andExpect(status().isUnauthorized());
         login("ghost", "Sup3rSecret!").andExpect(status().isUnauthorized());
@@ -162,11 +254,11 @@ class UserAccessLogTest extends TestContainersConfig {
     }
 
     @Test
-    void longTypedUsernameIsTruncated() throws Exception {
+    void aVeryLongTypedUsernameIsStoredShortened() throws Exception {
         login("x".repeat(2000), "nope").andExpect(status().isUnauthorized());
 
         assertThat(logs.findAll()).singleElement().satisfies(row ->
-                assertThat(row.getUsername()).hasSize(255));
+                assertThat(row.getUsername()).isEqualTo("x...x"));
     }
 
     @Test

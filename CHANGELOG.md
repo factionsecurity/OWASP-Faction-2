@@ -45,15 +45,16 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 
 ### Upgrade notes
 - The MCP log was kept for 90 days. It now follows the shared log retention setting, which defaults to 30 days. Raise the setting before upgrading, or MCP entries older than 30 days are removed on the first night.
-- The IP address in the user access and activity logs is the address the
-  backend sees. Behind a reverse proxy — including the bundled nginx frontend
-  in `docker-compose.yml` — that is the proxy's address until forwarded
-  headers are configured: set `server.forward-headers-strategy=native`,
-  restrict which proxies are trusted
-  (`server.tomcat.remoteip.internal-proxies`), and have the proxy pass the
-  real client address in `X-Forwarded-For` (the bundled nginx already does).
-  The app deliberately does not read
-  `X-Forwarded-For` itself, because any client can forge that header.
+- The IP address in the user access and activity logs is read from the
+  request headers named in `CLIENT_IP_HEADERS` (comma-separated, in order),
+  falling back to the connection's own address. The default, `X-Real-IP`,
+  suits the bundled nginx on its own. Behind another proxy set the header it
+  sends: `CF-Connecting-IP` for Cloudflare, `X-Forwarded-For` for most load
+  balancers. Only name headers your proxy overwrites, or a visitor can choose
+  the address recorded for them. See `.env.example`.
+- The name on a failed sign-in is recorded with only its first and last
+  characters (`j...m`), because people type passwords into the username box.
+  Successful sign-ins and sign-outs show the full name.
 
 ### Security
 - No security fixes in this range.

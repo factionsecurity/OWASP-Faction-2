@@ -106,8 +106,9 @@ export default function UserAccessLog() {
   return (
     <>
       <p className="logs-intro">
-        Every sign-in, failed sign-in and sign-out, newest first. A name in grey was typed at the login
-        screen and does not belong to an account.
+        Every sign-in, failed sign-in and sign-out, newest first. The name on a failed sign-in shows only
+        its first and last characters, in case a password was typed there; a name in grey does not belong
+        to an account.
       </p>
 
       <div className="logs-range">
