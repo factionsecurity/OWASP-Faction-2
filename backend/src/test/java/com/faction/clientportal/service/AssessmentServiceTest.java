@@ -804,6 +804,8 @@ class AssessmentServiceTest {
         // Then
         assertThat(conflicts).hasSize(1);
         assertThat(conflicts.get(0).getName()).isEqualTo("Conflicting Assessment");
+        // A conflict warning shows no hosts, so it makes no host lookup.
+        verifyNoInteractions(applicationHostLookup);
     }
 
     @Test

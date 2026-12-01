@@ -93,7 +93,7 @@ public class ManagerDashboardService {
      */
     public Page<ManagerDashboardAssessmentDto> searchAssessments(
             ManagerDashboardFilters filters, Pageable pageable, Authentication authentication) {
-        Page<AssessmentDto> page = fetchAssessments(filters, pageable, authentication);
+        Page<AssessmentDto> page = fetchAssessments(filters, pageable, authentication, true);
 
         // Resolve team names for the page in bulk: assessors -> users -> teamIds -> team names
         Set<String> assessorIds = page.getContent().stream()
@@ -178,7 +178,7 @@ public class ManagerDashboardService {
      */
     public ManagerDashboardStatsDto getStats(ManagerDashboardFilters filters, Authentication authentication) {
         List<AssessmentDto> assessments =
-                fetchAssessments(filters, Pageable.unpaged(), authentication).getContent();
+                fetchAssessments(filters, Pageable.unpaged(), authentication, false).getContent();
         WorkflowCatalog catalog = workflowCatalogService.load();
 
         // collectVulnerabilities spans the finished assessments only, so the severity breakdown
@@ -245,7 +245,7 @@ public class ManagerDashboardService {
      */
     public String exportAssessmentsCsv(ManagerDashboardFilters filters, Authentication authentication) {
         List<AssessmentDto> assessments =
-                fetchAssessments(filters, Pageable.unpaged(), authentication).getContent();
+                fetchAssessments(filters, Pageable.unpaged(), authentication, false).getContent();
         return assessmentService.exportToCsv(assessments);
     }
 
@@ -276,8 +276,13 @@ public class ManagerDashboardService {
 
     // ── internals ────────────────────────────────────────────────────────────
 
+    /**
+     * The filtered assessments. Only the table shows the applications' hosts, so the stats, the
+     * exports and the vulnerabilities tab pass {@code withHostSummaries} false and make no lookup.
+     */
     private Page<AssessmentDto> fetchAssessments(
-            ManagerDashboardFilters f, Pageable pageable, Authentication authentication) {
+            ManagerDashboardFilters f, Pageable pageable, Authentication authentication,
+            boolean withHostSummaries) {
         // The dashboard's two date boxes are one window over an assessment's activity, not a filter
         // on its start date: they match a start, planned end, or completed date. Filtering on the
         // start date alone hid every undated assessment — the great majority — including finished
@@ -289,7 +294,7 @@ public class ManagerDashboardService {
                 f.getStartDateFrom(), f.getStartDateTo(),
                 null, f.getShowCompleted(), null, null, null,
                 f.getTeamId(), f.getCampaignId(), f.getSeverities(),
-                pageable, authentication);
+                pageable, authentication, withHostSummaries);
     }
 
     private List<ManagerDashboardVulnerabilityDto> collectVulnerabilities(
@@ -312,7 +317,7 @@ public class ManagerDashboardService {
                 .showCompleted(filters.getShowCompleted())
                 .build();
         List<AssessmentDto> assessments =
-                fetchAssessments(assessmentFilters, Pageable.unpaged(), authentication).getContent();
+                fetchAssessments(assessmentFilters, Pageable.unpaged(), authentication, false).getContent();
         List<ManagerDashboardVulnerabilityDto> rows = collectVulnerabilities(assessments, filters);
 
         if (filters.getSearch() != null && !filters.getSearch().isEmpty()) {

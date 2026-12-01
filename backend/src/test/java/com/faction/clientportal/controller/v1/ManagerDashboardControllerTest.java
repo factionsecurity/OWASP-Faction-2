@@ -713,6 +713,33 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                 .map(java.lang.reflect.Field::getType))
                 .doesNotContain(com.faction.clientportal.service.ApplicationHostLookup.class);
 
+        var lookup = withSpiedHostLookup(() -> mockMvc.perform(get("/api/v1/manager-dashboard/assessments")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(greaterThanOrEqualTo(2))));
+        org.mockito.Mockito.verify(lookup, org.mockito.Mockito.times(1))
+                .forApplications(org.mockito.ArgumentMatchers.anyCollection());
+        org.mockito.Mockito.verifyNoMoreInteractions(lookup);
+    }
+
+    @Test
+    void statsExportsAndVulnerabilities_MakeNoHostLookup() throws Exception {
+        // None of these show an application's hosts, so none may pay for the lookup.
+        for (String path : List.of("/api/v1/manager-dashboard/stats",
+                "/api/v1/manager-dashboard/vulnerabilities",
+                "/api/v1/manager-dashboard/export/assessments.csv",
+                "/api/v1/manager-dashboard/export/vulnerabilities.csv")) {
+            var lookup = withSpiedHostLookup(() -> mockMvc.perform(get(path)
+                            .header("Authorization", "Bearer " + managerToken))
+                    .andExpect(status().isOk()));
+            org.mockito.Mockito.verify(lookup, org.mockito.Mockito.never())
+                    .forApplications(org.mockito.ArgumentMatchers.anyCollection());
+        }
+    }
+
+    /** Runs the request with a spy in place of the assessment service's host lookup, and returns the spy. */
+    private com.faction.clientportal.service.ApplicationHostLookup withSpiedHostLookup(
+            org.junit.jupiter.api.function.Executable request) throws Exception {
         com.faction.clientportal.service.AssessmentService target =
                 org.springframework.test.util.AopTestUtils.getUltimateTargetObject(assessmentService);
         var realLookup = (com.faction.clientportal.service.ApplicationHostLookup)
@@ -720,15 +747,14 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
         var lookup = org.mockito.Mockito.spy(realLookup);
         org.springframework.test.util.ReflectionTestUtils.setField(target, "applicationHostLookup", lookup);
         try {
-            mockMvc.perform(get("/api/v1/manager-dashboard/assessments")
-                            .header("Authorization", "Bearer " + managerToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(greaterThanOrEqualTo(2)));
+            request.execute();
+        } catch (Exception | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
         } finally {
             org.springframework.test.util.ReflectionTestUtils.setField(target, "applicationHostLookup", realLookup);
         }
-        org.mockito.Mockito.verify(lookup, org.mockito.Mockito.times(1))
-                .forApplications(org.mockito.ArgumentMatchers.anyCollection());
-        org.mockito.Mockito.verifyNoMoreInteractions(lookup);
+        return lookup;
     }
 }

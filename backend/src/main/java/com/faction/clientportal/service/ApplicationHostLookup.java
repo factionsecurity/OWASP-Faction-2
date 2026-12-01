@@ -10,8 +10,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Primary host and entry count of applications, for table rows that name an application.
@@ -28,26 +26,33 @@ public class ApplicationHostLookup {
     public record HostSummary(String primary, int count) {
     }
 
+    /** Ids per query, well under the database's limit on bind parameters in one statement. */
+    static final int MAX_IDS_PER_QUERY = 10_000;
+
     private final ApplicationRepository applicationRepository;
 
     /**
      * Summaries for the given applications, by application id. Nulls and duplicates in the input
-     * are ignored, empty input makes no query, and applications without entries are absent. Never
+     * are ignored, empty input makes no query, and applications without entries are absent. A page
+     * is one query; only more than {@value #MAX_IDS_PER_QUERY} ids are split across several. Never
      * look up a null key in the result: an immutable map rejects it.
      */
     public Map<String, HostSummary> forApplications(Collection<String> applicationIds) {
         if (applicationIds == null) {
             return Map.of();
         }
-        Set<String> ids = applicationIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        List<String> ids = applicationIds.stream().filter(Objects::nonNull).distinct().toList();
         if (ids.isEmpty()) {
             return Map.of();
         }
         Map<String, HostSummary> result = new HashMap<>();
-        for (ApplicationRepository.UrlsView row : applicationRepository.findUrlsByIdIn(ids)) {
-            HostSummary summary = summarize(row.getUrls());
-            if (summary != null) {
-                result.put(row.getId(), summary);
+        for (int from = 0; from < ids.size(); from += MAX_IDS_PER_QUERY) {
+            List<String> chunk = ids.subList(from, Math.min(from + MAX_IDS_PER_QUERY, ids.size()));
+            for (ApplicationRepository.UrlsView row : applicationRepository.findUrlsByIdIn(chunk)) {
+                HostSummary summary = summarize(row.getUrls());
+                if (summary != null) {
+                    result.put(row.getId(), summary);
+                }
             }
         }
         return result;

@@ -1040,6 +1040,48 @@ public class AssessmentService {
         Pageable pageable,
         Authentication authentication
     ) {
+        return searchAssessmentsAdvanced(search, applicationId, applicationIds, organizationId,
+                assessmentTypeId, assessmentTypeIds, assessorId, status, statuses, openSurveysOnly,
+                startDateFrom, startDateTo, endDateFrom, endDateTo, completedDateFrom, completedDateTo,
+                activityFrom, activityTo, pastDue, showCompleted, onlyCompleted, assignedToMe, currentUserId,
+                teamId, campaignId, severities, pageable, authentication, true);
+    }
+
+    /**
+     * As above; {@code withHostSummaries} false leaves out the applications' primary host and entry
+     * count, for callers that never show them (dashboard stats, exports), so they make no lookup.
+     */
+    public Page<AssessmentDto> searchAssessmentsAdvanced(
+        String search,
+        String applicationId,
+        Collection<String> applicationIds,
+        String organizationId,
+        String assessmentTypeId,
+        Collection<String> assessmentTypeIds,
+        String assessorId,
+        String status,
+        Collection<String> statuses,
+        Boolean openSurveysOnly,
+        LocalDateTime startDateFrom,
+        LocalDateTime startDateTo,
+        LocalDateTime endDateFrom,
+        LocalDateTime endDateTo,
+        LocalDateTime completedDateFrom,
+        LocalDateTime completedDateTo,
+        LocalDateTime activityFrom,
+        LocalDateTime activityTo,
+        Boolean pastDue,
+        Boolean showCompleted,
+        Boolean onlyCompleted,
+        Boolean assignedToMe,
+        String currentUserId,
+        String teamId,
+        String campaignId,
+        List<VulnerabilitySeverity> severities,
+        Pageable pageable,
+        Authentication authentication,
+        boolean withHostSummaries
+    ) {
         // Force-scope the result set to what the caller may read. The tiers are resolved centrally
         // (AccessScopeService#resolveAssessmentScope) and applied here as mandatory query filters —
         // an org-scoped caller can never query another org, and a team- or assigned-scoped pentester
@@ -1136,7 +1178,7 @@ public class AssessmentService {
 
         Page<Assessment> page = assessmentRepository.searchAdvanced(criteria, pageable);
 
-        List<AssessmentDto> dtos = toDtos(page.getContent(), catalog);
+        List<AssessmentDto> dtos = toDtos(page.getContent(), catalog, withHostSummaries);
 
         return new PageImpl<>(dtos, pageable, page.getTotalElements());
     }
@@ -1569,7 +1611,8 @@ public class AssessmentService {
             }
 
             WorkflowCatalog catalog = workflowCatalogService.load();
-            return toDtos(conflicts, catalog);
+            // A conflict warning names assessments only, so it needs no host lookup.
+            return toDtos(conflicts, catalog, false);
         } catch (JsonProcessingException e) {
             log.error("Failed to serialize assessor IDs", e);
             return Collections.emptyList();
@@ -1715,10 +1758,17 @@ public class AssessmentService {
 
     /** Converts a page's assessments, then adds the applications' host summaries with one lookup. */
     private List<AssessmentDto> toDtos(List<Assessment> assessments, WorkflowCatalog catalog) {
+        return toDtos(assessments, catalog, true);
+    }
+
+    private List<AssessmentDto> toDtos(List<Assessment> assessments, WorkflowCatalog catalog,
+                                       boolean withHostSummaries) {
         List<AssessmentDto> dtos = assessments.stream()
                 .map(a -> migrateAndConvertToDto(a, catalog))
                 .collect(Collectors.toList());
-        addHostSummaries(dtos);
+        if (withHostSummaries) {
+            addHostSummaries(dtos);
+        }
         return dtos;
     }
 
