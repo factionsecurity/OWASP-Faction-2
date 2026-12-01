@@ -367,7 +367,9 @@ export type ConnectionType = 'DEPENDS_ON' | 'USES_API' | 'CONSUMES_DATA' | 'AUTH
 
 export interface ApplicationUrl {
   url: string;
-  title: string;
+  title?: string | null;
+  /** Exactly one entry of a non-empty list is primary. */
+  primary?: boolean;
 }
 
 export interface Stakeholder {
@@ -1004,6 +1006,8 @@ export interface Assessment {
   applicationId: string;
   appId?: string; // Human-readable application id, for display
   applicationName?: string; // For display in tables
+  applicationPrimaryHost?: string | null;
+  applicationHostCount?: number | null;
   assessmentTypeId: string;
   assessmentTypeName?: string; // For display in tables
   /** The workflow this assessment runs on: its type's workflow when created, unless it has been moved. */
@@ -1205,6 +1209,8 @@ export interface ManagerDashboardStats {
 
 export interface ManagerDashboardAssessment {
   assessment: Assessment;
+  applicationPrimaryHost?: string | null;
+  applicationHostCount?: number | null;
   teamNames: string[];
 }
 
@@ -1476,6 +1482,8 @@ export interface VulnerabilityListItem {
   organizationId?: string;
   assessmentName?: string;
   applicationName?: string;
+  applicationPrimaryHost?: string | null;
+  applicationHostCount?: number | null;
   organizationName?: string;
   /** Remediation stage completions: stage id → completedAt. The terminal stage is `closedAt`. */
   stageCompletions?: Record<string, string>;
@@ -1884,6 +1892,8 @@ export interface RemediationQueueRow {
   assessmentId?: string;
   applicationId?: string;
   applicationName?: string;
+  applicationPrimaryHost?: string | null;
+  applicationHostCount?: number | null;
   organizationId?: string;
   organizationName?: string;
   dueDate?: string;   // SLA deadline (vuln) / scheduled end date (retest); ISO date
@@ -2524,6 +2534,8 @@ export interface RetestCompletionLog {
   assessmentName?: string;
   applicationId?: string;
   applicationName?: string;
+  applicationPrimaryHost?: string | null;
+  applicationHostCount?: number | null;
   organizationId?: string;
   organizationName?: string;
   comment?: string;
