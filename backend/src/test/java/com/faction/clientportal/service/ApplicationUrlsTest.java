@@ -176,4 +176,11 @@ class ApplicationUrlsTest {
         var entry = mapper.readTree(mapper.writeValueAsString(new ApplicationUrl("a", "A", true)));
         assertThat(entry.fieldNames()).toIterable().containsExactlyInAnyOrder("url", "title", "primary");
     }
+
+    @Test
+    void aLongAddressThatFailsLateIsRejectedQuickly() {
+        String address = "http://" + "!".repeat(200_000) + "<";
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                () -> assertThat(ApplicationUrls.isUrl(address)).isFalse());
+    }
 }

@@ -4,7 +4,7 @@ const MAX_ADDRESS_LENGTH = 2048;
 // Same patterns as URL_PATTERN and HOST_PATTERN in backend/src/main/java/com/faction/clientportal/service/ApplicationUrls.java.
 const URL_PATTERN = new RegExp(
   '^https?://[^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>"/?#]+'
-    + '[^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>"]*$',
+    + '(?:[/?#][^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>"]*)?$',
   'i');
 const HOST_PATTERN = new RegExp('^[._-]*[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?$');
 
