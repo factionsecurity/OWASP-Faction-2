@@ -576,7 +576,7 @@ export default function Applications() {
           onPageSizeChange={handlePageSizeChange}
           onSearchChange={handleSearchChange}
           initialSearch={searchQuery}
-          searchPlaceholder="Search name, app ID, organization, status, technology or owner"
+          searchPlaceholder="Search name, app ID, host, organization or owner"
           emptyMessage="No applications found"
           idAccessor="id"
           sort={sort}

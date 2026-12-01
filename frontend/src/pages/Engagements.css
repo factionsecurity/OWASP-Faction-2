@@ -180,6 +180,17 @@
   margin-right: 0.4rem;
 }
 
+/* The id sits to the left; the name and the host line under it share one column. */
+.eng-app-cell {
+  display: flex;
+  align-items: baseline;
+}
+
+.eng-app-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* List / Calendar / By User switcher */
 .eng-view-toggle {
   display: inline-flex;

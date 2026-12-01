@@ -39,6 +39,24 @@
   text-decoration: underline;
 }
 
+/* In a narrow column the title and Add move to a second line, so the address field keeps
+   room for its whole placeholder. */
+.app-urls-add {
+  flex-wrap: wrap;
+}
+
+.app-urls-add > .form-input:first-child {
+  flex: 1 1 16rem;
+}
+
+.app-urls-add > .form-input:nth-child(2) {
+  flex: 1 1 10rem;
+}
+
+.app-urls-add > button {
+  flex: none;
+}
+
 .app-urls-error {
   margin-top: 0.25rem;
   color: var(--danger-color);

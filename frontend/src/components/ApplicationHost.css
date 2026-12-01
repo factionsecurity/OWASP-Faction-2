@@ -11,7 +11,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  max-width: 22rem;
+  /* Keeps a long primary from pushing a table wider than its wrapper. */
+  max-width: 14rem;
 }
 
 .application-host-more {
@@ -21,15 +22,27 @@
   cursor: help;
 }
 
-.application-host-none {
-  color: var(--text-muted);
-}
-
-/* As a second line under an application name in a table cell. */
+/* As a second line under an application name in a table cell. A zero width with a 100%
+   minimum means the line adds nothing to the column's width and then fills whatever width the
+   cell already has, truncating the address to fit. */
 .application-host-muted {
   display: flex;
+  width: 0;
+  min-width: 100%;
   margin-top: 0.0625rem;
   font-size: 0.75rem;
   line-height: 1.2;
   color: var(--text-muted);
+}
+
+.application-host-muted .application-host-address {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+/* The muted gray is too faint on the light theme's white rows. */
+[data-theme="light"] .application-host-muted,
+[data-theme="light"] .application-host-more {
+  color: var(--text-secondary);
 }

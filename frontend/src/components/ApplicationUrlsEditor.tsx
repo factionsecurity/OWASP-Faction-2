@@ -58,7 +58,7 @@ export default function ApplicationUrlsEditor({ urls, onChange }: ApplicationUrl
           ))}
         </div>
       )}
-      <div className="technology-input-group">
+      <div className="technology-input-group app-urls-add">
         <Input
           placeholder="URL, server name or host name"
           value={draft.url}

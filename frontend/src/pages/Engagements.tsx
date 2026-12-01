@@ -606,12 +606,12 @@ export default function Engagements() {
       header: 'Application',
       sortKey: 'applicationName',
       render: (assessment) => (
-        <div>
-          <span>
-            {assessment.appId && <span className="eng-app-id">{assessment.appId}</span>}
-            {assessment.applicationName || '-'}
-          </span>
-          <ApplicationHost muted primary={assessment.applicationPrimaryHost} count={assessment.applicationHostCount} />
+        <div className="eng-app-cell">
+          {assessment.appId && <span className="eng-app-id">{assessment.appId}</span>}
+          <div className="eng-app-name">
+            <div>{assessment.applicationName || '-'}</div>
+            <ApplicationHost muted primary={assessment.applicationPrimaryHost} count={assessment.applicationHostCount} />
+          </div>
         </div>
       ),
     },
