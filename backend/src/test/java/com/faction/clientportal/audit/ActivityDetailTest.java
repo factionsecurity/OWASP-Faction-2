@@ -558,7 +558,7 @@ class ActivityDetailTest extends TestContainersConfig {
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private static boolean core(Class<?> type) {
-        return !type.getName().startsWith("com.faction.clientportal.enterprise.");
+        return CoreClasses.contains(type);
     }
 
     /**

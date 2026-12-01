@@ -641,7 +641,7 @@ class UserActivityLogTest extends TestContainersConfig {
 
     private ResultActions list(String... params) throws Exception {
         var request = get(LOGS).header("Authorization", "Bearer " + readerToken);
-        for (int i = 0; i < params.length; i += 2) {
+        for (int i = 0; i + 1 < params.length; i += 2) {
             request.param(params[i], params[i + 1]);
         }
         return mockMvc.perform(request).andExpect(status().isOk());

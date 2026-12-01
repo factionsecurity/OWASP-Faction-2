@@ -143,7 +143,7 @@ class ActivityCoverageTest extends TestContainersConfig {
             // Core's own: the paid edition, which runs this suite too, keeps its exclusions in
             // EnterpriseActivityCoverageTest.
             if (ActivityExclusions.isExcluded(handler)
-                    && !handler.getBeanType().getName().startsWith("com.faction.clientportal.enterprise.")) {
+                    && CoreClasses.contains(handler.getBeanType())) {
                 excluded.add(ActivityExclusions.nameOf(handler));
             }
         });

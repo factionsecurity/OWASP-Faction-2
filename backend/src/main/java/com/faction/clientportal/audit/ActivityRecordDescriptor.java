@@ -242,11 +242,17 @@ public final class ActivityRecordDescriptor<T> {
             Object old = before == null ? null : before[i];
             Object now = after == null ? null : after[i];
             if (Objects.deepEquals(old, now)) continue;
+            if (declared == null) {
+                // Undeclared: the bare fact that it changed, never its value.
+                String label = labelFor(property);
+                changes.add(safely(label, () -> new FieldChange(label, null, null)));
+                continue;
+            }
             if (kind == Kind.NESTED) {
                 changes.addAll(declared.nested().diffValues(old, now));
                 continue;
             }
-            String label = declared == null ? labelFor(property) : declared.label();
+            String label = declared.label();
             Supplier<FieldChange> change;
             if (kind == Kind.COLLECTION) {
                 List<Object> added = new ArrayList<>(new LinkedHashSet<>(items(now)));

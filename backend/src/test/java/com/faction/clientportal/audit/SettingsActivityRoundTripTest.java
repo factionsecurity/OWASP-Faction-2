@@ -178,7 +178,7 @@ class SettingsActivityRoundTripTest extends TestContainersConfig {
         // Core's only: the paid edition's settings, which run this suite too, keep their own cases.
         return registry.all().stream()
                 .filter(ActivityRecordDescriptor::onlyWhenDeclared)
-                .filter(descriptor -> !descriptor.entityType().getName().startsWith("com.faction.clientportal.enterprise."))
+                .filter(descriptor -> CoreClasses.contains(descriptor.entityType()))
                 .toList();
     }
 
