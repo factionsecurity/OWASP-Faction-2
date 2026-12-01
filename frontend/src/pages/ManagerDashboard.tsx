@@ -30,10 +30,10 @@ import type {
   Team,
   User,
 } from '../types';
+import ApplicationHost from '../components/ApplicationHost';
 
 // Flattened assessment row: the assessment plus its assessors' team names
 type AssessmentRow = Assessment & { teamNames: string[] };
-import ApplicationHost from '../components/ApplicationHost';
 import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } from '../components/DataTable';
 import SearchableSelect, { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import { Badge, Button, Checkbox, FormLabel, Input, Select, IconButton } from '../components';

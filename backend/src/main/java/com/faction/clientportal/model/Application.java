@@ -45,13 +45,6 @@ public class Application {
     @JdbcTypeCode(SqlTypes.JSON)
     private List<ApplicationUrl> urls = new ArrayList<>();
 
-    /** The entry shown as the main address: the flagged one, else the first. Not persisted. */
-    @Transient
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    public ApplicationUrl primaryUrl() {
-        return com.faction.clientportal.service.ApplicationUrls.primaryOf(urls);
-    }
-
     // Stakeholders
     @Builder.Default
     @JdbcTypeCode(SqlTypes.JSON)

@@ -355,6 +355,72 @@ class ApplicationControllerTest extends TestContainersConfig {
                 .andExpect(jsonPath("$.message").value("Application with appId 'DUP-1' already exists"));
     }
 
+    @Test
+    void createApplication_WithEntriesWithoutATitle_Succeeds() throws Exception {
+        String token = jwtService.generateToken(
+                superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin"))
+        );
+
+        // One entry has no title key at all, the other a blank title.
+        String requestBody = String.format("""
+                {
+                    "name": "Hosted App",
+                    "organizationId": "%s",
+                    "urls": [
+                        { "url": "billing01" },
+                        { "url": "https://a.example.com", "title": "   " }
+                    ]
+                }
+                """, testOrganization1.getId());
+
+        mockMvc.perform(post("/api/v1/applications")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content(requestBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.urls.length()").value(2))
+                .andExpect(jsonPath("$.data.urls[0].url").value("billing01"))
+                .andExpect(jsonPath("$.data.urls[0].title").doesNotExist())
+                .andExpect(jsonPath("$.data.urls[0].primary").value(true))
+                .andExpect(jsonPath("$.data.urls[1].url").value("https://a.example.com"))
+                .andExpect(jsonPath("$.data.urls[1].title").doesNotExist());
+    }
+
+    @Test
+    void updateApplication_WithAnInvalidNewEntry_ReturnsBadRequest() throws Exception {
+        String token = jwtService.generateToken(
+                superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin"))
+        );
+        Application app = applicationRepository.save(Application.builder()
+                .name("App With Hosts")
+                .organizationId(testOrganization1.getId())
+                .urls(new ArrayList<>(List.of(new ApplicationUrl("billing01", null, true))))
+                .createdAt(LocalDateTime.now())
+                .build());
+
+        String requestBody = String.format("""
+                {
+                    "name": "App With Hosts",
+                    "organizationId": "%s",
+                    "urls": [
+                        { "url": "billing01" },
+                        { "url": "https://example.com/a b" }
+                    ]
+                }
+                """, testOrganization1.getId());
+
+        mockMvc.perform(put("/api/v1/applications/" + app.getId())
+                        .header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content(requestBody))
+                .andExpect(status().isBadRequest());
+
+        assertThat(applicationRepository.findById(app.getId()).orElseThrow().getUrls())
+                .extracting(ApplicationUrl::getUrl).containsExactly("billing01");
+    }
+
     // ==================== UPDATE APPLICATION TESTS ====================
 
     @Test

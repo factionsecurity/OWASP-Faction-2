@@ -169,12 +169,11 @@ class ApplicationUrlsTest {
     }
 
     @Test
-    void storedJsonWithoutTheKeyReadsAsNotPrimary_AndHelpersAreNotSerialized() throws Exception {
+    void storedJsonWithoutTheKeyReadsAsNotPrimary_AndOnlyStoredPropertiesAreSerialized() throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         ApplicationUrl legacy = mapper.readValue("{\"url\":\"a\",\"title\":\"A\"}", ApplicationUrl.class);
         assertThat(legacy.isPrimary()).isFalse();
-        var app = com.faction.clientportal.model.Application.builder().name("x")
-                .urls(List.of(legacy)).build();
-        assertThat(mapper.writeValueAsString(app)).doesNotContain("primaryUrl");
+        var entry = mapper.readTree(mapper.writeValueAsString(new ApplicationUrl("a", "A", true)));
+        assertThat(entry.fieldNames()).toIterable().containsExactlyInAnyOrder("url", "title", "primary");
     }
 }

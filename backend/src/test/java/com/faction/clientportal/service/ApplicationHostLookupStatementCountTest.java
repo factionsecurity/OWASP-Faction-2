@@ -26,11 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The host lookup against a real database: one statement for a whole page of applications, and
  * the stored JSON of each entry, both as older rows hold it and as a save writes it.
  */
-@SpringBootTest(properties = {
-        "spring.jpa.properties.hibernate.generate_statistics=true",
-        "logging.level.org.hibernate.engine.internal.StatisticalLoggingSessionEventListener=OFF",
-        "logging.level.org.hibernate.stat=OFF"
-})
+@SpringBootTest
 @ActiveProfiles("test")
 class ApplicationHostLookupStatementCountTest extends TestContainersConfig {
 
@@ -61,15 +57,23 @@ class ApplicationHostLookupStatementCountTest extends TestContainersConfig {
         }
         applicationRepository.saveAll(apps).forEach(a -> created.add(a.getId()));
 
+        // Switched on for this test only, on the context the other tests share: enabling it by
+        // property would start a context, and a connection pool, of its own.
         Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean wasEnabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
         Map<String, HostSummary> result = null;
         long fewest = Long.MAX_VALUE;
-        // Statistics are global: a background job's statement can land inside one window, so the
-        // fewest of three calls is the lookup's own count. A per-row lookup would be 500 every time.
-        for (int attempt = 0; attempt < 3; attempt++) {
-            long before = statistics.getPrepareStatementCount();
-            result = lookup.forApplications(created);
-            fewest = Math.min(fewest, statistics.getPrepareStatementCount() - before);
+        try {
+            // Statistics are global: a background job's statement can land inside one window, so the
+            // fewest of three calls is the lookup's own count. A per-row lookup would be 500 every time.
+            for (int attempt = 0; attempt < 3; attempt++) {
+                long before = statistics.getPrepareStatementCount();
+                result = lookup.forApplications(created);
+                fewest = Math.min(fewest, statistics.getPrepareStatementCount() - before);
+            }
+        } finally {
+            statistics.setStatisticsEnabled(wasEnabled);
         }
 
         assertThat(fewest).isEqualTo(1);
