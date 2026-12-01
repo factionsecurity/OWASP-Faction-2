@@ -40,6 +40,11 @@ public class RetestCompletionLogDto {
     private String assessmentName;
     private String applicationId;
     private String applicationName;
+
+    /** The application's primary address (URL or host name); null when it has none. */
+    private String applicationPrimaryHost;
+    /** How many addresses the application lists; null when it has none. */
+    private Integer applicationHostCount;
     private String organizationId;
     private String organizationName;
 

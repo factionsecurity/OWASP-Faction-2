@@ -111,6 +111,8 @@ public class RetestActivityLogService {
                     : applications.get(assessment.getApplicationId());
             Organization organization = assessment == null ? null
                     : organizations.get(assessment.getOrganizationId());
+            // The application is already loaded for its name: summarize it, no extra query.
+            var hosts = application == null ? null : ApplicationHostLookup.summarize(application.getUrls());
             User completedBy = users.get(r.getCompletedBy());
 
             return RetestCompletionLogDto.builder()
@@ -127,6 +129,8 @@ public class RetestActivityLogService {
                     .assessmentName(assessment == null ? null : assessment.getName())
                     .applicationId(application == null ? null : application.getId())
                     .applicationName(application == null ? null : application.getName())
+                    .applicationPrimaryHost(hosts == null ? null : hosts.primary())
+                    .applicationHostCount(hosts == null ? null : hosts.count())
                     .organizationId(organization == null ? null : organization.getId())
                     .organizationName(organization == null ? null : organization.getName())
                     .comment(r.getComment())

@@ -20,4 +20,9 @@ import java.util.List;
 public class ManagerDashboardAssessmentDto {
     private AssessmentDto assessment;
     private List<String> teamNames;
+
+    /** The application's primary address (URL or host name); null when it has none. */
+    private String applicationPrimaryHost;
+    /** How many addresses the application lists; null when it has none. */
+    private Integer applicationHostCount;
 }

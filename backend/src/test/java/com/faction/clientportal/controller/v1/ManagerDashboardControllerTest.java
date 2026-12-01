@@ -66,6 +66,9 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
     private JwtService jwtService;
 
     @Autowired
+    private com.faction.clientportal.repository.ApplicationRepository applicationRepository;
+
+    @Autowired
     private AssessmentWorkflowRepository workflowRepository;
 
     private String managerToken;
@@ -263,6 +266,29 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2));
+    }
+
+    @Test
+    void rows_CarryTheApplicationsPrimaryHostAndCount() throws Exception {
+        var app = applicationRepository.save(com.faction.clientportal.model.Application.builder()
+                .name("MD Hosted App")
+                .urls(new java.util.ArrayList<>(List.of(
+                        new com.faction.clientportal.model.ApplicationUrl("a.example.com", null, true),
+                        new com.faction.clientportal.model.ApplicationUrl("billing01", null, false))))
+                .build());
+        redCompleted.setApplicationId(app.getId());
+        assessmentRepository.save(redCompleted);
+
+        String redRow = "$.data[?(@.assessment.name=='Red Completed Assessment')]";
+        String blueRow = "$.data[?(@.assessment.name=='" + blueDraft.getName() + "')]";
+        mockMvc.perform(get("/api/v1/manager-dashboard/assessments")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(redRow + ".applicationPrimaryHost").value(contains("a.example.com")))
+                .andExpect(jsonPath(redRow + ".applicationHostCount").value(contains(2)))
+                .andExpect(jsonPath(redRow + ".assessment.applicationPrimaryHost").value(contains("a.example.com")))
+                .andExpect(jsonPath(blueRow + ".applicationPrimaryHost").value(contains((Object) null)))
+                .andExpect(jsonPath(blueRow + ".applicationHostCount").value(contains((Object) null)));
     }
 
     @Test

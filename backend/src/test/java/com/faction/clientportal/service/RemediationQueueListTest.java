@@ -1024,4 +1024,23 @@ class RemediationQueueListTest extends TestContainersConfig {
                 .map(a -> (GrantedAuthority) new SimpleGrantedAuthority(a)).toList();
         return new UsernamePasswordAuthenticationToken(username, null, granted);
     }
+
+    @Test
+    void rows_CarryTheApplicationsPrimaryHostAndCount() {
+        var withHosts = application(orgId, "Hosted App");
+        withHosts.setUrls(new java.util.ArrayList<>(List.of(
+                new com.faction.clientportal.model.ApplicationUrl("a.example.com", null, true),
+                new com.faction.clientportal.model.ApplicationUrl("billing01", null, false))));
+        applicationRepository.save(withHosts);
+        var hostedAssessment = assessment(orgId, withHosts.getId(), "Hosted Pentest");
+        vuln("OnDefaultApp", VulnerabilitySeverity.CRITICAL, 10);
+        vulnBuilder("OnHostedApp", VulnerabilitySeverity.CRITICAL, 10).assessment(hostedAssessment).save();
+
+        var rows = list();
+
+        assertThat(row(rows, "OnHostedApp").getApplicationPrimaryHost()).isEqualTo("a.example.com");
+        assertThat(row(rows, "OnHostedApp").getApplicationHostCount()).isEqualTo(2);
+        assertThat(row(rows, "OnDefaultApp").getApplicationPrimaryHost()).isNull();
+        assertThat(row(rows, "OnDefaultApp").getApplicationHostCount()).isNull();
+    }
 }

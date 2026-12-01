@@ -108,6 +108,9 @@ public class ManagerDashboardService {
         return page.map(a -> ManagerDashboardAssessmentDto.builder()
                 .assessment(a)
                 .teamNames(resolveTeamNames(a, usersById, teamNamesById))
+                // Already on the assessment from the page-level lookup; no query here.
+                .applicationPrimaryHost(a.getApplicationPrimaryHost())
+                .applicationHostCount(a.getApplicationHostCount())
                 .build());
     }
 

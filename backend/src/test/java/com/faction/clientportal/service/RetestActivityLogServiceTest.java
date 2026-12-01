@@ -54,6 +54,8 @@ class RetestActivityLogServiceTest extends TestContainersConfig {
 
     private String assessmentId;
     private String vulnId;
+    private Application app;
+    private Organization org;
 
     @BeforeEach
     void setUp() {
@@ -64,10 +66,10 @@ class RetestActivityLogServiceTest extends TestContainersConfig {
         organizationRepository.deleteAll();
         userRepository.deleteAll();
 
-        Organization org = organizationRepository.save(
+        org = organizationRepository.save(
                 Organization.builder().name("Contoso").build());
 
-        Application app = new Application();
+        app = new Application();
         app.setName("Payments API");
         app.setOrganizationId(org.getId());
         app.setCreatedAt(LocalDateTime.now());
@@ -207,5 +209,35 @@ class RetestActivityLogServiceTest extends TestContainersConfig {
             assertThat(row.getCompletedBy()).isEqualTo("someone-gone");
             assertThat(row.getCompletedByName()).isNull();
         });
+    }
+
+    @Test
+    void rows_CarryTheApplicationsPrimaryHostAndCount() {
+        app.setUrls(new java.util.ArrayList<>(List.of(
+                new com.faction.clientportal.model.ApplicationUrl("a.example.com", null, true),
+                new com.faction.clientportal.model.ApplicationUrl("billing01", null, false))));
+        applicationRepository.save(app);
+        Application bare = new Application();
+        bare.setName("Bare App");
+        bare.setOrganizationId(org.getId());
+        bare.setCreatedAt(LocalDateTime.now());
+        bare = applicationRepository.save(bare);
+        String bareAssessment = assessmentRepository.save(Assessment.builder()
+                .name("Bare Pentest").applicationId(bare.getId()).organizationId(org.getId())
+                .status("Completed").createdAt(LocalDateTime.now()).build()).getId();
+        completed("PASSED", 1, "rverifier");
+        retestRepository.save(Retest.builder()
+                .vulnerabilityId(vulnId).assessmentId(bareAssessment)
+                .status("FAILED").result("FAIL").closedDate(LocalDateTime.now().minusDays(2))
+                .completedBy("rverifier").createdBy("rverifier").lastUpdatedBy("rverifier")
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
+
+        var byApplication = lastWeek(null).stream()
+                .collect(java.util.stream.Collectors.toMap(RetestCompletionLogDto::getApplicationName, r -> r));
+
+        assertThat(byApplication.get("Payments API").getApplicationPrimaryHost()).isEqualTo("a.example.com");
+        assertThat(byApplication.get("Payments API").getApplicationHostCount()).isEqualTo(2);
+        assertThat(byApplication.get("Bare App").getApplicationPrimaryHost()).isNull();
+        assertThat(byApplication.get("Bare App").getApplicationHostCount()).isNull();
     }
 }

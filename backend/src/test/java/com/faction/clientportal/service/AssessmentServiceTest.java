@@ -112,6 +112,9 @@ class AssessmentServiceTest {
     @Mock
     private com.faction.clientportal.service.UnavailabilitySource unavailabilitySource;
 
+    @Mock
+    private ApplicationHostLookup applicationHostLookup;
+
     @InjectMocks
     private AssessmentService assessmentService;
 
@@ -1051,6 +1054,49 @@ class AssessmentServiceTest {
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getContent().get(0).getName()).isEqualTo(testAssessment.getName());
+    }
+
+    @Test
+    void rows_CarryTheApplicationsPrimaryHostAndCount() {
+        // A page of three assessments on three applications: two with entries, one without.
+        List<Assessment> page = new ArrayList<>();
+        for (int i = 1; i <= 3; i++) {
+            page.add(Assessment.builder().id("hosted-" + i).name("Assessment " + i)
+                    .applicationId("host-app-" + i).status("New").createdAt(LocalDateTime.now())
+                    .build());
+        }
+        Pageable pageable = PageRequest.of(0, 10);
+        when(assessmentRepository.findByDateRange(any(), any(), eq(pageable)))
+                .thenReturn(new PageImpl<>(page, pageable, 3));
+        when(applicationHostLookup.forApplications(any())).thenReturn(java.util.Map.of(
+                "host-app-1", new ApplicationHostLookup.HostSummary("a.example.com", 2),
+                "host-app-2", new ApplicationHostLookup.HostSummary("b.example.com", 1)));
+
+        Page<AssessmentDto> result = assessmentService.getAssessmentsByDateRange(
+                LocalDateTime.now(), LocalDateTime.now().plusDays(1), pageable);
+
+        assertThat(result.getContent()).extracting(AssessmentDto::getApplicationPrimaryHost)
+                .containsExactly("a.example.com", "b.example.com", null);
+        assertThat(result.getContent()).extracting(AssessmentDto::getApplicationHostCount)
+                .containsExactly(2, 1, null);
+        // One lookup for the whole page, with every application on it.
+        ArgumentCaptor<java.util.Collection<String>> ids = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(applicationHostLookup, times(1)).forApplications(ids.capture());
+        assertThat(ids.getValue()).containsExactlyInAnyOrder("host-app-1", "host-app-2", "host-app-3");
+    }
+
+    @Test
+    void getAssessment_CarriesTheApplicationsPrimaryHostAndCount() {
+        when(assessmentRepository.findByIdAndDeletedAtIsNull(testAssessment.getId()))
+                .thenReturn(Optional.of(testAssessment));
+        when(applicationHostLookup.forApplications(any())).thenReturn(java.util.Map.of(
+                testApplication.getId(), new ApplicationHostLookup.HostSummary("a.example.com", 2)));
+
+        AssessmentDto result = assessmentService.getAssessment(testAssessment.getId());
+
+        assertThat(result.getApplicationPrimaryHost()).isEqualTo("a.example.com");
+        assertThat(result.getApplicationHostCount()).isEqualTo(2);
+        verify(applicationHostLookup, times(1)).forApplications(any());
     }
 
     @Test
