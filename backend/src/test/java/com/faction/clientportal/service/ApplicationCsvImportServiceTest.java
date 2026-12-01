@@ -468,6 +468,33 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
     }
 
     @Test
+    void urls_AnEntryAlreadyStoredPassesButANewInvalidOneFails() throws IOException {
+        upload("""
+                name,urls
+                Checkout,billing01
+                """);
+        Application stored = applicationRepository.findByName("Checkout").orElseThrow();
+        // As an entry saved under an older rule would be held.
+        stored.setUrls(new ArrayList<>(List.of(new ApplicationUrl("ssh://old", null, true))));
+        applicationRepository.save(stored);
+
+        var kept = upload("""
+                name,urls
+                Checkout,ssh://old;billing01
+                """);
+        assertThat(kept.getFailed()).isZero();
+        assertThat(applicationRepository.findByName("Checkout").orElseThrow().getUrls())
+                .extracting(ApplicationUrl::getUrl).containsExactly("ssh://old", "billing01");
+
+        var rejected = upload("""
+                name,urls
+                Checkout,ssh://old;ssh://new
+                """);
+        assertThat(rejected.getFailed()).isEqualTo(1);
+        assertThat(rejected.getErrors().get(0).getMessage()).contains("ssh://new");
+    }
+
+    @Test
     void listCellsReplaceTheWholeListAndAreLeftAloneWhenAbsent() throws IOException {
         upload("""
                 name,technologies

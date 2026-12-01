@@ -1,32 +1,32 @@
 import type { ApplicationUrl } from '../types';
 
 const MAX_ADDRESS_LENGTH = 2048;
-const HOST_PATTERN = /^[A-Za-z0-9._-]+(:\d{1,5})?$/;
+// Same patterns as URL_PATTERN and HOST_PATTERN in backend/src/main/java/com/faction/clientportal/service/ApplicationUrls.java.
+const URL_PATTERN = new RegExp(
+  '^https?://[^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>"/?#]+'
+    + '[^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>"]*$',
+  'i');
+const HOST_PATTERN = new RegExp('^[._-]*[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?$');
 
-/** True when the address is an absolute http or https URL (the only kind safe to render as a link). */
+/**
+ * True when the address has the URL form: http:// or https://, a non-empty authority, then an
+ * optional remainder, with no whitespace, control characters, <, > or " anywhere. Only such an
+ * address is ever rendered as a link.
+ */
 export function isUrl(address: string | null | undefined): boolean {
-  if (!address) return false;
-  try {
-    const parsed = new URL(address.trim());
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !!parsed.hostname;
-  } catch {
-    return false;
-  }
+  return !!address && URL_PATTERN.test(address.trim());
 }
 
 /**
- * Why an address cannot be saved, or null when it is fine. Mirrors the server rule: an absolute
- * http(s) URL with a host, or a bare host name (letters, digits, dot, dash, underscore) with an
- * optional port.
+ * Why an address cannot be saved, or null when it is fine. The same rule as the server: the URL
+ * form above, or a host name (letters, digits, dot, dash, underscore, at least one letter or
+ * digit) with an optional port.
  */
 export function addressProblem(address: string): string | null {
   const value = address.trim();
   if (!value) return 'Enter a URL, server name or host name';
   if (value.length > MAX_ADDRESS_LENGTH) return `Address must be ${MAX_ADDRESS_LENGTH} characters or fewer`;
-  if (/^https?:\/\//i.test(value)) {
-    return isUrl(value) ? null : 'Enter a valid URL, server name or host name';
-  }
-  return HOST_PATTERN.test(value) ? null : 'Enter a valid URL, server name or host name';
+  return isUrl(value) || HOST_PATTERN.test(value) ? null : 'Enter a valid URL, server name or host name';
 }
 
 /** The primary entry: the flagged one, else the first. */

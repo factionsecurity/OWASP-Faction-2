@@ -354,6 +354,55 @@ class ApplicationServiceTest {
     }
 
     @Test
+    void update_KeepsAStoredEntryTheRuleNowRejects() {
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("ftp://x", "Old", true),
+                new com.faction.clientportal.model.ApplicationUrl("billing01", null, false));
+
+        ApplicationDto dto = applicationService.updateApplication("app-1", UpdateApplicationRequest.builder()
+                .name("Renamed").urls(List.of(urlDto("ftp://x", null), urlDto("billing01", null))).build(),
+                "user-1");
+
+        assertThat(dto.getName()).isEqualTo("Renamed");
+        assertThat(dto.getUrls()).extracting("url", "primary")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("ftp://x", true),
+                        org.assertj.core.groups.Tuple.tuple("billing01", false));
+    }
+
+    @Test
+    void update_RejectsANewEntryTheRuleRejects_NextToAStoredOne() {
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("ftp://x", null, true));
+
+        assertThatThrownBy(() -> applicationService.updateApplication("app-1", UpdateApplicationRequest.builder()
+                .name("My App").urls(List.of(urlDto("ftp://x", null), urlDto("ftp://y", null))).build(),
+                "user-1"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ftp://y");
+    }
+
+    @Test
+    void update_StoredDuplicatesResubmittedUnchanged_Succeed() {
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("a", null, true),
+                new com.faction.clientportal.model.ApplicationUrl("A", null, false));
+
+        ApplicationDto dto = applicationService.updateApplication("app-1", UpdateApplicationRequest.builder()
+                .name("My App").urls(List.of(urlDto("a", null), urlDto("A", null))).build(), "user-1");
+
+        assertThat(dto.getUrls()).extracting("url").containsExactly("a", "A");
+    }
+
+    @Test
+    void update_AddingAThirdCopyOfAStoredDuplicate_Fails() {
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("a", null, true),
+                new com.faction.clientportal.model.ApplicationUrl("A", null, false));
+
+        assertThatThrownBy(() -> applicationService.updateApplication("app-1", UpdateApplicationRequest.builder()
+                .name("My App").urls(List.of(urlDto("a", null), urlDto("A", null), urlDto("a", null))).build(),
+                "user-1"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("more than once");
+    }
+
+    @Test
     void get_LegacyListReportsItsFirstEntryAsPrimary() {
         // Entries saved before the flag existed carry no primary key; the repository is mocked here.
         appWithUrls(new com.faction.clientportal.model.ApplicationUrl("a", "A"),

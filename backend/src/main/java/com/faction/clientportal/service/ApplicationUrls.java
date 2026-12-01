@@ -2,12 +2,12 @@ package com.faction.clientportal.service;
 
 import com.faction.clientportal.model.ApplicationUrl;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -15,7 +15,12 @@ import java.util.regex.Pattern;
 public final class ApplicationUrls {
 
     private static final int MAX_LENGTH = 2048;
-    private static final Pattern HOST = Pattern.compile("[A-Za-z0-9._-]+(:\\d{1,5})?");
+    // Same patterns as URL_PATTERN and HOST_PATTERN in frontend/src/utils/applicationUrls.ts; keep the two in step.
+    private static final Pattern URL_PATTERN = Pattern.compile(
+            "^https?://[^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>\"/?#]+"
+                    + "[^\\x00-\\x20\\x7F-\\x9F\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>\"]*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern HOST_PATTERN = Pattern.compile("^[._-]*[A-Za-z0-9][A-Za-z0-9._-]*(:[0-9]{1,5})?$");
 
     private ApplicationUrls() {
     }
@@ -29,26 +34,19 @@ public final class ApplicationUrls {
         if (value.length() > MAX_LENGTH) {
             return "address is longer than " + MAX_LENGTH + " characters";
         }
-        if (isUrl(value) || HOST.matcher(value).matches()) {
+        if (isUrl(value) || HOST_PATTERN.matcher(value).matches()) {
             return null;
         }
         return "must be an http(s) URL or a host name";
     }
 
-    /** True for an absolute http or https URL with a host. */
+    /**
+     * True when the address has the URL form: {@code http://} or {@code https://}, a non-empty
+     * authority, then an optional remainder, with no whitespace, control characters, {@code <},
+     * {@code >} or {@code "} anywhere. Only such an address is ever rendered as a link.
+     */
     public static boolean isUrl(String address) {
-        if (address == null) {
-            return false;
-        }
-        try {
-            URI uri = new URI(address.trim());
-            String scheme = uri.getScheme();
-            return scheme != null
-                    && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-                    && uri.getHost() != null;
-        } catch (URISyntaxException e) {
-            return false;
-        }
+        return address != null && URL_PATTERN.matcher(address.trim()).matches();
     }
 
     /**
@@ -56,7 +54,12 @@ public final class ApplicationUrls {
      * flagged entry wins; otherwise the stored primary stays primary if its address is still there;
      * otherwise the first entry is primary.
      *
-     * @throws IllegalArgumentException for an invalid or duplicate address
+     * <p>An entry whose address is exactly one already stored (after trimming) is kept as it is,
+     * without validation, so an entry saved under an older rule never blocks a save. Each stored
+     * entry covers one incoming entry: a duplicate address (ignoring case) is rejected unless every
+     * copy of it is one that was already stored.
+     *
+     * @throws IllegalArgumentException for an invalid or duplicate new address
      */
     public static List<ApplicationUrl> normalize(List<ApplicationUrl> incoming, boolean anyFlagSent,
                                           List<ApplicationUrl> stored) {
@@ -64,17 +67,39 @@ public final class ApplicationUrls {
         if (incoming == null || incoming.isEmpty()) {
             return result;
         }
+        Map<String, Integer> unclaimedStored = new HashMap<>();
+        if (stored != null) {
+            for (ApplicationUrl entry : stored) {
+                String address = entry == null || entry.getUrl() == null ? "" : entry.getUrl().trim();
+                if (!address.isEmpty()) {
+                    unclaimedStored.merge(address, 1, Integer::sum);
+                }
+            }
+        }
         Set<String> seen = new HashSet<>();
+        Set<String> seenNew = new HashSet<>();
         int flagged = -1;
         for (int i = 0; i < incoming.size(); i++) {
             ApplicationUrl entry = incoming.get(i);
             String address = entry.getUrl() == null ? "" : entry.getUrl().trim();
-            String problem = problem(address);
-            if (problem != null) {
-                throw new IllegalArgumentException("Address " + (i + 1) + " ('" + address + "'): " + problem);
+            boolean alreadyStored = unclaimedStored.getOrDefault(address, 0) > 0;
+            if (alreadyStored) {
+                unclaimedStored.merge(address, -1, Integer::sum);
+            } else {
+                String problem = problem(address);
+                if (problem != null) {
+                    throw new IllegalArgumentException("Address " + (i + 1) + " ('" + address + "'): " + problem);
+                }
             }
-            if (!seen.add(address.toLowerCase(Locale.ROOT))) {
+            String key = address.toLowerCase(Locale.ROOT);
+            boolean duplicate = !seen.add(key);
+            // A pair of copies is allowed only when both were already stored: a new copy, or a
+            // stored one after a new copy, is rejected.
+            if (duplicate && (!alreadyStored || seenNew.contains(key))) {
                 throw new IllegalArgumentException("Address '" + address + "' is listed more than once");
+            }
+            if (!alreadyStored) {
+                seenNew.add(key);
             }
             String title = entry.getTitle() == null || entry.getTitle().isBlank() ? null : entry.getTitle().trim();
             if (flagged < 0 && entry.isPrimary()) {

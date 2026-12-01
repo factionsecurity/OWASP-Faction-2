@@ -23,7 +23,10 @@ class ApplicationUrlsTest {
     @Test
     void acceptsUrlsAndHosts() {
         for (String ok : List.of("https://a.example.com/x", "http://h", "billing01", "db.corp.example.com",
-                "10.20.30.40", "app-01:8443", "my_host")) {
+                "10.20.30.40", "app-01:8443", "my_host", "HTTPS://A.EXAMPLE.COM",
+                "http://my_host/", "https://app_1.internal.example.com/", "https://example.com/?q={x}",
+                "https://example.com/a|b", "https://example.com/a^b", "https://example.com/#a#b",
+                "http://h/%zz", "https://b\u00fccher.example/", "http://host:99999/")) {
             assertThat(ApplicationUrls.problem(ok)).as(ok).isNull();
         }
     }
@@ -31,7 +34,9 @@ class ApplicationUrlsTest {
     @Test
     void rejectsEverythingElse() {
         for (String bad : List.of("", "  ", "ftp://x", "javascript:alert(1)", "has space", "host:port",
-                "https://", "a".repeat(2049))) {
+                "https://", "a".repeat(2049), "https://example.com/a b", "https:///x", "https://exa mple.com",
+                "https://example.com/<x>", "https://example.com/a\"b", "https://example.com/>",
+                "https://example.com/a\tb", "https://example.com/a\u0000b", "...", "-", "_", ".:80")) {
             assertThat(ApplicationUrls.problem(bad)).as(bad).isNotNull();
         }
     }
@@ -78,6 +83,69 @@ class ApplicationUrlsTest {
                 List.of(entry("Billing01", false), entry("billing01", false)), false, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("billing01");
+    }
+
+    @Test
+    void isUrl_IsTheUrlFormOnly() {
+        assertThat(ApplicationUrls.isUrl("https://example.com/?q={x}")).isTrue();
+        assertThat(ApplicationUrls.isUrl("http://my_host/")).isTrue();
+        assertThat(ApplicationUrls.isUrl("billing01")).isFalse();
+        assertThat(ApplicationUrls.isUrl("ftp://x")).isFalse();
+        assertThat(ApplicationUrls.isUrl("javascript:alert(1)")).isFalse();
+        assertThat(ApplicationUrls.isUrl("https://example.com/<x>")).isFalse();
+        assertThat(ApplicationUrls.isUrl(null)).isFalse();
+    }
+
+    @Test
+    void storedEntryTheRuleRejects_IsKeptUnchanged() {
+        List<ApplicationUrl> stored = List.of(entry("ftp://x", true), entry("billing01", false));
+        List<ApplicationUrl> out = ApplicationUrls.normalize(
+                List.of(new ApplicationUrl(" ftp://x ", "t", false), entry("billing01", false)), false, stored);
+        assertThat(out).extracting(ApplicationUrl::getUrl).containsExactly("ftp://x", "billing01");
+        assertThat(primaryAddress(out)).isEqualTo("ftp://x");
+    }
+
+    @Test
+    void newEntryTheRuleRejects_FailsAlongsideAStoredOne() {
+        List<ApplicationUrl> stored = List.of(entry("ftp://x", true));
+        assertThatThrownBy(() -> ApplicationUrls.normalize(
+                List.of(entry("ftp://x", false), entry("ftp://y", false)), false, stored))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ftp://y");
+    }
+
+    @Test
+    void storedEntryMatchesOnlyTheExactAddress() {
+        List<ApplicationUrl> stored = List.of(entry("ftp://x", true));
+        assertThatThrownBy(() -> ApplicationUrls.normalize(List.of(entry("FTP://x", false)), false, stored))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void storedDuplicatesResubmittedUnchanged_Pass() {
+        List<ApplicationUrl> stored = List.of(entry("a", true), entry("A", false));
+        List<ApplicationUrl> out = ApplicationUrls.normalize(
+                List.of(entry("a", false), entry("A", false)), false, stored);
+        assertThat(out).extracting(ApplicationUrl::getUrl).containsExactly("a", "A");
+        assertThat(primaryAddress(out)).isEqualTo("a");
+    }
+
+    @Test
+    void addingAThirdCopyOfAStoredDuplicate_Fails() {
+        List<ApplicationUrl> stored = List.of(entry("a", true), entry("A", false));
+        assertThatThrownBy(() -> ApplicationUrls.normalize(
+                List.of(entry("a", false), entry("A", false), entry("a", false)), false, stored))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("more than once");
+    }
+
+    @Test
+    void newDuplicateOfAStoredAddress_Fails() {
+        List<ApplicationUrl> stored = List.of(entry("billing01", true));
+        assertThatThrownBy(() -> ApplicationUrls.normalize(
+                List.of(entry("billing01", false), entry("BILLING01", false)), false, stored))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("more than once");
     }
 
     @Test
