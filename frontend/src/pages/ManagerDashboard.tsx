@@ -33,6 +33,7 @@ import type {
 
 // Flattened assessment row: the assessment plus its assessors' team names
 type AssessmentRow = Assessment & { teamNames: string[] };
+import ApplicationHost from '../components/ApplicationHost';
 import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } from '../components/DataTable';
 import SearchableSelect, { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import { Badge, Button, Checkbox, FormLabel, Input, Select, IconButton } from '../components';
@@ -483,6 +484,7 @@ export default function ManagerDashboard() {
       render: (row) => (
         <div>
           <div>{row.appId || '-'}</div>
+          <ApplicationHost muted primary={row.applicationPrimaryHost} count={row.applicationHostCount} />
           {row.isPastDue && (
             <Badge variant="danger" size="sm">
               <AlertCircle size={12} style={{ marginRight: '0.25rem' }} />

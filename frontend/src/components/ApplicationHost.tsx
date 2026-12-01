@@ -19,7 +19,7 @@ export default function ApplicationHost({ primary, count, others, muted = false 
   const extra = count && count > 1 ? count - 1 : 0;
   const tooltip = others && others.length > 0 ? others.join('\n') : `${extra} more on the application`;
   return (
-    <span className="application-host">
+    <span className={muted ? 'application-host application-host-muted' : 'application-host'}>
       <span className="application-host-address" title={primary}>{primary}</span>
       {extra > 0 && <span className="application-host-more" title={tooltip}>+{extra}</span>}
     </span>

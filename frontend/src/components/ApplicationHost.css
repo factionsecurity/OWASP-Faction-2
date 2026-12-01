@@ -24,3 +24,12 @@
 .application-host-none {
   color: var(--text-muted);
 }
+
+/* As a second line under an application name in a table cell. */
+.application-host-muted {
+  display: flex;
+  margin-top: 0.0625rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: var(--text-muted);
+}

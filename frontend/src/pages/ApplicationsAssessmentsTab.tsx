@@ -1,3 +1,4 @@
+import ApplicationHost from '../components/ApplicationHost';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, ClipboardList } from 'lucide-react';
@@ -151,7 +152,12 @@ export default function ApplicationsAssessmentsTab() {
     {
       header: 'Application',
       sortKey: 'applicationName',
-      render: (a) => <span>{a.applicationName || '-'}</span>,
+      render: (a) => (
+        <div>
+          <div>{a.applicationName || '-'}</div>
+          <ApplicationHost muted primary={a.applicationPrimaryHost} count={a.applicationHostCount} />
+        </div>
+      ),
     },
     {
       header: 'Status',

@@ -1,3 +1,4 @@
+import ApplicationHost from '../components/ApplicationHost';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, XCircle } from 'lucide-react';
@@ -116,7 +117,12 @@ export default function RetestActivityLog() {
         </div>
       ),
     },
-    { header: 'Application', render: r => r.applicationName || '—' },
+    { header: 'Application', render: r => (
+      <div>
+        <div>{r.applicationName || '—'}</div>
+        <ApplicationHost muted primary={r.applicationPrimaryHost} count={r.applicationHostCount} />
+      </div>
+    ) },
     { header: organizationSingular, render: r => r.organizationName || '—' },
     { header: 'Verified by', render: r => r.completedByName || r.completedBy || '—' },
     {

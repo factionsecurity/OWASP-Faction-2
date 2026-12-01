@@ -16,6 +16,7 @@ import Page from '../components/Page';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { colorFor, statusLabel, mergedStatusNames, workflowsForSelectedTypes } from '../utils/workflowLookup';
 import './Assessments.css';
+import ApplicationHost from '../components/ApplicationHost';
 
 export default function Assessments() {
   const navigate = useNavigate();
@@ -306,7 +307,12 @@ export default function Assessments() {
     {
       header: 'Application',
       sortKey: 'applicationName',
-      render: (assessment) => assessment.applicationName || '-',
+      render: (assessment) => (
+        <div>
+          <div>{assessment.applicationName || '-'}</div>
+          <ApplicationHost muted primary={assessment.applicationPrimaryHost} count={assessment.applicationHostCount} />
+        </div>
+      ),
     },
     {
       header: 'Team',

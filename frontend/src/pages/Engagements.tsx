@@ -27,6 +27,7 @@ import { useEdition } from '../context/EditionContext';
 import AssessmentImportModal from '../components/AssessmentImportModal';
 import Page from '../components/Page';
 import { usePermissions } from '../utils/permissions';
+import ApplicationHost from '../components/ApplicationHost';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { colorFor, isAmbiguous, mergedStatusNames, statusLabel, workflowsForSelectedTypes } from '../utils/workflowLookup';
 import './Engagements.css';
@@ -605,10 +606,13 @@ export default function Engagements() {
       header: 'Application',
       sortKey: 'applicationName',
       render: (assessment) => (
-        <span>
-          {assessment.appId && <span className="eng-app-id">{assessment.appId}</span>}
-          {assessment.applicationName || '-'}
-        </span>
+        <div>
+          <span>
+            {assessment.appId && <span className="eng-app-id">{assessment.appId}</span>}
+            {assessment.applicationName || '-'}
+          </span>
+          <ApplicationHost muted primary={assessment.applicationPrimaryHost} count={assessment.applicationHostCount} />
+        </div>
       ),
     },
     {

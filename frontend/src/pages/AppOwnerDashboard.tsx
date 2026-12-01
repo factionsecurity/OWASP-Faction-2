@@ -1,3 +1,4 @@
+import ApplicationHost from '../components/ApplicationHost';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Timer, CalendarClock, AlertTriangle } from 'lucide-react';
@@ -214,7 +215,12 @@ export default function AppOwnerDashboard() {
       sortKey: 'name',
       render: r => <span className="aod-primary-text">{r.vulnerabilityName || '—'}</span>,
     },
-    { header: 'Application', sortKey: 'applicationName', render: r => r.applicationName || '—' },
+    { header: 'Application', sortKey: 'applicationName', render: r => (
+      <div>
+        <div>{r.applicationName || '—'}</div>
+        <ApplicationHost muted primary={r.applicationPrimaryHost} count={r.applicationHostCount} />
+      </div>
+    ) },
     {
       header: 'Severity',
       sortKey: 'severity',
