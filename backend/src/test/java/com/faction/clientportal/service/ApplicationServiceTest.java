@@ -292,6 +292,80 @@ class ApplicationServiceTest {
         assertThat(captor.getValue().getAppId()).isEqualTo("ASMT-1");
     }
 
+    private static com.faction.clientportal.dto.ApplicationUrlDto urlDto(String url, Boolean primary) {
+        return com.faction.clientportal.dto.ApplicationUrlDto.builder().url(url).primary(primary).build();
+    }
+
+    private Application appWithUrls(com.faction.clientportal.model.ApplicationUrl... urls) {
+        Application existing = Application.builder().id("app-1").name("My App")
+                .urls(new ArrayList<>(List.of(urls))).createdAt(LocalDateTime.now()).build();
+        lenient().when(applicationRepository.findById("app-1")).thenReturn(Optional.of(existing));
+        return existing;
+    }
+
+    @Test
+    void create_FirstEntryBecomesPrimary() {
+        CreateApplicationRequest request = CreateApplicationRequest.builder().name("My App")
+                .urls(List.of(urlDto("billing01", null), urlDto("https://a.example.com", null))).build();
+
+        ApplicationDto dto = applicationService.createApplication(request, "user-1");
+
+        assertThat(dto.getUrls()).extracting("url", "primary")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("billing01", true),
+                        org.assertj.core.groups.Tuple.tuple("https://a.example.com", false));
+    }
+
+    @Test
+    void update_WithoutFlags_KeepsThePrimaryChosenEarlier() {
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("a", null, false),
+                new com.faction.clientportal.model.ApplicationUrl("b", null, true));
+
+        ApplicationDto dto = applicationService.updateApplication("app-1", UpdateApplicationRequest.builder()
+                .name("My App").urls(List.of(urlDto("c", null), urlDto("B", null), urlDto("a", null))).build(),
+                "user-1");
+
+        assertThat(dto.getUrls()).extracting("url", "primary")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("c", false),
+                        org.assertj.core.groups.Tuple.tuple("B", true),
+                        org.assertj.core.groups.Tuple.tuple("a", false));
+    }
+
+    @Test
+    void update_WithAFlag_MovesThePrimary() {
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("a", null, true),
+                new com.faction.clientportal.model.ApplicationUrl("b", null, false));
+
+        ApplicationDto dto = applicationService.updateApplication("app-1", UpdateApplicationRequest.builder()
+                .name("My App").urls(List.of(urlDto("a", false), urlDto("b", true))).build(), "user-1");
+
+        assertThat(dto.getUrls()).extracting("url", "primary")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("a", false),
+                        org.assertj.core.groups.Tuple.tuple("b", true));
+    }
+
+    @Test
+    void create_RejectsAnInvalidEntry() {
+        CreateApplicationRequest request = CreateApplicationRequest.builder().name("My App")
+                .urls(List.of(urlDto("has space", null))).build();
+
+        assertThatThrownBy(() -> applicationService.createApplication(request, "user-1"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("has space");
+    }
+
+    @Test
+    void get_LegacyListReportsItsFirstEntryAsPrimary() {
+        // Entries saved before the flag existed carry no primary key; the repository is mocked here.
+        appWithUrls(new com.faction.clientportal.model.ApplicationUrl("a", "A"),
+                new com.faction.clientportal.model.ApplicationUrl("b", "B"));
+
+        ApplicationDto dto = applicationService.findById("app-1");
+
+        assertThat(dto.getUrls()).extracting("url", "primary")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("a", true),
+                        org.assertj.core.groups.Tuple.tuple("b", false));
+    }
+
     @Test
     void addComment_appendsCommentAndQueuesMentions() {
         Application existing = Application.builder()

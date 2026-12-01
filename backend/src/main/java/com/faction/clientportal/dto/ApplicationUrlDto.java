@@ -15,6 +15,8 @@ public class ApplicationUrlDto {
     @NotBlank(message = "URL is required")
     private String url;
 
-    @NotBlank(message = "Title is required")
     private String title;
+
+    /** Null means the client did not say; the server then keeps the stored primary. */
+    private Boolean primary;
 }

@@ -115,7 +115,7 @@ public class ApplicationService {
                 .appId(request.getAppId())
                 .name(request.getName())
                 .description(request.getDescription())
-                .urls(toApplicationUrlList(request.getUrls()))
+                .urls(toApplicationUrlList(request.getUrls(), List.of()))
                 .stakeHolders(toStakeHolderList(request.getStakeHolders()))
                 .technologies(request.getTechnologies() != null ? request.getTechnologies() : new ArrayList<>())
                 .appOwner(toAppOwner(request.getAppOwner()))
@@ -211,7 +211,7 @@ public class ApplicationService {
             application.setAppId(request.getAppId());
         }
         application.setDescription(request.getDescription());
-        application.setUrls(toApplicationUrlList(request.getUrls()));
+        application.setUrls(toApplicationUrlList(request.getUrls(), application.getUrls()));
         application.setStakeHolders(toStakeHolderList(request.getStakeHolders()));
         application.setTechnologies(request.getTechnologies());
         application.setAppOwner(toAppOwner(request.getAppOwner()));
@@ -765,23 +765,27 @@ public class ApplicationService {
                 .collect(Collectors.toList());
     }
 
-    private List<ApplicationUrl> toApplicationUrlList(List<ApplicationUrlDto> dtos) {
+    private List<ApplicationUrl> toApplicationUrlList(List<ApplicationUrlDto> dtos, List<ApplicationUrl> stored) {
         if (dtos == null) {
             return new ArrayList<>();
         }
-        return dtos.stream()
-                .map(dto -> new ApplicationUrl(dto.getUrl(), dto.getTitle()))
+        boolean anyFlagSent = dtos.stream().anyMatch(dto -> dto.getPrimary() != null);
+        List<ApplicationUrl> incoming = dtos.stream()
+                .map(dto -> new ApplicationUrl(dto.getUrl(), dto.getTitle(), Boolean.TRUE.equals(dto.getPrimary())))
                 .collect(Collectors.toList());
+        return ApplicationUrls.normalize(incoming, anyFlagSent, stored);
     }
 
     private List<ApplicationUrlDto> toApplicationUrlDtoList(List<ApplicationUrl> urls) {
         if (urls == null) {
             return List.of();
         }
+        ApplicationUrl primary = ApplicationUrls.primaryOf(urls);
         return urls.stream()
                 .map(url -> ApplicationUrlDto.builder()
                         .url(url.getUrl())
                         .title(url.getTitle())
+                        .primary(url == primary)
                         .build())
                 .collect(Collectors.toList());
     }
