@@ -1,6 +1,8 @@
 package com.faction.clientportal.audit;
 
 import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.model.AiProviderConfig;
+import com.faction.clientportal.model.AiProviderType;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.Assessment;
 import com.faction.clientportal.model.AssessmentType;
@@ -15,6 +17,7 @@ import com.faction.clientportal.model.Team;
 import com.faction.clientportal.model.User;
 import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.model.VulnerabilitySeverity;
+import com.faction.clientportal.repository.AiProviderConfigRepository;
 import com.faction.clientportal.repository.ApiKeyRepository;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
@@ -83,6 +86,7 @@ class ActivitySummaryTest extends TestContainersConfig {
     @Autowired private RoleRepository roleRepository;
     @Autowired private TeamRepository teamRepository;
     @Autowired private ApiKeyRepository apiKeyRepository;
+    @Autowired private AiProviderConfigRepository aiProviderRepository;
     @Autowired private OrganizationRepository organizationRepository;
     @Autowired private SubOrganizationRepository subOrganizationRepository;
     @Autowired private ApplicationRepository applicationRepository;
@@ -98,6 +102,7 @@ class ActivitySummaryTest extends TestContainersConfig {
     @Autowired private JwtService jwtService;
 
     private String token;
+    private final List<String> aiProviderIds = new ArrayList<>();
     private User alice;
     private Organization organization;
     private Assessment assessment;
@@ -134,6 +139,9 @@ class ActivitySummaryTest extends TestContainersConfig {
     @AfterEach
     void clean() {
         logs.deleteAll();
+        // AI providers are shared with other test classes: remove only the ones made here.
+        aiProviderRepository.deleteAllById(aiProviderIds);
+        aiProviderIds.clear();
         replyTokenRepository.deleteAll();
         notificationRepository.deleteAll();
         inlineImageRepository.deleteAll();
@@ -317,6 +325,47 @@ class ActivitySummaryTest extends TestContainersConfig {
     }
 
     @Test
+    void makingAnAiProviderTheDefaultIsAboutThatProviderNotTheOneItReplaced() throws Exception {
+        // "Alpha" sorts first, so its flag is cleared before "Zulu" is set: the row is still Zulu's.
+        AiProviderConfig previous = aiProvider("Alpha Provider", true);
+        AiProviderConfig chosen = aiProvider("Zulu Provider", false);
+
+        perform(put("/api/v1/admin/ai-config/" + chosen.getId() + "/default"));
+
+        assertThat(aiProviderRepository.findById(previous.getId()).orElseThrow().isDefaultProvider()).isFalse();
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getRecordId()).isEqualTo(chosen.getId());
+            assertThat(row.getSummary()).isEqualTo("admin updated AI provider \"Zulu Provider\"");
+            assertThat(row.getChanges()).containsExactly(new FieldChange("Default", "No", "Yes"));
+        });
+    }
+
+    @Test
+    void clearingTheDefaultAiProviderIsAnUpdateNotADelete() throws Exception {
+        AiProviderConfig provider = aiProvider("Zulu Provider", true);
+
+        perform(delete("/api/v1/admin/ai-config/" + provider.getId() + "/default"));
+
+        assertThat(aiProviderRepository.findById(provider.getId())).isPresent();
+        assertThat(logs.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getRecordId()).isEqualTo(provider.getId());
+            assertThat(row.getSummary()).isEqualTo("admin updated AI provider \"Zulu Provider\"");
+            assertThat(row.getChanges()).containsExactly(new FieldChange("Default", "Yes", "No"));
+        });
+    }
+
+    @Test
+    void settingTheDefaultAiProviderItAlreadyHasIsNotActivity() throws Exception {
+        AiProviderConfig isDefault = aiProvider("Zulu Provider", true);
+        AiProviderConfig notDefault = aiProvider("Alpha Provider", false);
+
+        perform(put("/api/v1/admin/ai-config/" + isDefault.getId() + "/default"));
+        perform(delete("/api/v1/admin/ai-config/" + notDefault.getId() + "/default"));
+
+        assertThat(logs.findAll()).isEmpty();
+    }
+
+    @Test
     void bulkSummariesUseTheRecordTypesPlural() {
         assertThat(UserActivityLogService.plural("vulnerability")).isEqualTo("vulnerabilities");
         assertThat(UserActivityLogService.plural("default vulnerability")).isEqualTo("default vulnerabilities");
@@ -473,6 +522,16 @@ class ActivitySummaryTest extends TestContainersConfig {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM user_activity_log");
         assertThat(rows).isNotEmpty();
         rows.forEach(row -> row.values().forEach(value -> assertThat(String.valueOf(value)).doesNotContain(text)));
+    }
+
+    private AiProviderConfig aiProvider(String name, boolean isDefault) {
+        AiProviderConfig provider = aiProviderRepository.save(AiProviderConfig.builder().name(name)
+                .providerType(AiProviderType.OPENAI).models(new ArrayList<>(List.of("gpt-4o")))
+                .defaultModel("gpt-4o").enabled(true).defaultProvider(isDefault)
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
+        aiProviderIds.add(provider.getId());
+        logs.deleteAll();
+        return provider;
     }
 
     private User user(String username, String first, String last, Role role) {

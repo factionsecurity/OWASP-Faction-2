@@ -14,6 +14,7 @@ import com.faction.clientportal.model.TerminologyConfig;
 import com.faction.clientportal.model.UserDefinedField;
 import com.faction.clientportal.model.VulnerabilitySla;
 import com.faction.clientportal.model.WebSearchConfig;
+import com.faction.clientportal.service.ai.DelegatedAiRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -139,7 +140,7 @@ public class SettingsActivityDescriptors {
     }
 
     @Bean
-    ActivityRecordDescriptor<AiProviderConfig> aiProviderActivity() {
+    ActivityRecordDescriptor<AiProviderConfig> aiProviderActivity(DelegatedAiRunner delegatedAiRunner) {
         return ActivityRecordDescriptor.of(AiProviderConfig.class, "AI provider")
                 .onlyWhenDeclared()
                 .name(AiProviderConfig::getName)
@@ -148,9 +149,16 @@ public class SettingsActivityDescriptors {
                 .field("baseUrl", "Base URL")
                 .secret("encryptedApiKey", "API Key")
                 .field("apiVersion", "API Version")
+                // Which delegated kind runs requests (e.g. GitHub Copilot): an identifier, never a
+                // credential — the delegate keeps its own per-user sign-in. Shown as the picker shows it.
+                .field("delegateKey", "Delegated Provider", (String key) -> key == null ? null
+                        : delegatedAiRunner.kinds().stream().filter(kind -> kind.key().equals(key))
+                                .map(DelegatedAiRunner.Kind::label).findFirst().orElse(key))
                 .collection("models", "Enabled Models")
                 .field("defaultModel", "Default Model")
                 .field("enabled", "Enabled")
+                // "Make default": the badge the provider list shows.
+                .field("defaultProvider", "Default")
                 .ignore("createdAt", "updatedAt")
                 .build();
     }

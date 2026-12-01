@@ -514,6 +514,8 @@ class ActivityDetailTest extends TestContainersConfig {
             Map.entry("AiProviderConfigController#createProvider", "AI provider"),
             Map.entry("AiProviderConfigController#updateProvider", "AI provider"),
             Map.entry("AiProviderConfigController#deleteProvider", "AI provider"),
+            Map.entry("AiProviderConfigController#makeDefault", "AI provider"),
+            Map.entry("AiProviderConfigController#clearDefault", "AI provider"),
             Map.entry("EntityFieldConfigController#updateFieldConfig", "custom field settings"),
             Map.entry("AssessmentWorkflowConfigController#updateConfig", "workflow"),
             Map.entry("WorkflowController#create", "workflow"),

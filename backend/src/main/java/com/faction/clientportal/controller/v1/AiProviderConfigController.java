@@ -108,6 +108,8 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success("AI provider deleted", null));
     }
 
+    // Making a provider the default edits that provider: without a verb it would read "changed".
+    @LogActivity(verb = "updated")
     @PutMapping("/{id}/default")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Make an AI provider the default",
@@ -118,6 +120,8 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.makeDefault(id)));
     }
 
+    // A DELETE, but only of the default flag: the provider stays, so this is not "deleted".
+    @LogActivity(verb = "updated")
     @DeleteMapping("/{id}/default")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Clear the default AI provider",
