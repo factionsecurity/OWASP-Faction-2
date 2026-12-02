@@ -37,7 +37,6 @@ import {
   Palette,
   AtSign,
   CalendarOff,
-  Gauge,
 } from 'lucide-react';
 import NotificationBell from './NotificationBell';
 import GlobalSearch from './GlobalSearch';
@@ -96,8 +95,6 @@ interface MenuItem {
 
 const menuItems: MenuItem[] = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-  // Its label follows the configured organization wording; see `effectiveMenuItems`.
-  { name: 'Organizational Dashboard', path: '/organization-dashboard', icon: Gauge },
   { name: 'Mentions', path: '/mentions', icon: AtSign },
   { name: 'Applications', path: '/applications', icon: AppWindow },
   { name: 'Assessments', label: 'Your Assessments', path: '/assessments', icon: GliderIcon },
@@ -218,8 +215,6 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
       .catch(() => setAssessmentTypes([]));
   }, [assessmentTypeMenu]);
 
-  const { organizationSingular } = useTerminology();
-
   /**
    * The sidebar as rendered. Normally the static list; with the assessment type menu on, the
    * single Your Assessments entry becomes a group of All Assessments plus one entry per active
@@ -231,23 +226,12 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
    * is shown, and `path` is what React keys by, so the repeated name is safe.
    */
   const effectiveMenuItems = useMemo<MenuItem[]>(() => {
-    // "Organizational Dashboard" in the product's own words; an installation that renames
-    // organizations gets "<its word> Dashboard" (e.g. "Value Stream Dashboard"). The top bar reads
-    // the same label, so it doubles as the page's heading.
-    const orgWord = organizationSingular.trim();
-    const orgDashboardLabel = !orgWord || orgWord.toLowerCase() === 'organization'
-      ? 'Organizational Dashboard'
-      : `${orgWord} Dashboard`;
-    const baseItems = menuItems.map((item) => item.name === 'Organizational Dashboard'
-      ? { ...item, label: orgDashboardLabel }
-      : item);
-
     const active = assessmentTypes.filter((type) => type.active);
     // With nothing to list, a group holding only All Assessments reads as a broken menu.
-    if (!assessmentTypeMenu || active.length === 0) return baseItems;
+    if (!assessmentTypeMenu || active.length === 0) return menuItems;
 
     const byName = [...active].sort((a, b) => a.name.localeCompare(b.name));
-    return baseItems.map((item) => item.name !== 'Assessments' ? item : {
+    return menuItems.map((item) => item.name !== 'Assessments' ? item : {
       // The group key differs from its sub-items' key, matching Remediation: the sub-item key is
       // what permissions and counts read.
       name: 'Assessments Group',
@@ -267,7 +251,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
         })),
       ],
     });
-  }, [assessmentTypeMenu, assessmentTypes, organizationSingular]);
+  }, [assessmentTypeMenu, assessmentTypes]);
 
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   // Flyout for a submenu group when the sidebar is collapsed
@@ -492,9 +476,6 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
     switch (menuName.toLowerCase()) {
       case 'dashboard':
         return true; // Dashboard is always visible
-
-      case 'organizational dashboard':
-        return permissions.canViewOrganizationDashboard(authorities);
 
       case 'mentions':
         // Anyone can be @mentioned or pulled into a thread, whatever they can read.

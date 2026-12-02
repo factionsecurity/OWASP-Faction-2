@@ -12,6 +12,7 @@ import type {
   OrganizationDashboard as Summary, SubOrganization, VulnDrilldownFilters, VulnerabilitySeverity,
 } from '../types';
 import { useTerminology } from '../context/TerminologyContext';
+import { usePageTitle } from '../context/PageTitleContext';
 import { organizationIdsFromParams, vulnerabilitiesLink } from '../utils/vulnDrilldown';
 import { SEVERITY_COLORS } from '../utils/vulnSeverity';
 import '../components/DataTable.css';
@@ -102,6 +103,15 @@ export default function OrganizationDashboard() {
     subOrganizationSingular, subOrganizationPlural, subOrganizationLower, severityLabel,
   } = useTerminology();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  // The page lives on the Dashboard page (alone, or as one of its tabs), so it names itself in
+  // the top bar: "Organizational Dashboard", or "<their word> Dashboard" where organizations are
+  // renamed (e.g. "Value Stream Dashboard").
+  const { setPageTitle } = usePageTitle();
+  useEffect(() => {
+    const word = organizationSingular.trim();
+    setPageTitle(!word || word.toLowerCase() === 'organization' ? 'Organizational Dashboard' : `${word} Dashboard`);
+  }, [organizationSingular, setPageTitle]);
   const organizationIdsKey = searchParams.get('organizationIds') ?? '';
   const organizationIds = useMemo(
     () => organizationIdsFromParams(new URLSearchParams({ organizationIds: organizationIdsKey })),

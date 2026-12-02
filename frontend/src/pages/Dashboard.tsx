@@ -1,71 +1,94 @@
 import { useEffect, useState } from 'react';
+import type { ComponentType } from 'react';
 import { Users, Building2, AppWindow, Search } from 'lucide-react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import Page from '../components/Page';
 import { permissions, isSuperAdmin } from '../utils/permissions';
 import './Dashboard.css';
 import PentesterDashboard from './PentesterDashboard';
 import AppOwnerDashboard from './AppOwnerDashboard';
 import ManagerDashboard from './ManagerDashboard';
-// Not one of the switchable views below — only the Remediation role's landing page.
 import VulnerabilityDashboard from './VulnerabilityDashboard';
+import OrganizationDashboard from './OrganizationDashboard';
 import { authApi } from '../api';
 import { getCurrentUser } from '../utils/permissions';
 import { usePageTitle } from '../context/PageTitleContext';
-import './Dashboard.css';
 import { useTerminology } from '../context/TerminologyContext';
 
-// Super admins can view every role dashboard; Pentester is the first/default view.
-const ADMIN_DASHBOARD_VIEWS = [
-  { key: 'pentester', label: 'Pentester', Component: PentesterDashboard },
-  { key: 'app-owner', label: 'App Owner', Component: AppOwnerDashboard },
-  { key: 'operational', label: 'Operational', Component: ManagerDashboard },
-] as const;
+/** One dashboard a user can open from the Dashboard page; several show as tabs. */
+interface DashboardView {
+  key: string;
+  label: string;
+  Component: ComponentType;
+}
 
-type AdminDashboardView = (typeof ADMIN_DASHBOARD_VIEWS)[number]['key'];
+const PENTESTER: DashboardView = { key: 'pentester', label: 'Pentester', Component: PentesterDashboard };
+const APP_OWNER: DashboardView = { key: 'app-owner', label: 'App Owner', Component: AppOwnerDashboard };
+const OPERATIONAL: DashboardView = { key: 'operational', label: 'Operational', Component: ManagerDashboard };
+// Only the Remediation role's landing page — not offered to super admins.
+const VULNERABILITIES: DashboardView = { key: 'vulnerabilities', label: 'Vulnerabilities', Component: VulnerabilityDashboard };
+const ORGANIZATIONAL_KEY = 'organizational';
 
-const ADMIN_VIEW_STORAGE_KEY = 'superAdminDashboardView';
+// Named for super admins, who were the only ones with tabs when it was introduced; kept so their
+// saved choice survives.
+const VIEW_STORAGE_KEY = 'superAdminDashboardView';
 
-function SuperAdminDashboard() {
+/**
+ * The dashboards this user may open. One renders on its own; several render as tabs, with the
+ * open tab kept in the address (`?view=`) so a copied link — including a filtered Organizational
+ * Dashboard — opens on the tab it was copied from.
+ */
+function DashboardViews({ views }: { views: DashboardView[] }) {
   const { setPageTitle } = usePageTitle();
-  const [view, setView] = useState<AdminDashboardView>(() => {
-    const saved = localStorage.getItem(ADMIN_VIEW_STORAGE_KEY);
-    return ADMIN_DASHBOARD_VIEWS.some(v => v.key === saved)
-      ? (saved as AdminDashboardView)
-      : 'pentester';
-  });
-  const Selected = ADMIN_DASHBOARD_VIEWS.find(v => v.key === view)!.Component;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('view');
+  const saved = localStorage.getItem(VIEW_STORAGE_KEY);
+  const view = views.find(v => v.key === requested) ?? views.find(v => v.key === saved) ?? views[0];
+  const tabbed = views.length > 1;
 
-  const selectView = (key: AdminDashboardView) => {
-    if (key === view) return;
-    localStorage.setItem(ADMIN_VIEW_STORAGE_KEY, key);
-    // The title reset in DashboardLayout only fires on route changes — clear the
-    // previous dashboard's header title here (only ManagerDashboard sets one).
+  useEffect(() => {
+    if (!tabbed || requested === view.key) return;
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.set('view', view.key);
+      return next;
+    }, { replace: true });
+  }, [tabbed, requested, view.key, setSearchParams]);
+
+  const selectView = (key: string) => {
+    if (key === view.key) return;
+    localStorage.setItem(VIEW_STORAGE_KEY, key);
+    // The title reset in DashboardLayout only fires on route changes — clear the previous
+    // dashboard's header title here; the next one sets its own if it has one.
     setPageTitle('');
-    setView(key);
+    // Only the tab stays in the address: the previous tab's filters mean nothing to the next.
+    setSearchParams({ view: key });
   };
 
+  const Selected = view.Component;
   return (
     <>
-      <div className="dashboard-view-switcher">
-        <span className="dashboard-view-label">Dashboard</span>
-        {ADMIN_DASHBOARD_VIEWS.map(v => (
-          <button
-            key={v.key}
-            className={`dashboard-view-btn${view === v.key ? ' active' : ''}`}
-            onClick={() => selectView(v.key)}
-          >
-            {v.label}
-          </button>
-        ))}
-      </div>
+      {tabbed && (
+        <div className="dashboard-view-switcher">
+          <span className="dashboard-view-label">Dashboard</span>
+          {views.map(v => (
+            <button
+              key={v.key}
+              className={`dashboard-view-btn${view.key === v.key ? ' active' : ''}`}
+              onClick={() => selectView(v.key)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      )}
       <Selected />
     </>
   );
 }
 
 export default function Dashboard() {
-  const { organizationPlural } = useTerminology();
+  const { organizationSingular, organizationPlural } = useTerminology();
   const [roles, setRoles] = useState<string[] | null>(() => getCurrentUser()?.roles ?? null);
 
   // Sessions created before role names were added to the login response have no
@@ -86,39 +109,54 @@ export default function Dashboard() {
 
   if (roles === null) return null;
 
-  if (isSuperAdmin(getCurrentUser()?.authorities ?? [])) {
-    return <SuperAdminDashboard />;
+  const authorities = getCurrentUser()?.authorities ?? [];
+  // The tab reads "Organizational"; an installation that renames organizations gets its own word
+  // (e.g. "Value Stream").
+  const orgWord = organizationSingular.trim();
+  const organizational: DashboardView = {
+    key: ORGANIZATIONAL_KEY,
+    label: !orgWord || orgWord.toLowerCase() === 'organization' ? 'Organizational' : orgWord,
+    Component: OrganizationDashboard,
+  };
+  const canViewOrganizational = permissions.canViewOrganizationDashboard(authorities);
+  /** The role's own dashboard first, then the Organizational Dashboard for those who may read it. */
+  const withOrganizational = (own: DashboardView) => (canViewOrganizational ? [own, organizational] : [own]);
+
+  // Super admins can view every role dashboard; Pentester is the first/default view.
+  if (isSuperAdmin(authorities)) {
+    return <DashboardViews views={[PENTESTER, APP_OWNER, OPERATIONAL, organizational]} />;
   }
 
   // Every seeded pentester role — the default one and the scoped Pentester-Team /
   // Pentester-Assessment variants — lands on the pentester dashboard.
   if (roles.some(r => r === 'Pentester' || r.startsWith('Pentester-'))) {
-    return <PentesterDashboard />;
+    return <DashboardViews views={withOrganizational(PENTESTER)} />;
   }
 
   // Remediation roles work findings to closure across assessments rather than running
   // assessments, so the vulnerability dashboard is their landing page. Checked after Pentester:
   // someone holding both is primarily an assessor.
   if (roles.some(r => r === 'Remediation' || r.startsWith('Remediation-'))) {
-    return <VulnerabilityDashboard />;
+    return <DashboardViews views={withOrganizational(VULNERABILITIES)} />;
   }
 
   if (roles.includes('App Owner')) {
-    return <AppOwnerDashboard />;
+    return <DashboardViews views={withOrganizational(APP_OWNER)} />;
   }
 
-  // Admins and users with the manager-dashboard grant land on the Operational
-  // Dashboard by default — the generic dashboard below is still a placeholder.
-  if (permissions.canViewManagerDashboard(getCurrentUser()?.authorities ?? [])) {
-    return <Navigate to="/manager-dashboard" replace />;
+  // Admins and users with the manager-dashboard grant land on the Operational Dashboard by
+  // default. Those who may also read the Organizational Dashboard get both as tabs here; the
+  // rest keep the redirect to the Operational Dashboard's own address.
+  if (permissions.canViewManagerDashboard(authorities)) {
+    return canViewOrganizational
+      ? <DashboardViews views={[OPERATIONAL, organizational]} />
+      : <Navigate to="/manager-dashboard" replace />;
   }
 
-  // Organization- and ownership-scoped vulnerability readers land on the Organizational
-  // Dashboard instead of the placeholder. Narrower than canViewOrganizationDashboard on purpose:
-  // read:all holders who got this far keep the placeholder, as before.
-  const authorities = getCurrentUser()?.authorities ?? [];
-  if (authorities.includes('vulnerabilities:read:org') || authorities.includes('vulnerabilities:read:owned')) {
-    return <Navigate to="/organization-dashboard" replace />;
+  // Anyone else who may read the Organizational Dashboard — organization users above all — lands
+  // on it instead of the placeholder below.
+  if (canViewOrganizational) {
+    return <DashboardViews views={[organizational]} />;
   }
 
   return (

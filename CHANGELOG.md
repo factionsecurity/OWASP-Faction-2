@@ -17,9 +17,9 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   staff who can read all vulnerabilities: totals by status, a severity
   breakdown, how many open findings are inside or outside their SLA, and how
   many exceptions are active, expiring or expired. Every number opens the
-  Vulnerabilities list filtered to exactly those findings. Organization users
-  now land on it; app owners keep their own dashboard and reach it from the
-  menu. Only findings whose severity has an SLA in their assessment's workflow
+  Vulnerabilities list filtered to exactly those findings. It lives on the
+  Dashboard page: organization users land on it, and app owners and staff get
+  it as a tab beside their own dashboard. Only findings whose severity has an SLA in their assessment's workflow
   are counted; the rest are shown as "not counted", by severity, so the totals
   always add up.
 - The Vulnerabilities list, its summary and its CSV export can be filtered by
