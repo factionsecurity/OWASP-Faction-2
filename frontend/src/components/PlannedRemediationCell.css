@@ -1,0 +1,25 @@
+.planned-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+
+.planned-cell svg {
+  flex-shrink: 0;
+}
+
+/* The status colors are mixed toward the text color so the text keeps at least 4.5:1 on the
+   table background in both themes (the raw status colors are too light for the light theme). */
+.planned-cell-ok {
+  color: color-mix(in srgb, var(--success-color) 55%, var(--text-primary));
+}
+
+.planned-cell-past {
+  color: color-mix(in srgb, var(--danger-color) 60%, var(--text-primary));
+}
+
+.planned-cell-closed,
+.planned-cell-empty {
+  color: var(--text-secondary);
+}

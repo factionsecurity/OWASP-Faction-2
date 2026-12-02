@@ -1436,6 +1436,10 @@ export interface Vulnerability {
   remediationOwnerId?: string;
   /** Display name for remediationOwnerId, resolved server-side. */
   remediationOwnerName?: string;
+  /** Planned remediation date as a calendar date (`YYYY-MM-DDT00:00:00`); null when none is planned. */
+  plannedRemediationDate?: string | null;
+  /** Free-text plan for getting the finding fixed. */
+  remediationPlan?: string | null;
   /** Application / organization / owner / stakeholder context; single-vulnerability reads only. */
   context?: VulnerabilityContext;
   fieldDefinitions: UserDefinedField[];
@@ -1468,6 +1472,7 @@ export interface VulnerabilityListItem {
   cvssScore?: number;
   openedAt?: string;
   closedAt?: string;
+  plannedRemediationDate?: string | null;
   exceptionNumber?: string;
   exceptionState?: string;
   exceptionApproval?: string;
@@ -1515,6 +1520,12 @@ export interface UpdateVulnerabilityRequest {
   fieldValues?: Record<string, string>;
   openedAt?: string;
   section?: string;
+  /** A calendar date sent as `YYYY-MM-DDT00:00:00`. */
+  plannedRemediationDate?: string;
+  /** Removes the planned date; wins over `plannedRemediationDate` when both are sent. */
+  clearPlannedRemediationDate?: boolean;
+  /** Absent leaves the plan unchanged; an empty string clears it. */
+  remediationPlan?: string;
 }
 
 export interface UpdateVulnerabilityExceptionRequest {
@@ -2733,6 +2744,8 @@ export interface LogRetention {
 export type VulnStatusGroup = 'OPEN' | 'CLOSED' | 'EXCEPTION';
 export type VulnSlaState = 'WITHIN' | 'OUTSIDE';
 export type VulnExceptionState = 'ACTIVE' | 'EXPIRING' | 'EXPIRED';
+/** none: no planned date; planned: a date is set; past: the date has passed on a finding that is still open. */
+export type VulnRemediationPlanFilter = 'none' | 'planned' | 'past';
 
 /** The filters the Vulnerabilities page reads from its address; built into a link by `vulnerabilitiesLink`. */
 export interface VulnDrilldownFilters {
@@ -2740,6 +2753,7 @@ export interface VulnDrilldownFilters {
   statusGroup?: VulnStatusGroup;
   slaState?: VulnSlaState;
   exceptionState?: VulnExceptionState;
+  remediationPlan?: VulnRemediationPlanFilter;
   organizationIds?: string[];
   subOrganizationId?: string;
   severities?: string[];

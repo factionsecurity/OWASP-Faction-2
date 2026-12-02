@@ -1,0 +1,10 @@
+.vuln-remediation-plan-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vuln-remediation-plan-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.35rem;
+}

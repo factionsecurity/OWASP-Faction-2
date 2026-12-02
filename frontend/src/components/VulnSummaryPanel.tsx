@@ -25,6 +25,7 @@ export interface VulnSummaryFilters {
   statusGroup?: string;
   slaState?: string;
   exceptionState?: string;
+  remediationPlan?: string;
 }
 
 /**
@@ -35,7 +36,7 @@ export interface VulnSummaryFilters {
  */
 export default function VulnSummaryPanel({
   organizationIds, subOrganizationId, applicationId, assessmentId, severities, statuses, search,
-  openedFrom, openedTo, tracked, statusGroup, slaState, exceptionState,
+  openedFrom, openedTo, tracked, statusGroup, slaState, exceptionState, remediationPlan,
 }: VulnSummaryFilters) {
   const [summary, setSummary] = useState<VulnerabilityTrendSummary | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -56,7 +57,7 @@ export default function VulnSummaryPanel({
     setLoading(true);
     vulnerabilitiesApi.getSummary({
       subOrganizationId, applicationId, assessmentId, search, openedFrom, openedTo,
-      tracked, statusGroup, slaState, exceptionState,
+      tracked, statusGroup, slaState, exceptionState, remediationPlan,
       organizationIds: orgKey ? orgKey.split(',') : undefined,
       severities: severityKey ? severityKey.split(',') : undefined,
       statuses: statusKey ? statusKey.split(',') : undefined,
@@ -66,7 +67,7 @@ export default function VulnSummaryPanel({
       .finally(() => { if (reqId === reqRef.current) setLoading(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgKey, subOrganizationId, applicationId, assessmentId, severityKey, statusKey, search,
-      openedFrom, openedTo, tracked, statusGroup, slaState, exceptionState]);
+      openedFrom, openedTo, tracked, statusGroup, slaState, exceptionState, remediationPlan]);
 
   return (
     <div className="vsp-grid">

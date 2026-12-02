@@ -13,6 +13,12 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 ## [Unreleased]
 
 ### Added
+- A vulnerability can carry a planned remediation date and a remediation plan.
+  Internal users set them in the vulnerability panel once the finding is open;
+  everyone who can see the finding sees them. The Vulnerabilities list has a
+  Planned Remediation column that marks dates that are on track or have passed,
+  and a Remediation plan filter for findings with no planned date, a planned
+  date, or a date that has passed.
 - An Organizational Dashboard for external organization users, app owners and
   staff who can read all vulnerabilities: totals by status, a severity
   breakdown, how many open findings are inside or outside their SLA, and how
