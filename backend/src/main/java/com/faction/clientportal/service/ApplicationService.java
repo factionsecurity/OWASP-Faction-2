@@ -117,7 +117,7 @@ public class ApplicationService {
                 .appId(request.getAppId())
                 .name(request.getName())
                 .description(request.getDescription())
-                .urls(toApplicationUrlList(request.getUrls()))
+                .urls(toApplicationUrlList(request.getUrls(), List.of()))
                 .stakeHolders(toStakeHolderList(request.getStakeHolders()))
                 .technologies(request.getTechnologies() != null ? request.getTechnologies() : new ArrayList<>())
                 .appOwner(toAppOwner(request.getAppOwner()))
@@ -213,7 +213,7 @@ public class ApplicationService {
             application.setAppId(request.getAppId());
         }
         application.setDescription(request.getDescription());
-        application.setUrls(toApplicationUrlList(request.getUrls()));
+        application.setUrls(toApplicationUrlList(request.getUrls(), application.getUrls()));
         application.setStakeHolders(toStakeHolderList(request.getStakeHolders()));
         application.setTechnologies(request.getTechnologies());
         application.setAppOwner(toAppOwner(request.getAppOwner()));
@@ -467,7 +467,7 @@ public class ApplicationService {
 
     /**
      * The scoped (in-memory) twin of {@code ApplicationRepository#searchFiltered}'s search: application
-     * id, name, organization name, status, technologies and owner — never the description. Kept field
+     * id, name, organization name, status, technologies, owner and every URL entry's address or title — never the description. Kept field
      * for field with the query so a scoped user's search finds what an admin's would.
      */
     private static boolean matchesSearch(Application a, String lower, Map<String, String> orgNames) {
@@ -480,6 +480,10 @@ public class ApplicationService {
             return true;
         }
         if (a.getTechnologies() != null && a.getTechnologies().stream().anyMatch(t -> containsIgnoringCase(t, lower))) {
+            return true;
+        }
+        if (a.getUrls() != null && a.getUrls().stream().anyMatch(u ->
+                containsIgnoringCase(u.getUrl(), lower) || containsIgnoringCase(u.getTitle(), lower))) {
             return true;
         }
         if (a.getStatus() != null && a.getStatus().name().toLowerCase().contains(lower)) {
@@ -786,23 +790,27 @@ public class ApplicationService {
                 .collect(Collectors.toList());
     }
 
-    private List<ApplicationUrl> toApplicationUrlList(List<ApplicationUrlDto> dtos) {
+    private List<ApplicationUrl> toApplicationUrlList(List<ApplicationUrlDto> dtos, List<ApplicationUrl> stored) {
         if (dtos == null) {
             return new ArrayList<>();
         }
-        return dtos.stream()
-                .map(dto -> new ApplicationUrl(dto.getUrl(), dto.getTitle()))
+        boolean anyFlagSent = dtos.stream().anyMatch(dto -> dto.getPrimary() != null);
+        List<ApplicationUrl> incoming = dtos.stream()
+                .map(dto -> new ApplicationUrl(dto.getUrl(), dto.getTitle(), Boolean.TRUE.equals(dto.getPrimary())))
                 .collect(Collectors.toList());
+        return ApplicationUrls.normalize(incoming, anyFlagSent, stored);
     }
 
     private List<ApplicationUrlDto> toApplicationUrlDtoList(List<ApplicationUrl> urls) {
         if (urls == null) {
             return List.of();
         }
+        ApplicationUrl primary = ApplicationUrls.primaryOf(urls);
         return urls.stream()
                 .map(url -> ApplicationUrlDto.builder()
                         .url(url.getUrl())
                         .title(url.getTitle())
+                        .primary(url == primary)
                         .build())
                 .collect(Collectors.toList());
     }

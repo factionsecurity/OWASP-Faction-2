@@ -1,0 +1,64 @@
+.app-urls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.app-urls-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  background-color: var(--secondary-bg);
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+}
+
+.app-urls-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-urls-title {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.app-urls-make-primary {
+  background: none;
+  border: none;
+  padding: 0.125rem 0.25rem;
+  color: var(--primary-color);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.app-urls-make-primary:hover {
+  text-decoration: underline;
+}
+
+/* In a narrow column the title and Add move to a second line, so the address field keeps
+   room for its whole placeholder. */
+.app-urls-add {
+  flex-wrap: wrap;
+}
+
+.app-urls-add > .form-input:first-child {
+  flex: 1 1 16rem;
+}
+
+.app-urls-add > .form-input:nth-child(2) {
+  flex: 1 1 10rem;
+}
+
+.app-urls-add > button {
+  flex: none;
+}
+
+.app-urls-error {
+  margin-top: 0.25rem;
+  color: var(--danger-color);
+  font-size: 0.8125rem;
+}

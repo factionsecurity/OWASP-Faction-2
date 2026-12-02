@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, createRef, useCallback } from 'react';
+import { isUrl, orderedApplicationUrls } from '../utils/applicationUrls';
 import DOMPurify from 'dompurify';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { usePageTitle } from '../context/PageTitleContext';
@@ -1143,19 +1144,27 @@ export default function AssessmentDetail() {
                     <div className="url-list">
                       {assessment.engagementUrls?.map((eu, i) => (
                         <div key={`eu-${i}`}>
-                          <a href={eu.url} target="_blank" rel="noopener noreferrer">
-                            {eu.url}
-                          </a>
+                          {isUrl(eu.url) ? (
+                            <a href={eu.url} target="_blank" rel="noopener noreferrer">
+                              {eu.url}
+                            </a>
+                          ) : (
+                            <span>{eu.url}</span>
+                          )}
                           {eu.description && (
                             <span className="url-desc"> — {eu.description}</span>
                           )}
                         </div>
                       ))}
-                      {application?.urls?.map((u, i) => (
+                      {orderedApplicationUrls(application?.urls).map((u, i) => (
                         <div key={`au-${i}`}>
-                          <a href={u.url} target="_blank" rel="noopener noreferrer">
-                            {u.url}
-                          </a>
+                          {isUrl(u.url) ? (
+                            <a href={u.url} target="_blank" rel="noopener noreferrer">
+                              {u.url}
+                            </a>
+                          ) : (
+                            <span>{u.url}</span>
+                          )}
                           {u.title && <span className="url-desc"> — {u.title}</span>}
                         </div>
                       ))}

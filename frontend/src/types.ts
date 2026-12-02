@@ -367,7 +367,9 @@ export type ConnectionType = 'DEPENDS_ON' | 'USES_API' | 'CONSUMES_DATA' | 'AUTH
 
 export interface ApplicationUrl {
   url: string;
-  title: string;
+  title?: string | null;
+  /** Exactly one entry of a non-empty list is primary. */
+  primary?: boolean;
 }
 
 export interface Stakeholder {

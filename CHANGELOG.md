@@ -22,6 +22,12 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 - A published security policy, code of conduct, changelog, and CodeQL static
   analysis over both languages — see
   [documentation/openssf-best-practices.md](documentation/openssf-best-practices.md).
+- Applications: the URL list also holds server names and host names, and one
+  entry is the primary. The primary is shown in the Applications list
+  (**Host / URL**), the Applications list search matches any entry, and CSV
+  sync accepts entries without a title, with the first entry as the primary.
+  New entries are validated by the API (an `http`/`https` URL or a host name),
+  and duplicate addresses are rejected.
 - **User access log and user activity log**, as the *User access* and *User
   activity* tabs of the **Logs** page. The access log records every sign-in,
   failed sign-in and sign-out: who, how they signed in, why a sign-in failed,
