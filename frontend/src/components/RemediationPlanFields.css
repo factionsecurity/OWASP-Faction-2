@@ -1,11 +1,7 @@
-.vuln-remediation-plan-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .vuln-remediation-plan-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 0.4rem;
   margin-top: 0.35rem;
 }
 
@@ -13,4 +9,26 @@
   margin: 0.25rem 0 0;
   font-size: 0.75rem;
   color: var(--danger-color, #ef4444);
+}
+
+/* First line: the date and the owner side by side. Second line: the plan, full width. */
+.vuln-remediation-plan-field {
+  grid-column: 1 / -1;
+}
+
+/* The saved plan reads like a comment in the discussion: the same panel, without the speech-bubble corner. */
+.vuln-remediation-plan-view {
+  background: var(--tertiary-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* A long plan scrolls inside the editor so Save and Cancel stay in reach. */
+.vuln-remediation-plan-edit .rte-body {
+  max-height: 24rem;
+  overflow-y: auto;
 }
