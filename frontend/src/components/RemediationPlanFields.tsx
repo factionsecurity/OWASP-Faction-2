@@ -97,7 +97,7 @@ export default function RemediationPlanFields({
         {canEdit ? (
           <>
             <Textarea
-              rows={3}
+              rows={5}
               maxLength={PLAN_MAX}
               value={planDraft}
               disabled={savingPlan}
