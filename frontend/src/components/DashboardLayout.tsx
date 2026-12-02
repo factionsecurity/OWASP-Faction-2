@@ -49,6 +49,7 @@ import { formatCompact } from '../utils/formatNumber';
 import NoAccess from './NoAccess';
 import { useBranding } from '../context/BrandingContext';
 import { useEdition } from '../context/EditionContext';
+import { checkVersion, RELEASES_URL } from '../utils/versionCheck';
 import type { AssessmentType, FeatureKey } from '../types';
 import { clearAssumption } from '../utils/assumeRole';
 import AssumedRoleBanner from './AssumedRoleBanner';
@@ -198,7 +199,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
     menuLogoLargeHeight, menuLogoSmallHeight,
     hasCustomMenuLogoLarge, hasCustomMenuLogoSmall,
   } = useBranding();
-  const { hasFeature, assessmentTypeMenu } = useEdition();
+  const { hasFeature, assessmentTypeMenu, status: editionStatus } = useEdition();
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem('sidebarOpen') !== 'false'
   );
@@ -378,6 +379,18 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
       .catch(() => { /* footer just omits the version */ });
     return () => { cancelled = true; };
   }, []);
+
+  // Version check: reports this install's version and edition to the Faction version server
+  // (once per page load — see utils/versionCheck) and shows a notice when a newer one exists.
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const installEdition = editionStatus?.edition;
+  useEffect(() => {
+    if (!appVersion || !installEdition) return;
+    let cancelled = false;
+    checkVersion(appVersion, installEdition === 'ENTERPRISE' ? 'enterprise' : 'core')
+      .then(update => { if (!cancelled) setUpdateAvailable(update); });
+    return () => { cancelled = true; };
+  }, [appVersion, installEdition]);
 
   // Queue-size badges next to Assessments / Peer Review Queue / Vulnerabilities / Retests.
   // Gates mirror hasPermission below (which isn't defined yet at this point —
@@ -1005,6 +1018,9 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
         <footer className="app-footer">
           &copy; {new Date().getFullYear()} Faction Security
           {appVersion && <> &middot; v{appVersion.replace(/^v/, '')}</>}
+          {updateAvailable && (
+            <> &middot; <a className="app-footer-update" href={RELEASES_URL} target="_blank" rel="noopener noreferrer">New version available</a></>
+          )}
         </footer>
       </div>
     </div>

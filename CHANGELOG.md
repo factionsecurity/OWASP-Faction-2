@@ -13,6 +13,11 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 ## [Unreleased]
 
 ### Added
+- A version check, as in Faction 1: once per page load the browser reports the
+  running version and edition to `api.factionsecurity.com`, and the footer
+  shows "New version available" when the server says there is one. Nothing
+  else is sent. The shipped nginx config allows that one host in `connect-src`;
+  a deployment with its own content security policy needs to do the same.
 - An Organizational Dashboard for external organization users, app owners and
   staff who can read all vulnerabilities: totals by status, a severity
   breakdown, how many open findings are inside or outside their SLA, and how
