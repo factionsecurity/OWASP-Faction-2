@@ -9,6 +9,9 @@ import com.faction.clientportal.model.User;
 import com.faction.clientportal.model.VulnerabilitySeverity;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.UserRepository;
+import com.faction.clientportal.repository.VulnerabilityRepository;
+import com.faction.clientportal.repository.VulnerabilityRepositoryCustom.DashboardRow;
+import com.faction.clientportal.repository.VulnerabilitySearchCriteria;
 import com.faction.clientportal.service.JwtService;
 import com.faction.clientportal.testsupport.TrackingFixture;
 import com.faction.clientportal.testsupport.TrackingFixture.Seeded;
@@ -19,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -53,7 +55,7 @@ class OrganizationDashboardTest extends TestContainersConfig {
     @Autowired private ApplicationContext context;
     @Autowired private UserRepository userRepository;
     @Autowired private ApplicationRepository applicationRepository;
-    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private VulnerabilityRepository vulnerabilityRepository;
 
     private TrackingFixture fixture;
     private Seeded org1;
@@ -90,7 +92,33 @@ class OrganizationDashboardTest extends TestContainersConfig {
 
     @Test
     void organization1_countsEveryTile() throws Exception {
-        assertThat(summary(allReader, "organizationIds", org1.organizationId())).isEqualTo(ORG1);
+        Expected dto = summary(allReader, "organizationIds", org1.organizationId());
+
+        assertThat(dto).isEqualTo(ORG1);
+        assertBreakdownsAddUp(dto);
+    }
+
+    @Test
+    void findingWithNoSeverity_isNotCounted_underNone_andTheBreakdownAddsUp() throws Exception {
+        String org = fixture.organization("No Severity Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "No severity");
+        fixture.save(fixture.finding(assessment, "no-severity", null, "Open", LocalDateTime.now().minusDays(3)));
+        fixture.save(fixture.finding(assessment, "info", VulnerabilitySeverity.INFORMATIONAL, "Open",
+                LocalDateTime.now().minusDays(3)));
+        fixture.save(fixture.finding(assessment, "high", VulnerabilitySeverity.HIGH, "Open",
+                LocalDateTime.now().minusDays(3)));
+
+        String body = summaryBody(allReader, "organizationIds", org);
+        Expected dto = read(body);
+        Map<String, Object> notCounted = JsonPath.read(body, "$.data.notCountedBySeverity");
+
+        assertThat(dto.notCounted()).isEqualTo(2);
+        assertThat(dto.notCountedBySeverity()).containsEntry("NONE", 1L);
+        assertThat(notCounted.keySet()).containsExactly("INFORMATIONAL", "NONE");
+        assertThat(dto.total()).isEqualTo(1);
+        assertBreakdownsAddUp(dto);
+        // The note's link (tracked=false) lists the finding with no severity too.
+        assertThat(listTotal(org, "tracked", "false", "includeClosed", "true")).isEqualTo(dto.notCounted());
     }
 
     @Test
@@ -110,6 +138,13 @@ class OrganizationDashboardTest extends TestContainersConfig {
         String org = org1.organizationId();
         Expected dto = summary(allReader, "organizationIds", org);
 
+        assertEveryTileEqualsItsList(org, dto);
+        // The tiles are not vacuous: every count above was checked against a list that has rows.
+        assertThat(dto).isEqualTo(ORG1);
+    }
+
+    /** Each tile against the list it links to; {@code org} null = the list unfiltered, as the tile was. */
+    private void assertEveryTileEqualsItsList(String org, Expected dto) throws Exception {
         assertThat(listTotal(org, "tracked", "true", "includeClosed", "true")).isEqualTo(dto.total());
         assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN")).isEqualTo(dto.open());
         assertThat(listTotal(org, "tracked", "true", "statusGroup", "CLOSED")).isEqualTo(dto.closed());
@@ -125,8 +160,29 @@ class OrganizationDashboardTest extends TestContainersConfig {
             assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "severities", severity.name()))
                     .as("severity %s", severity).isEqualTo(tile);
         }
-        // The tiles are not vacuous: every count above was checked against a list that has rows.
-        assertThat(dto).isEqualTo(ORG1);
+    }
+
+    /** The severity maps break their totals down exactly. */
+    private static void assertBreakdownsAddUp(Expected dto) {
+        assertThat(dto.severities().values().stream().mapToLong(Long::longValue).sum())
+                .as("severities sum to total").isEqualTo(dto.total());
+        assertThat(dto.notCountedBySeverity().values().stream().mapToLong(Long::longValue).sum())
+                .as("notCountedBySeverity sums to notCounted").isEqualTo(dto.notCounted());
+    }
+
+    // ── the repository forces closed findings in ───────────────────────────────
+
+    @Test
+    void dashboardCounts_countsClosedFindings_evenWhenTheCriteriaHideThem() {
+        var criteria = VulnerabilitySearchCriteria.builder()
+                .organizationIds(List.of(org1.organizationId()))
+                .includeClosed(false)
+                .build();
+
+        long closed = vulnerabilityRepository.dashboardCounts(criteria).stream()
+                .filter(DashboardRow::tracked).mapToLong(DashboardRow::closed).sum();
+
+        assertThat(closed).isEqualTo(ORG1.closed()).isPositive();
     }
 
     // ── scope ───────────────────────────────────────────────────────────────────
@@ -159,23 +215,26 @@ class OrganizationDashboardTest extends TestContainersConfig {
     }
 
     @Test
-    void allReader_withNoFilter_getsBothOrganizations() throws Exception {
-        // With no filter the all-reader sees every finding in the database, so set aside (soft-delete)
-        // what other suites left behind: only this test's two organizations remain counted.
-        jdbcTemplate.update("""
-                UPDATE vulnerabilities SET deleted_at = now()
-                WHERE deleted_at IS NULL
-                  AND assessment_id NOT IN (SELECT id FROM assessments WHERE organization_id IN (?, ?))""",
-                org1.organizationId(), org2Id);
-
+    void allReader_withNoFilter_getsEveryFinding_tileForTileWithTheUnfilteredList() throws Exception {
+        // Unfiltered, the all-reader sees whatever other suites left in the database too, so compare
+        // against the unfiltered list rather than fixed numbers — and touch no one else's data.
         Expected all = summary(allReader);
 
-        assertThat(all.total()).isEqualTo(11);
-        assertThat(all.open()).isEqualTo(5);
-        assertThat(all.withinSla()).isEqualTo(3);
-        assertThat(all.severities()).containsExactly(Map.entry("HIGH", 6L), Map.entry("MEDIUM", 2L),
+        assertEveryTileEqualsItsList(null, all);
+        assertBreakdownsAddUp(all);
+        assertThat(all.total()).isGreaterThanOrEqualTo(11);
+    }
+
+    @Test
+    void allReader_askingForBothOrganizations_getsBoth() throws Exception {
+        Expected both = summary(allReader, "organizationIds", org1.organizationId() + "," + org2Id);
+
+        assertThat(both.total()).isEqualTo(11);
+        assertThat(both.open()).isEqualTo(5);
+        assertThat(both.withinSla()).isEqualTo(3);
+        assertThat(both.severities()).containsExactly(Map.entry("HIGH", 6L), Map.entry("MEDIUM", 2L),
                 Map.entry("LOW", 3L));
-        assertThat(all.notCounted()).isEqualTo(2);
+        assertThat(both.notCounted()).isEqualTo(2);
     }
 
     @Test
@@ -267,11 +326,16 @@ class OrganizationDashboardTest extends TestContainersConfig {
         return map;
     }
 
-    /** {@code pagination.totalElements} of the vulnerability list in {@code organizationId} with the given params. */
+    /**
+     * {@code pagination.totalElements} of the vulnerability list in {@code organizationId} (null = no
+     * organization filter) with the given params.
+     */
     private long listTotal(String organizationId, String... params) throws Exception {
         MockHttpServletRequestBuilder request = get("/api/v1/vulnerabilities")
-                .param("organizationIds", organizationId)
                 .header("Authorization", "Bearer " + allReader);
+        if (organizationId != null) {
+            request.param("organizationIds", organizationId);
+        }
         for (int i = 0; i < params.length; i += 2) {
             request.param(params[i], params[i + 1]);
         }

@@ -50,6 +50,7 @@ public class OrganizationDashboardService {
     private static OrganizationDashboardDto toDto(List<DashboardRow> rows) {
         long total = 0, open = 0, closed = 0, exceptions = 0, withinSla = 0, outsideSla = 0;
         long exceptionActive = 0, exceptionExpiring = 0, exceptionExpired = 0, notCounted = 0;
+        long untrackedWithoutSeverity = 0;
         VulnerabilitySeverity[] severities = VulnerabilitySeverity.values();
         long[] trackedBySeverity = new long[severities.length];
         long[] untrackedBySeverity = new long[severities.length];
@@ -59,6 +60,7 @@ public class OrganizationDashboardService {
             if (!row.tracked()) {
                 notCounted += row.total();
                 if (named) untrackedBySeverity[row.severity()] += row.total();
+                else untrackedWithoutSeverity += row.total();
                 continue;
             }
             total += row.total();
@@ -72,9 +74,13 @@ public class OrganizationDashboardService {
             exceptionExpired += row.exceptionExpired();
             if (named) trackedBySeverity[row.severity()] += row.total();
         }
+        Map<String, Long> notCountedBySeverity = bySeverity(untrackedBySeverity);
+        if (untrackedWithoutSeverity > 0) {
+            notCountedBySeverity.put(OrganizationDashboardDto.NO_SEVERITY, untrackedWithoutSeverity);
+        }
         return new OrganizationDashboardDto(total, open, closed, exceptions, withinSla, outsideSla,
                 exceptionActive, exceptionExpiring, exceptionExpired,
-                bySeverity(trackedBySeverity), notCounted, bySeverity(untrackedBySeverity));
+                bySeverity(trackedBySeverity), notCounted, notCountedBySeverity);
     }
 
     /** Severity name → count in severity order (CRITICAL first), leaving out severities with none. */

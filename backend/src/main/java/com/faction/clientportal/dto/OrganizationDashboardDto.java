@@ -15,8 +15,9 @@ import java.util.Map;
  *
  * @param severities           tracked findings per severity name, CRITICAL first, only severities
  *                             with at least one
- * @param notCountedBySeverity untracked findings per severity name, same order and rule; a finding
- *                             with no severity is in {@code notCounted} but under no key here
+ * @param notCountedBySeverity untracked findings per severity name, same order and rule, then
+ *                             findings with no severity under {@link #NO_SEVERITY}; its values sum
+ *                             to {@code notCounted}
  */
 public record OrganizationDashboardDto(
         long total, long open, long closed, long exceptions,
@@ -25,6 +26,9 @@ public record OrganizationDashboardDto(
         Map<String, Long> severities,
         long notCounted,
         Map<String, Long> notCountedBySeverity) {
+
+    /** The {@code notCountedBySeverity} key of findings with no severity, after INFORMATIONAL. */
+    public static final String NO_SEVERITY = "NONE";
 
     public static OrganizationDashboardDto empty() {
         return new OrganizationDashboardDto(0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of(), 0, Map.of());

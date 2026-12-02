@@ -43,7 +43,7 @@ public class OrganizationDashboardController {
             description = "Counts of tracked vulnerabilities (the severity has an SLA in the finding's own "
                     + "workflow) the caller may read: total, open, closed, exceptions, within / outside SLA, "
                     + "active / expiring / expired exceptions, tracked findings per severity, and the untracked "
-                    + "findings left out (`notCounted`, per severity). Narrowed within the caller's scope by "
+                    + "findings left out (`notCounted`, per severity, findings with no severity under `NONE`). Narrowed within the caller's scope by "
                     + "`organizationIds` (multi-valued) and `subOrganizationId`. Each count equals the total of "
                     + "`GET /vulnerabilities` with the matching `tracked`, `statusGroup`, `slaState`, "
                     + "`exceptionState` and `severities` filters.")
