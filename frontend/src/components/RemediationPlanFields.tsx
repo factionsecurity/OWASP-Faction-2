@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from './Button';
 import { Input, Textarea } from './FormControls';
-import type { UpdateVulnerabilityRequest } from '../types';
+import type { UpdateRemediationPlanRequest } from '../types';
 import { plannedDay, plannedDateToWire, formatPlannedDay } from '../utils/plannedDate';
 import './RemediationPlanFields.css';
 
@@ -11,7 +11,7 @@ interface Props {
   /** Internal users only, and only once the finding is open. */
   canEdit: boolean;
   /** Sends only the fields given; resolves once the save has been applied. */
-  onSave: (changes: UpdateVulnerabilityRequest) => Promise<void>;
+  onSave: (changes: UpdateRemediationPlanRequest) => Promise<void>;
 }
 
 const PLAN_MAX = 10000;
@@ -31,7 +31,7 @@ export default function RemediationPlanFields({
   useEffect(() => { setDayDraft(storedDay); }, [storedDay]);
   useEffect(() => { setPlanDraft(storedPlan); }, [storedPlan]);
 
-  const saveDate = async (changes: UpdateVulnerabilityRequest) => {
+  const saveDate = async (changes: UpdateRemediationPlanRequest) => {
     setSavingDate(true);
     try { await onSave(changes); } catch { setDayDraft(storedDay); } finally { setSavingDate(false); }
   };

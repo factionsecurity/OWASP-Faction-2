@@ -1520,11 +1520,15 @@ export interface UpdateVulnerabilityRequest {
   fieldValues?: Record<string, string>;
   openedAt?: string;
   section?: string;
+}
+
+/** Body of PATCH .../vulnerabilities/{id}/remediation-plan; only the fields given change. */
+export interface UpdateRemediationPlanRequest {
   /** A calendar date sent as `YYYY-MM-DDT00:00:00`. */
   plannedRemediationDate?: string;
-  /** Removes the planned date; wins over `plannedRemediationDate` when both are sent. */
+  /** Removes the planned date. */
   clearPlannedRemediationDate?: boolean;
-  /** Absent leaves the plan unchanged; an empty string clears it. */
+  /** Absent leaves the plan unchanged; an empty string clears it (max 10,000 characters). */
   remediationPlan?: string;
 }
 

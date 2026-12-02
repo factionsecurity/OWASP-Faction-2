@@ -116,6 +116,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // Assessment, Opened range and Show Closed live in the advanced panel — staged here until Apply.
   const [draftAssessmentId, setDraftAssessmentId] = useState('');
   const [draftShowClosed, setDraftShowClosed] = useState(() => showClosedFromParams(searchParams));
+  const [draftRemediationPlan, setDraftRemediationPlan] = useState(remediationPlan ?? '');
   const [draftOpenedFrom, setDraftOpenedFrom] = useState('');
   const [draftOpenedTo, setDraftOpenedTo] = useState('');
   const [filterStatuses, setFilterStatuses] = useState<string[]>([]);
@@ -214,6 +215,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // elsewhere (chip removal, clear-all, or an application/org change that clears the assessment).
   useEffect(() => { setDraftAssessmentId(filterAssessmentId); }, [filterAssessmentId]);
   useEffect(() => { setDraftShowClosed(showClosed); }, [showClosed]);
+  useEffect(() => { setDraftRemediationPlan(remediationPlan ?? ''); }, [remediationPlan]);
   useEffect(() => { setDraftOpenedFrom(filterOpenedFrom); }, [filterOpenedFrom]);
   useEffect(() => { setDraftOpenedTo(filterOpenedTo); }, [filterOpenedTo]);
 
@@ -318,6 +320,9 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const applyAdvanced = () => {
     setFilterAssessmentId(draftAssessmentId);
     if (draftShowClosed !== showClosed) setShowClosed(draftShowClosed);
+    if (draftRemediationPlan !== (remediationPlan ?? '')) {
+      setAddressFilters({ remediationPlan: draftRemediationPlan || undefined });
+    }
     setFilterOpenedFrom(draftOpenedFrom); setFilterOpenedTo(draftOpenedTo); setTablePage(0);
   };
 
@@ -325,7 +330,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const clearAllFilters = () => {
     setFilterApplicationId('');
     setFilterAssessmentId(''); setDraftAssessmentId(''); setFilterStatuses([]);
-    setDraftShowClosed(true);
+    setDraftShowClosed(true); setDraftRemediationPlan('');
     setFilterOpenedFrom(''); setFilterOpenedTo(''); setDraftOpenedFrom(''); setDraftOpenedTo('');
     clearAddressFilters(...ADDRESS_FILTER_KEYS);
     setTablePage(0);
@@ -680,8 +685,8 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
             <div className="filter-field">
               <FormLabel>Remediation plan</FormLabel>
               <Select
-                value={remediationPlan ?? ''}
-                onChange={(e) => setAddressFilters({ remediationPlan: e.target.value || undefined })}
+                value={draftRemediationPlan}
+                onChange={(e) => setDraftRemediationPlan(e.target.value)}
               >
                 <option value="">Any</option>
                 {REMEDIATION_PLAN_FILTERS.map(f => (
