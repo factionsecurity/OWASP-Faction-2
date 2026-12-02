@@ -127,7 +127,27 @@
 
 /* Sized to sit close to the bar block's own height, but never wider than a narrow column. */
 .vpill-empty-good svg {
-  width: 80px;
-  height: 80px;
+  width: 5rem;
+  height: 5rem;
   max-width: 100%;
+}
+
+/* Compact screens: a shorter card, so the five fit on one row without dominating the page. */
+@media (max-width: 1600px) {
+  .vdash-card-body.vpill-body {
+    gap: 0.6rem;
+  }
+
+  .vpill-total {
+    font-size: 2.25rem;
+  }
+
+  .vpill-bar {
+    height: 0.875rem;
+  }
+
+  .vpill-empty-good svg {
+    width: 3.5rem;
+    height: 3.5rem;
+  }
 }

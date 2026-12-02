@@ -8,14 +8,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
   background: transparent;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+/* rem, so the icon shrinks with the compact top bar (≤1600px screens). */
+.notif-bell-btn > svg {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 .notif-bell-btn:hover {

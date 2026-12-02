@@ -133,6 +133,24 @@ export default function DataTable<T>({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const wasFocusedRef = useRef(false);
+  const tableWrapperRef = useRef<HTMLDivElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+
+  // The Actions column is pinned to the right edge of the scrolling wrapper (see
+  // .dt-col-pinned), so it can never be scrolled out of reach on a narrow screen. Its left edge
+  // only shows a divider while the table is actually wider than the wrapper.
+  const lastColumn = columns[columns.length - 1];
+  const pinLast = columns.length > 1 && !!lastColumn && (lastColumn.header === 'Actions' || lastColumn.header === '');
+  useEffect(() => {
+    const el = tableWrapperRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
 
   // Debounce search input - only search after 3+ characters or when empty (to clear)
   useEffect(() => {
@@ -413,7 +431,7 @@ export default function DataTable<T>({
       )}
 
       {/* Table */}
-      <div className="table-wrapper">
+      <div ref={tableWrapperRef} className={`table-wrapper${overflowing ? ' table-wrapper--overflow' : ''}`}>
         <table className="data-table">
           <thead>
             <tr>
@@ -425,6 +443,7 @@ export default function DataTable<T>({
                 return (
                   <th
                     key={index}
+                    className={pinLast && index === columns.length - 1 ? 'dt-col-pinned' : undefined}
                     style={column.width ? { width: column.width } : undefined}
                     aria-sort={
                       !sortable ? undefined
@@ -481,6 +500,7 @@ export default function DataTable<T>({
                   {columns.map((column, colIndex) => (
                     <td
                       key={colIndex}
+                      className={pinLast && colIndex === columns.length - 1 ? 'dt-col-pinned' : undefined}
                       onClick={column.stopRowClick ? (e) => e.stopPropagation() : undefined}
                       style={column.stopRowClick && onRowClick ? { cursor: 'default' } : undefined}
                     >

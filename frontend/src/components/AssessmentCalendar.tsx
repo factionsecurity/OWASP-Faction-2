@@ -202,10 +202,10 @@ export default function AssessmentCalendar({
         initialView="dayGridMonth"
         initialDate={initialDate}
         eventDidMount={(info) => {
-          if (info.event.display === 'background') {
-            info.el.setAttribute('title', info.event.title);
-            return;
-          }
+          // Every event carries its full title as a tooltip: a narrow calendar cuts bar titles
+          // to one line (see AssessmentCalendar.css).
+          info.el.setAttribute('title', info.event.title);
+          if (info.event.display === 'background') return;
           info.el.style.setProperty('--bar-color', info.event.extendedProps.color);
         }}
         buttonText={{ today: 'Today', month: 'Month', week: 'Week', day: 'Day' }}

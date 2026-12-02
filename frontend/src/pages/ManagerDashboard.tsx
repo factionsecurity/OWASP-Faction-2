@@ -482,7 +482,7 @@ export default function ManagerDashboard() {
       // end date has passed and the assessment's own workflow does not call its status completed.
       render: (row) => (
         <div>
-          <div>{row.appId || '-'}</div>
+          <div className="cell-nowrap">{row.appId || '-'}</div>
           {row.isPastDue && (
             <Badge variant="danger" size="sm">
               <AlertCircle size={12} style={{ marginRight: '0.25rem' }} />
@@ -495,23 +495,35 @@ export default function ManagerDashboard() {
     {
       header: 'Name',
       sortKey: 'name',
-      render: (row) => <span className="font-medium">{row.name}</span>,
+      width: '100%',
+      render: (row) => (
+        <div className="cell-fill">
+          <span className="font-medium cell-truncate" title={row.name}>{row.name}</span>
+        </div>
+      ),
     },
-    { header: 'Type', sortKey: 'assessmentTypeName', render: (row) => row.assessmentTypeName || '-' },
+    {
+      header: 'Type',
+      sortKey: 'assessmentTypeName',
+      render: (row) => <span className="cell-truncate" title={row.assessmentTypeName || undefined}>{row.assessmentTypeName || '-'}</span>,
+    },
     {
       header: 'Team',
-      render: (row) => (row.teamNames.length > 0 ? row.teamNames.join(', ') : '-'),
+      render: (row) => {
+        const teams = row.teamNames.length > 0 ? row.teamNames.join(', ') : '-';
+        return <span className="cell-truncate" title={teams}>{teams}</span>;
+      },
     },
     {
       header: 'Assessors',
-      render: (row) =>
-        row.assessorNames && row.assessorNames.length > 0
-          ? row.assessorNames.join(', ')
-          : '-',
+      render: (row) => {
+        const names = row.assessorNames && row.assessorNames.length > 0 ? row.assessorNames.join(', ') : '-';
+        return <span className="cell-truncate" title={names}>{names}</span>;
+      },
     },
-    { header: 'Start', sortKey: 'startDate', render: (row) => formatDate(row.startDate) },
-    { header: 'End', sortKey: 'plannedEndDate', render: (row) => formatDate(row.plannedEndDate) },
-    { header: 'Completed', sortKey: 'completedDate', render: (row) => formatDate(row.completedDate) },
+    { header: 'Start', sortKey: 'startDate', render: (row) => <span className="cell-nowrap">{formatDate(row.startDate)}</span> },
+    { header: 'End', sortKey: 'plannedEndDate', render: (row) => <span className="cell-nowrap">{formatDate(row.plannedEndDate)}</span> },
+    { header: 'Completed', sortKey: 'completedDate', render: (row) => <span className="cell-nowrap">{formatDate(row.completedDate)}</span> },
     { header: 'Status', sortKey: 'status', render: (row) => row.status },
     {
       header: 'Findings',

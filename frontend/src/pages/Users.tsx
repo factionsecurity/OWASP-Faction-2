@@ -570,8 +570,8 @@ export default function Users() {
       sortKey: 'firstName',
       render: (user) => (
         <div>
-          <div className="font-medium">{user.firstName} {user.lastName}</div>
-          <div className="text-sm text-muted">{user.username}</div>
+          <div className="font-medium cell-truncate" title={`${user.firstName} ${user.lastName}`}>{user.firstName} {user.lastName}</div>
+          <div className="text-sm text-muted cell-truncate" title={user.username}>{user.username}</div>
         </div>
       ),
     },
@@ -579,7 +579,7 @@ export default function Users() {
       header: 'Email',
       accessor: 'email',
       sortKey: 'email',
-      render: (user) => <span className="text-sm">{user.email}</span>,
+      render: (user) => <span className="text-sm cell-truncate" title={user.email}>{user.email}</span>,
     },
     {
       header: 'Login Method',
@@ -590,7 +590,7 @@ export default function Users() {
     {
       header: 'Roles',
       render: (user) => (
-        <span className="text-sm text-secondary">{getRoleNames(user.roleIds)}</span>
+        <span className="text-sm text-secondary cell-truncate" title={getRoleNames(user.roleIds)}>{getRoleNames(user.roleIds)}</span>
       ),
     },
     {
@@ -605,7 +605,10 @@ export default function Users() {
     {
       header: `Teams / ${organizationSingular}`,
       render: (user) => (
-        <span className="text-sm text-secondary">
+        <span
+          className="text-sm text-secondary cell-truncate"
+          title={user.isInternal ? getTeamNames(user.teamIds) : getMembershipNames(user)}
+        >
           {user.isInternal ? getTeamNames(user.teamIds) : getMembershipNames(user)}
         </span>
       ),
@@ -619,14 +622,14 @@ export default function Users() {
       header: 'Last Login',
       sortKey: 'lastLogin',
       render: (user) => (
-        <span className="text-sm text-muted">
+        <span className="text-sm text-muted cell-nowrap">
           {user.lastLogin ? new Date(user.lastLogin).toLocaleDateString() : 'Never'}
         </span>
       ),
     },
     {
       header: 'Actions',
-      width: '170px',
+      width: '10.625rem',
       render: (user) => (
         <ActionButtons>
           <IconButton

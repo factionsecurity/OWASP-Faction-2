@@ -474,7 +474,7 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
       sortKey: 'name',
       render: r => (
         <span className="remediation-vuln-name">
-          <span style={{ fontWeight: 500 }}>{displayName(r)}</span>
+          <span className="cell-truncate cell-truncate--wide" style={{ fontWeight: 500 }} title={displayName(r)}>{displayName(r)}</span>
           {isUrgent(r) && <span className="remediation-badge remediation-badge--urgent">URGENT</span>}
           {r.warning && !isUrgent(r) && <span className="remediation-badge remediation-badge--warning">WARNING</span>}
         </span>
@@ -483,12 +483,12 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
     {
       header: 'Application',
       sortKey: 'applicationName',
-      render: r => r.applicationName || '—',
+      render: r => <span className="cell-truncate" title={r.applicationName || undefined}>{r.applicationName || '—'}</span>,
     },
     {
       header: organizationSingular,
       sortKey: 'organizationName',
-      render: r => r.organizationName || '—',
+      render: r => <span className="cell-truncate" title={r.organizationName || undefined}>{r.organizationName || '—'}</span>,
     },
     {
       // The retest's own progress. No sort key: the queue query has no retest-status ordering.
@@ -526,25 +526,25 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
       kind: 'VULNERABILITY',
       header: 'Last Retest Date',
       sortKey: 'lastRetestDate',
-      render: r => (r.lastRetestDate ? fmt(r.lastRetestDate) : '—'),
+      render: r => <span className="cell-nowrap">{r.lastRetestDate ? fmt(r.lastRetestDate) : '—'}</span>,
     },
     {
       kind: 'RETEST',
       header: 'Start Date',
       sortKey: 'startDate',
-      render: r => fmt(r.startDate),
+      render: r => <span className="cell-nowrap">{fmt(r.startDate)}</span>,
     },
     {
       kind: 'RETEST',
       header: 'End Date',
       sortKey: 'endDate',
-      render: r => fmt(r.endDate),
+      render: r => <span className="cell-nowrap">{fmt(r.endDate)}</span>,
     },
     {
       header: 'Due Date',
       sortKey: 'dueDate',
       render: r => (
-        <span style={{
+        <span className="cell-nowrap" style={{
           color: r.urgent ? '#ef4444' : r.warning ? '#f97316' : undefined,
           fontWeight: r.urgent ? 600 : undefined,
         }}>

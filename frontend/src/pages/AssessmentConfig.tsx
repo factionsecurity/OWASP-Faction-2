@@ -585,11 +585,18 @@ export default function AssessmentConfig() {
       header: 'Name',
       sortKey: 'name',
       accessor: 'name',
+      render: (type) => <span className="cell-truncate" title={type.name}>{type.name}</span>,
     },
     {
       header: 'Description',
       sortKey: 'description',
       accessor: 'description',
+      width: '100%',
+      render: (type) => (
+        <div className="cell-fill cell-fill--narrow">
+          <div className="cell-truncate" title={type.description || undefined}>{type.description}</div>
+        </div>
+      ),
     },
     {
       header: 'Workflow',
@@ -597,10 +604,10 @@ export default function AssessmentConfig() {
         const workflow = workflowById(type.workflowId);
         if (!workflow) return '—';
         return (
-          <>
+          <span className="cell-truncate" title={workflow.name}>
             {workflow.name}
             {workflow.archived && <>{' '}<Badge variant="secondary" size="sm">Archived</Badge></>}
-          </>
+          </span>
         );
       },
     },
@@ -616,7 +623,7 @@ export default function AssessmentConfig() {
     {
       header: 'Created',
       sortKey: 'createdAt',
-      render: (type) => new Date(type.createdAt).toLocaleDateString(),
+      render: (type) => <span className="cell-nowrap">{new Date(type.createdAt).toLocaleDateString()}</span>,
     },
     {
       header: 'Actions',
@@ -646,12 +653,26 @@ export default function AssessmentConfig() {
   ];
 
   const catColumns: Column<VulnerabilityCategory>[] = [
-    { header: 'Name', accessor: 'name', sortKey: 'name' },
-    { header: 'Description', sortKey: 'description', render: (cat) => cat.description || '-' },
+    {
+      header: 'Name',
+      accessor: 'name',
+      sortKey: 'name',
+      render: (cat) => <span className="cell-truncate" title={cat.name}>{cat.name}</span>,
+    },
+    {
+      header: 'Description',
+      sortKey: 'description',
+      width: '100%',
+      render: (cat) => (
+        <div className="cell-fill cell-fill--narrow">
+          <div className="cell-truncate" title={cat.description || undefined}>{cat.description || '-'}</div>
+        </div>
+      ),
+    },
     {
       header: 'Created',
       sortKey: 'createdAt',
-      render: (cat) => new Date(cat.createdAt).toLocaleDateString(),
+      render: (cat) => <span className="cell-nowrap">{new Date(cat.createdAt).toLocaleDateString()}</span>,
     },
     {
       header: 'Actions',
