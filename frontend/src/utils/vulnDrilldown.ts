@@ -1,5 +1,5 @@
 import type {
-  VulnDrilldownFilters, VulnStatusGroup, VulnSlaState, VulnExceptionState,
+  VulnDrilldownFilters, VulnStatusGroup, VulnSlaState, VulnExceptionState, VulnRemediationPlanFilter,
 } from '../types';
 
 // The address params the Vulnerabilities page understands, shared by the dashboard (which builds
@@ -8,6 +8,7 @@ import type {
 export const STATUS_GROUPS: VulnStatusGroup[] = ['OPEN', 'CLOSED', 'EXCEPTION'];
 export const SLA_STATES: VulnSlaState[] = ['WITHIN', 'OUTSIDE'];
 export const EXCEPTION_STATES: VulnExceptionState[] = ['ACTIVE', 'EXPIRING', 'EXPIRED'];
+export const REMEDIATION_PLAN_FILTERS: VulnRemediationPlanFilter[] = ['none', 'planned', 'past'];
 
 /** Keep `value` only if it is one of `allowed`; anything else (including null) becomes undefined. */
 function oneOf<T extends string>(value: string | null | undefined, allowed: readonly T[]): T | undefined {
@@ -21,7 +22,7 @@ function listParam(value: string | null): string[] {
 
 /** Read the four tracking filters and the sub-organization from an address; unknown values are dropped. */
 export function trackingFiltersFromParams(params: URLSearchParams): Pick<
-  VulnDrilldownFilters, 'tracked' | 'statusGroup' | 'slaState' | 'exceptionState' | 'subOrganizationId'
+  VulnDrilldownFilters, 'tracked' | 'statusGroup' | 'slaState' | 'exceptionState' | 'remediationPlan' | 'subOrganizationId'
 > {
   const tracked = params.get('tracked');
   return {
@@ -29,6 +30,7 @@ export function trackingFiltersFromParams(params: URLSearchParams): Pick<
     statusGroup: oneOf(params.get('statusGroup'), STATUS_GROUPS),
     slaState: oneOf(params.get('slaState'), SLA_STATES),
     exceptionState: oneOf(params.get('exceptionState'), EXCEPTION_STATES),
+    remediationPlan: oneOf(params.get('remediationPlan'), REMEDIATION_PLAN_FILTERS),
     subOrganizationId: params.get('subOrganizationId') || undefined,
   };
 }
@@ -58,6 +60,7 @@ export function vulnerabilitiesLink(filters: VulnDrilldownFilters): string {
   set('statusGroup', filters.statusGroup);
   set('slaState', filters.slaState);
   set('exceptionState', filters.exceptionState);
+  set('remediationPlan', filters.remediationPlan);
   if (filters.organizationIds?.length) q.set('organizationIds', filters.organizationIds.join(','));
   set('subOrganizationId', filters.subOrganizationId);
   if (filters.severities?.length) q.set('severities', filters.severities.join(','));

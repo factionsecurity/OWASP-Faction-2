@@ -3,12 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
 import {
   trackingFiltersFromParams, organizationIdsFromParams, severitiesFromParams, showClosedFromParams,
+  REMEDIATION_PLAN_FILTERS,
 } from '../utils/vulnDrilldown';
 import { Download, Eye, RefreshCw } from 'lucide-react';
 import { assessmentsApi, applicationsApi, organizationsApi, subOrganizationsApi, vulnerabilitiesApi } from '../api';
-import type { Assessment, Vulnerability, VulnerabilityListItem } from '../types';
+import type { Assessment, Vulnerability, VulnerabilityListItem, VulnRemediationPlanFilter } from '../types';
 import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } from '../components/DataTable';
-import { Badge, Button, SeverityBadge, IconButton, ActionButtons, FormLabel, Checkbox, Input } from '../components';
+import { Badge, Button, SeverityBadge, IconButton, ActionButtons, FormLabel, Checkbox, Input, Select } from '../components';
 import SearchableSelect, { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
 import type { VulnSummaryFilters } from '../components/VulnSummaryPanel';
@@ -16,15 +17,20 @@ import { DEFAULT_VULN_STATUSES, vulnStatusBadgeVariant } from '../utils/vulnStat
 import { usePermissions } from '../utils/permissions';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { mergedVulnerabilityStatuses, mergedStageNames, stageIdForName } from '../utils/workflowLookup';
+import PlannedRemediationCell from '../components/PlannedRemediationCell';
 import './Applications.css';
 import { useTerminology } from '../context/TerminologyContext';
 
 // Address params that hold a filter of their own (cleared by "clear all"; the tracking ones and the
 // sub-organization also by their chip).
 const ADDRESS_FILTER_KEYS = [
-  'tracked', 'statusGroup', 'slaState', 'exceptionState', 'subOrganizationId',
+  'tracked', 'statusGroup', 'slaState', 'exceptionState', 'remediationPlan', 'subOrganizationId',
   'organizationIds', 'severities', 'includeClosed',
 ];
+
+const REMEDIATION_PLAN_LABELS: Record<VulnRemediationPlanFilter, string> = {
+  none: 'No planned date', planned: 'Planned', past: 'Past planned date',
+};
 
 const PAGE_SIZE = 10; // must match a DataTable page-size option (10/25/50/100)
 // App/assessment dropdowns default to a starter list; typing server-searches the rest.
@@ -87,7 +93,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // truth: read on every render — Back / Forward included — and changed only by writing the address.
   // Unknown values are dropped by the parser. With none of them in the address the page shows its
   // defaults (every organization and severity, closed findings shown) and writes nothing.
-  const { tracked, statusGroup, slaState, exceptionState, subOrganizationId } =
+  const { tracked, statusGroup, slaState, exceptionState, remediationPlan, subOrganizationId } =
     trackingFiltersFromParams(searchParams);
   const [search, setSearch] = useState(initialSearchFromUrl);
   // Open and closed findings are both listed by default; unticking Show Closed narrows to open ones.
@@ -110,6 +116,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // Assessment, Opened range and Show Closed live in the advanced panel — staged here until Apply.
   const [draftAssessmentId, setDraftAssessmentId] = useState('');
   const [draftShowClosed, setDraftShowClosed] = useState(() => showClosedFromParams(searchParams));
+  const [draftRemediationPlan, setDraftRemediationPlan] = useState(remediationPlan ?? '');
   const [draftOpenedFrom, setDraftOpenedFrom] = useState('');
   const [draftOpenedTo, setDraftOpenedTo] = useState('');
   const [filterStatuses, setFilterStatuses] = useState<string[]>([]);
@@ -117,7 +124,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // Any address-backed filter changing — by a control here or by Back / Forward — starts the table
   // over at the first page. Adjusted during render (not in an effect) so no fetch of the old page
   // goes out first.
-  const addressFiltersKey = JSON.stringify([tracked, statusGroup, slaState, exceptionState, subOrganizationId,
+  const addressFiltersKey = JSON.stringify([tracked, statusGroup, slaState, exceptionState, remediationPlan, subOrganizationId,
     organizationIdsParam, severitiesParam, showClosed]);
   const [pageFiltersKey, setPageFiltersKey] = useState(addressFiltersKey);
   if (pageFiltersKey !== addressFiltersKey) {
@@ -162,7 +169,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         includeClosed: showClosed,
         openedFrom: filterOpenedFrom ? `${filterOpenedFrom}T00:00:00` : undefined,
         openedTo: filterOpenedTo ? `${filterOpenedTo}T23:59:59` : undefined,
-        tracked, statusGroup, slaState, exceptionState, subOrganizationId,
+        tracked, statusGroup, slaState, exceptionState, remediationPlan, subOrganizationId,
         sort: sortParam(sort),
       });
       if (reqId !== loadPageReq.current) return; // superseded by a newer load
@@ -189,12 +196,12 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       search: search || undefined,
       openedFrom: filterOpenedFrom ? `${filterOpenedFrom}T00:00:00` : undefined,
       openedTo: filterOpenedTo ? `${filterOpenedTo}T23:59:59` : undefined,
-      subOrganizationId, tracked, statusGroup, slaState, exceptionState,
+      subOrganizationId, tracked, statusGroup, slaState, exceptionState, remediationPlan,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterOrganizationIds, filterApplicationId, filterAssessmentId, filterSeverities,
       filterStatuses, search, filterOpenedFrom, filterOpenedTo,
-      subOrganizationId, tracked, statusGroup, slaState, exceptionState]);
+      subOrganizationId, tracked, statusGroup, slaState, exceptionState, remediationPlan]);
 
   // Re-fetch the page whenever a filter, page, or size changes.
   useEffect(() => {
@@ -202,12 +209,13 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tablePage, pageSize, search, filterSeverities, filterOrganizationIds, filterApplicationId,
       filterAssessmentId, filterStatuses, showClosed, filterOpenedFrom, filterOpenedTo, sort,
-      subOrganizationId, tracked, statusGroup, slaState, exceptionState]);
+      subOrganizationId, tracked, statusGroup, slaState, exceptionState, remediationPlan]);
 
   // Keep the advanced panel's drafts aligned with the applied values when they change from
   // elsewhere (chip removal, clear-all, or an application/org change that clears the assessment).
   useEffect(() => { setDraftAssessmentId(filterAssessmentId); }, [filterAssessmentId]);
   useEffect(() => { setDraftShowClosed(showClosed); }, [showClosed]);
+  useEffect(() => { setDraftRemediationPlan(remediationPlan ?? ''); }, [remediationPlan]);
   useEffect(() => { setDraftOpenedFrom(filterOpenedFrom); }, [filterOpenedFrom]);
   useEffect(() => { setDraftOpenedTo(filterOpenedTo); }, [filterOpenedTo]);
 
@@ -312,6 +320,9 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const applyAdvanced = () => {
     setFilterAssessmentId(draftAssessmentId);
     if (draftShowClosed !== showClosed) setShowClosed(draftShowClosed);
+    if (draftRemediationPlan !== (remediationPlan ?? '')) {
+      setAddressFilters({ remediationPlan: draftRemediationPlan || undefined });
+    }
     setFilterOpenedFrom(draftOpenedFrom); setFilterOpenedTo(draftOpenedTo); setTablePage(0);
   };
 
@@ -319,7 +330,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const clearAllFilters = () => {
     setFilterApplicationId('');
     setFilterAssessmentId(''); setDraftAssessmentId(''); setFilterStatuses([]);
-    setDraftShowClosed(true);
+    setDraftShowClosed(true); setDraftRemediationPlan('');
     setFilterOpenedFrom(''); setFilterOpenedTo(''); setDraftOpenedFrom(''); setDraftOpenedTo('');
     clearAddressFilters(...ADDRESS_FILTER_KEYS);
     setTablePage(0);
@@ -352,6 +363,9 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   if (exceptionState) {
     addressChip('exceptionState',
       { ACTIVE: 'Exception: active', EXPIRING: 'Exception: expiring', EXPIRED: 'Exception: expired' }[exceptionState]);
+  }
+  if (remediationPlan) {
+    addressChip('remediationPlan', `Remediation plan: ${REMEDIATION_PLAN_LABELS[remediationPlan]}`);
   }
   if (subOrganizationId) {
     addressChip('subOrganizationId', `${subOrganizationSingular}: ${subOrgLabel ?? subOrganizationId}`);
@@ -387,6 +401,9 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       exceptionApproval: updated.exceptionApproval,
     });
     setVulns(prev => prev.map(v => v.id === updated.id ? patch(v) : v));
+    // The planned-date state (on track / passed / closed) is computed server-side and absent from
+    // the drawer's response, so reload the page rather than guess it.
+    loadPage();
     // Keep the cross-page retest selection in sync so a scheduled retest doesn't carry stale row data.
     setSelectedVulns(prev => {
       const existing = prev.get(updated.id);
@@ -457,7 +474,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         includeClosed: showClosed,
         openedFrom: filterOpenedFrom ? `${filterOpenedFrom}T00:00:00` : undefined,
         openedTo: filterOpenedTo ? `${filterOpenedTo}T23:59:59` : undefined,
-        tracked, statusGroup, slaState, exceptionState, subOrganizationId,
+        tracked, statusGroup, slaState, exceptionState, remediationPlan, subOrganizationId,
         sort: sortParam(sort),
       });
       const url = window.URL.createObjectURL(blob);
@@ -521,6 +538,11 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     { header: 'Assessment', sortKey: 'assessmentName', render: (v) => <span>{v.assessmentName || '-'}</span> },
     { header: organizationSingular, sortKey: 'organizationName', render: (v) => <span>{v.organizationName || '-'}</span> },
     { header: 'Opened', sortKey: 'openedAt', render: (v) => v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-' },
+    {
+      header: 'Planned Remediation',
+      sortKey: 'plannedRemediationDate',
+      render: (v) => <PlannedRemediationCell plannedRemediationDate={v.plannedRemediationDate} plannedRemediationState={v.plannedRemediationState} />,
+    },
     // One column per non-terminal remediation stage name across every workflow, shown only when a
     // row on this page carries that stage's date (the terminal stage IS the Closed column). Each
     // row resolves the stage id from its OWN assessment's workflow — a column is a name, but
@@ -661,6 +683,18 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
                 loading={assessmentLoading}
                 placeholder="All Assessments"
               />
+            </div>
+            <div className="filter-field">
+              <FormLabel>Remediation plan</FormLabel>
+              <Select
+                value={draftRemediationPlan}
+                onChange={(e) => setDraftRemediationPlan(e.target.value)}
+              >
+                <option value="">Any</option>
+                {REMEDIATION_PLAN_FILTERS.map(f => (
+                  <option key={f} value={f}>{REMEDIATION_PLAN_LABELS[f]}</option>
+                ))}
+              </Select>
             </div>
             <div className="filter-field">
               <FormLabel>Options</FormLabel>

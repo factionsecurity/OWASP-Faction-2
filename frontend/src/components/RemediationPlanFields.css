@@ -1,0 +1,16 @@
+.vuln-remediation-plan-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vuln-remediation-plan-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.35rem;
+}
+
+.vuln-remediation-plan-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  color: var(--danger-color, #ef4444);
+}

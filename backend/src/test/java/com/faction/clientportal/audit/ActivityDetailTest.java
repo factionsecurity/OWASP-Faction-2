@@ -177,6 +177,21 @@ class ActivityDetailTest extends TestContainersConfig {
     }
 
     @Test
+    void remediationPlanIsLongTextSoItsWordsStayOutOfTheLog() throws Exception {
+        Vulnerability vuln = vulnerability("Weak TLS", VulnerabilitySeverity.MEDIUM, "None");
+        vuln.setOpenedAt(LocalDateTime.now());
+        vuln.setRemediationPlan("Rotate keys XYZZY-OLD");
+        vulnerabilityRepository.save(vuln);
+
+        patchVulnerability(vuln, "/remediation-plan", Map.of("remediationPlan", "Rotate keys XYZZY-NEW"))
+                .andExpect(status().isOk());
+
+        assertThat(logs.findAll()).singleElement().satisfies(row ->
+                assertThat(row.getChanges()).containsExactly(new FieldChange("Remediation plan", null, null)));
+        assertNowhereInTheLog("XYZZY");
+    }
+
+    @Test
     void assessmentCollectionsShowAddsAndRemoves() throws Exception {
         putAssessment(Map.of("assessorIds", List.of(bob.getId()))).andExpect(status().isOk());
 
