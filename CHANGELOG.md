@@ -19,6 +19,11 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   Planned Remediation column that marks dates that are on track or have passed,
   and a Remediation plan filter for findings with no planned date, a planned
   date, or a date that has passed.
+- A version check, as in Faction 1: once per page load the browser reports the
+  running version and edition to `api.factionsecurity.com`, and the footer
+  shows "New version available" when the server says there is one. Nothing
+  else is sent. The shipped nginx config allows that one host in `connect-src`;
+  a deployment with its own content security policy needs to do the same.
 - An Organizational Dashboard for external organization users, app owners and
   staff who can read all vulnerabilities: totals by status, a severity
   breakdown, how many open findings are inside or outside their SLA, and how
@@ -64,6 +69,10 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   entries older than it.
 
 ### Fixed
+- A vulnerability with a retest an app owner has requested can be scheduled
+  straight from the vulnerability: its button now reads "Schedule Requested
+  Retest" and opens the schedule page on that request, instead of being
+  greyed out until you found it in the remediation queue.
 - Release images are published as multi-architecture manifests covering
   `linux/amd64` and `linux/arm64`, so one tag serves an Intel server and an
   Apple Silicon laptop ([#16](https://github.com/factionsecurity/OWASP-Faction-2/pull/16)).

@@ -134,6 +134,15 @@ the code too — `EditionPolicy`, `@RequiresFeature`, and a handful of interface
 with open source implementations. CONTRIBUTING.md explains how to work with it,
 and patches to any of it are welcome.
 
+## Version check
+
+Once per page load, a signed-in browser calls
+`https://api.factionsecurity.com/api/version` with the running version and
+edition (`core` or `enterprise`). That tells the project which versions are in
+use and lets the footer say when a newer release exists. No user, organization
+or finding data is sent; the server sees the browser's IP address, as any
+server does. A browser that cannot reach that host is unaffected.
+
 ## Supporting the project
 
 <!-- TODO: sponsor URL -->
