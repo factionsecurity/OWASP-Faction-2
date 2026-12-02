@@ -1317,10 +1317,12 @@ export const vulnerabilitiesApi = {
   getSummary: (params?: {
     applicationId?: string; organizationIds?: string[]; subOrganizationId?: string; assessmentId?: string;
     severities?: string[]; statuses?: string[]; search?: string; openedFrom?: string; openedTo?: string;
+    tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string;
   }) => {
-    const { statuses, severities, organizationIds, ...rest } = params ?? {};
+    const { statuses, severities, organizationIds, tracked, ...rest } = params ?? {};
     const q: Record<string, string> = {};
     for (const [k, v] of Object.entries(rest)) if (v) q[k] = v as string;
+    if (tracked !== undefined) q.tracked = String(tracked);
     if (statuses?.length) q.statuses = statuses.join(',');
     if (severities?.length) q.severities = severities.join(',');
     if (organizationIds?.length) q.organizationIds = organizationIds.join(',');
@@ -1333,6 +1335,7 @@ export const vulnerabilitiesApi = {
     page?: number; size?: number; sort?: string; search?: string; severities?: string[];
     organizationIds?: string[]; applicationId?: string; assessmentId?: string;
     statuses?: string[]; includeClosed?: boolean; openedFrom?: string; openedTo?: string;
+    tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; subOrganizationId?: string;
   }): Promise<PagedApiResponse<VulnerabilityListItem[]>> => {
     const q: Record<string, string | number | boolean> = { page: params.page ?? 0, size: params.size ?? 15 };
     if (params.sort) q.sort = params.sort;
@@ -1345,6 +1348,11 @@ export const vulnerabilitiesApi = {
     if (params.includeClosed) q.includeClosed = true;
     if (params.openedFrom) q.openedFrom = params.openedFrom;
     if (params.openedTo) q.openedTo = params.openedTo;
+    if (params.tracked !== undefined) q.tracked = params.tracked;
+    if (params.statusGroup) q.statusGroup = params.statusGroup;
+    if (params.slaState) q.slaState = params.slaState;
+    if (params.exceptionState) q.exceptionState = params.exceptionState;
+    if (params.subOrganizationId) q.subOrganizationId = params.subOrganizationId;
     return api.get('/vulnerabilities', { params: q }).then(r => r.data as PagedApiResponse<VulnerabilityListItem[]>);
   },
 
@@ -1353,6 +1361,7 @@ export const vulnerabilitiesApi = {
     sort?: string; search?: string; severities?: string[];
     organizationIds?: string[]; applicationId?: string; assessmentId?: string;
     statuses?: string[]; includeClosed?: boolean; openedFrom?: string; openedTo?: string;
+    tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; subOrganizationId?: string;
   }): Promise<Blob> => {
     const q: Record<string, string | boolean> = {};
     if (params.sort) q.sort = params.sort;
@@ -1365,6 +1374,11 @@ export const vulnerabilitiesApi = {
     if (params.includeClosed) q.includeClosed = true;
     if (params.openedFrom) q.openedFrom = params.openedFrom;
     if (params.openedTo) q.openedTo = params.openedTo;
+    if (params.tracked !== undefined) q.tracked = params.tracked;
+    if (params.statusGroup) q.statusGroup = params.statusGroup;
+    if (params.slaState) q.slaState = params.slaState;
+    if (params.exceptionState) q.exceptionState = params.exceptionState;
+    if (params.subOrganizationId) q.subOrganizationId = params.subOrganizationId;
     return api.get('/vulnerabilities/export.csv', { params: q, responseType: 'blob' })
               .then(r => r.data as Blob);
   },

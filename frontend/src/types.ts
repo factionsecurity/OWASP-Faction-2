@@ -2677,3 +2677,20 @@ export interface ApplicationExtraSectionsProps {
 export interface AiConfigExtraSectionsProps {
   onChanged: () => void;
 }
+
+// ── Vulnerabilities list drill-down (address params of /vulnerabilities) ──────
+export type VulnStatusGroup = 'OPEN' | 'CLOSED' | 'EXCEPTION';
+export type VulnSlaState = 'WITHIN' | 'OUTSIDE';
+export type VulnExceptionState = 'ACTIVE' | 'EXPIRING' | 'EXPIRED';
+
+/** The filters the Vulnerabilities page reads from its address; built into a link by `vulnerabilitiesLink`. */
+export interface VulnDrilldownFilters {
+  tracked?: boolean;
+  statusGroup?: VulnStatusGroup;
+  slaState?: VulnSlaState;
+  exceptionState?: VulnExceptionState;
+  organizationIds?: string[];
+  subOrganizationId?: string;
+  severities?: string[];
+  includeClosed?: boolean;
+}
