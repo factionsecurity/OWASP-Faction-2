@@ -285,7 +285,7 @@ class OrganizationDashboardTest extends TestContainersConfig {
 
     private static Map<String, Long> ordered(Object... keysAndValues) {
         Map<String, Long> map = new LinkedHashMap<>();
-        for (int i = 0; i < keysAndValues.length; i += 2) {
+        for (int i = 0; i + 1 < keysAndValues.length; i += 2) {
             map.put((String) keysAndValues[i], ((Number) keysAndValues[i + 1]).longValue());
         }
         return map;
@@ -297,7 +297,7 @@ class OrganizationDashboardTest extends TestContainersConfig {
 
     private String summaryBody(String token, String... params) throws Exception {
         MockHttpServletRequestBuilder request = get(SUMMARY).header("Authorization", "Bearer " + token);
-        for (int i = 0; i < params.length; i += 2) {
+        for (int i = 0; i + 1 < params.length; i += 2) {
             request.param(params[i], params[i + 1]);
         }
         return mockMvc.perform(request)
@@ -336,7 +336,7 @@ class OrganizationDashboardTest extends TestContainersConfig {
         if (organizationId != null) {
             request.param("organizationIds", organizationId);
         }
-        for (int i = 0; i < params.length; i += 2) {
+        for (int i = 0; i + 1 < params.length; i += 2) {
             request.param(params[i], params[i + 1]);
         }
         String body = mockMvc.perform(request)
