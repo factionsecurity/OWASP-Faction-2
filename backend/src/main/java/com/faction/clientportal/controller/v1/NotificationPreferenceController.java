@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.NotificationPreferenceDto;
 import com.faction.clientportal.dto.UpdateNotificationPreferencesRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -24,6 +25,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Notification Preferences")
 @AuthenticatedOnly
+@LogActivity(type = "notification settings")
 public class NotificationPreferenceController {
 
     private final NotificationPreferenceService preferenceService;

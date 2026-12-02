@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityNames;
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.*;
@@ -517,6 +519,10 @@ public class ApplicationService {
         Organization newOrganization = organizationRepository.findById(newOrganizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found with id: " + newOrganizationId));
 
+        String organizationBefore = application.getOrganizationId();
+        ActivityContext.whenLogged(activity -> activity.change("Organization", organizationBefore == null ? null
+                : organizationRepository.findById(organizationBefore).map(Organization::getName).orElse(organizationBefore),
+                newOrganization.getName()));
         application.setOrganizationId(newOrganizationId);
         application.setLastUpdatedBy(userId);
         application.setUpdatedAt(LocalDateTime.now());
@@ -558,6 +564,10 @@ public class ApplicationService {
 
         application.getAssignedUsers().add(assignedUser);
         applicationRepository.save(application);
+        String assignedName = assignedUser.getDisplayName();
+        String assignedLevel = assignedUser.getAccessLevel();
+        ActivityContext.whenLogged(activity ->
+                activity.change("User", null, ActivityNames.withAccess(assignedName, assignedLevel)));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -570,8 +580,12 @@ public class ApplicationService {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("User not assigned to this application"));
 
+        String levelBefore = assignedUser.getAccessLevel();
         assignedUser.setAccessLevel(req.getAccessLevel());
         applicationRepository.save(application);
+        ActivityContext.whenLogged(activity -> activity.change("User",
+                ActivityNames.withAccess(assignedUser.getDisplayName(), levelBefore),
+                ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel())));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -579,7 +593,14 @@ public class ApplicationService {
         Application application = applicationRepository.findById(appId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + appId));
 
+        List<AssignedUser> assignedBefore = new ArrayList<>(application.getAssignedUsers());
         boolean removed = application.getAssignedUsers().removeIf(u -> u.getUserId().equals(userId));
+        if (removed) {
+            ActivityContext.whenLogged(activity -> assignedBefore.stream()
+                    .filter(u -> userId.equals(u.getUserId())).findFirst()
+                    .ifPresent(leaving -> activity.change("User",
+                            ActivityNames.withAccess(leaving.getDisplayName(), leaving.getAccessLevel()), null)));
+        }
         if (!removed) {
             throw new ResourceNotFoundException("User not assigned to this application");
         }
@@ -904,6 +925,7 @@ public class ApplicationService {
         if (addSubscribers(application, List.of(subscriberUsername))) {
             application.setUpdatedAt(LocalDateTime.now());
             applicationRepository.save(application);
+            ActivityContext.changed("Subscriber", null, subscriberUsername);
         }
         return List.copyOf(application.getSubscribers());
     }
@@ -914,6 +936,7 @@ public class ApplicationService {
         if (application.getSubscribers() != null && application.getSubscribers().remove(subscriberUsername)) {
             application.setUpdatedAt(LocalDateTime.now());
             applicationRepository.save(application);
+            ActivityContext.changed("Subscriber", subscriberUsername, null);
         }
         return application.getSubscribers() == null ? List.of() : List.copyOf(application.getSubscribers());
     }

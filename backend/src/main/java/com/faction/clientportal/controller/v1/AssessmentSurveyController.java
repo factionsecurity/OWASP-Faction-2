@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
@@ -25,6 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Assessment Surveys", description = "Assessment survey management endpoints")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "survey")
 public class AssessmentSurveyController {
 
     private final AssessmentSurveyService service;
@@ -39,6 +41,7 @@ public class AssessmentSurveyController {
                 service.getByAssessment(assessmentId, authentication));
     }
 
+    @LogActivity(verb = "added")
     @PostMapping
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_SELF})
     @Operation(summary = "Add a survey to an assessment")
@@ -62,6 +65,7 @@ public class AssessmentSurveyController {
                 service.updateSurvey(assessmentId, surveyId, request, authentication.getName(), authentication));
     }
 
+    @LogActivity(verb = "removed")
     @DeleteMapping("/{surveyId}")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_SELF})
     @Operation(summary = "Remove a survey from an assessment")

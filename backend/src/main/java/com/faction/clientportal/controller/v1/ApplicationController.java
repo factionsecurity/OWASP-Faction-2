@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.ApplicationImportResultDto;
 import com.faction.clientportal.model.ApplicationStatus;
 import com.faction.clientportal.model.Permission;
@@ -166,6 +167,7 @@ public class ApplicationController {
         return ResponseUtil.success("Import formats", applicationCsvImportService.availableFormats());
     }
 
+    @LogActivity(verb = "imported")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('super_admin')")
     @Operation(
@@ -285,6 +287,7 @@ public class ApplicationController {
         return ResponseUtil.success("Application updated successfully", updatedApplication);
     }
 
+    @LogActivity(verb = "moved", id = "id")
     @PutMapping("/{id}/move/{newOrganizationId}")
     @PreAuthorize("hasAuthority('super_admin')")
     @Operation(
@@ -333,6 +336,7 @@ public class ApplicationController {
         return ResponseUtil.success("Assigned users retrieved successfully", users);
     }
 
+    @LogActivity(verb = "assigned a user to")
     @PostMapping("/{id}/users")
     @RequiresPermission(Permission.APPLICATIONS_EDIT_ALL)
     @Operation(summary = "Assign a user to application")
@@ -344,6 +348,7 @@ public class ApplicationController {
         return ResponseUtil.created("User assigned successfully", dto);
     }
 
+    @LogActivity(verb = "changed a user's access to", id = "id")
     @PutMapping("/{id}/users/{userId}")
     @RequiresPermission(Permission.APPLICATIONS_EDIT_ALL)
     @Operation(summary = "Update assigned user access level")
@@ -356,6 +361,7 @@ public class ApplicationController {
         return ResponseUtil.success("Assigned user updated successfully", dto);
     }
 
+    @LogActivity(verb = "removed a user from", id = "id")
     @DeleteMapping("/{id}/users/{userId}")
     @RequiresPermission(Permission.APPLICATIONS_EDIT_ALL)
     @Operation(summary = "Remove assigned user from application")
@@ -380,6 +386,7 @@ public class ApplicationController {
                 applicationService.getSubscribers(id, authentication));
     }
 
+    @LogActivity(verb = "added a subscriber to")
     @PostMapping("/{id}/subscribers/{username}")
     @RequiresPermission({Permission.APPLICATIONS_READ_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG, Permission.APPLICATIONS_EDIT_ALL, Permission.APPLICATIONS_EDIT_ORG})
     @Operation(summary = "Add a user to an application's discussion")
@@ -391,6 +398,7 @@ public class ApplicationController {
                 applicationService.addSubscriber(id, username, authentication));
     }
 
+    @LogActivity(verb = "removed a subscriber from")
     @DeleteMapping("/{id}/subscribers/{username}")
     @RequiresPermission({Permission.APPLICATIONS_READ_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG, Permission.APPLICATIONS_EDIT_ALL, Permission.APPLICATIONS_EDIT_ORG})
     @Operation(summary = "Remove a user from an application's discussion")
@@ -404,6 +412,7 @@ public class ApplicationController {
 
     // ==================== COMMENT ENDPOINTS ====================
 
+    @LogActivity(verb = "commented on")
     @PostMapping("/{id}/comments")
     @RequiresPermission({Permission.APPLICATIONS_READ_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG, Permission.APPLICATIONS_EDIT_ALL, Permission.APPLICATIONS_EDIT_ORG})
     @Operation(summary = "Add a comment to an application")
@@ -415,6 +424,7 @@ public class ApplicationController {
                 applicationService.addComment(id, request, authentication.getName(), authentication));
     }
 
+    @LogActivity(verb = "deleted a comment on", id = "id")
     @DeleteMapping("/{id}/comments/{commentId}")
     @RequiresPermission({Permission.APPLICATIONS_READ_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG, Permission.APPLICATIONS_EDIT_ALL, Permission.APPLICATIONS_EDIT_ORG})
     @Operation(summary = "Delete a comment from an application")

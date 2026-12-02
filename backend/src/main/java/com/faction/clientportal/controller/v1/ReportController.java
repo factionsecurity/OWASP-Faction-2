@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.model.ReportDocumentType;
 import com.faction.clientportal.security.RequiresPermission;
@@ -43,6 +44,7 @@ import java.util.Set;
 @Slf4j
 @Tag(name = "Reports", description = "Report generation endpoints")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "assessment")
 public class ReportController {
 
     private static final long MAX_UPLOAD_SIZE = 1073741824L; // 1GB, matches global multipart limit
@@ -72,6 +74,7 @@ public class ReportController {
         }
     }
 
+    @LogActivity(verb = "generated the report for")
     @PostMapping("/{assessmentId}/generate")
     @RequiresPermission({Permission.REPORTING_CREATE, Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(
@@ -111,6 +114,7 @@ public class ReportController {
      * Retest reports are generated on finalized assessments, since that is where retests happen,
      * so unlike the main report this deliberately does not call requireOpen.
      */
+    @LogActivity(verb = "generated the retest report for")
     @PostMapping("/{assessmentId}/retest/generate")
     @RequiresPermission({Permission.REPORTING_CREATE, Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Trigger background retest report generation for an assessment",
@@ -140,6 +144,7 @@ public class ReportController {
                 .body(JsonApiResponse.success("Retest report generation started.", (Void) null));
     }
 
+    @LogActivity(verb = "uploaded a report for")
     @PostMapping("/{assessmentId}/upload")
     @RequiresPermission({Permission.REPORTING_CREATE, Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(

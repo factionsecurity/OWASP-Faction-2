@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS log_retention_config (
+    id   VARCHAR(255) PRIMARY KEY,
+    days INTEGER NOT NULL DEFAULT 30
+);

@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.dto.EntityFieldConfigDto;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @Tag(name = "Entity Field Configs", description = "Manage custom field definitions for Applications and Organizations")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "custom field settings")
 public class EntityFieldConfigController {
 
     private final EntityFieldConfigService entityFieldConfigService;

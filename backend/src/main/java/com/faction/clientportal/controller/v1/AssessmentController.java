@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.util.PageableUtil;
 import com.faction.clientportal.util.PageableUtil.SortField;
@@ -145,6 +146,7 @@ public class AssessmentController {
                 assessmentCsvImportService.preview(file, authorities(authentication)));
     }
 
+    @LogActivity(verb = "imported")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RequiresPermission({Permission.ASSESSMENTS_CREATE_ALL})
     @Operation(
@@ -741,6 +743,7 @@ public class AssessmentController {
         return FileStreamResponse.attachment(file.stream(), file.fileName());
     }
 
+    @LogActivity(verb = "uploaded a file to")
     @PostMapping("/{id}/files")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Confirm file upload",
@@ -756,6 +759,7 @@ public class AssessmentController {
     }
 
 
+    @LogActivity(verb = "deleted a file from", id = "id")
     @DeleteMapping("/{id}/files/{fileId}")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Delete a file",
@@ -770,6 +774,7 @@ public class AssessmentController {
 
     // ── Report generation endpoint ───────────────────────────────────────────
 
+    @LogActivity(verb = "generated the report for")
     @PostMapping("/{id}/report/generate")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Generate assessment report",

@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.AiProviderConfigDto;
 import com.faction.clientportal.edition.Feature;
 import com.faction.clientportal.security.RequiresFeature;
@@ -34,6 +35,7 @@ import java.util.List;
 @RequestMapping("/api/v1/admin/ai-config")
 @RequiredArgsConstructor
 @Tag(name = "AI Configuration", description = "AI provider configuration management")
+@LogActivity(type = "AI provider")
 public class AiProviderConfigController {
 
     private final AiProviderConfigService aiProviderConfigService;
@@ -67,6 +69,7 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success(webSearchConfigService.getConfig()));
     }
 
+    @LogActivity(type = "web search settings")
     @PutMapping("/web-search")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Update web search configuration",
@@ -105,6 +108,8 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success("AI provider deleted", null));
     }
 
+    // Making a provider the default edits that provider: without a verb it would read "changed".
+    @LogActivity(verb = "updated")
     @PutMapping("/{id}/default")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Make an AI provider the default",
@@ -115,6 +120,8 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success(aiProviderConfigService.makeDefault(id)));
     }
 
+    // A DELETE, but only of the default flag: the provider stays, so this is not "deleted".
+    @LogActivity(verb = "updated")
     @DeleteMapping("/{id}/default")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Clear the default AI provider",
@@ -144,6 +151,7 @@ public class AiProviderConfigController {
         return ResponseEntity.ok(JsonApiResponse.success(aiAnonymizationConfigService.getConfig()));
     }
 
+    @LogActivity(type = "AI anonymization settings")
     @PutMapping("/anonymization")
     @RequiresPermission(Permission.AI_CONFIG_WRITE)
     @Operation(summary = "Update AI anonymization settings",

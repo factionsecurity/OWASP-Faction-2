@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.dto.*;
@@ -30,6 +31,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Notebook", description = "Notebook management endpoints")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "note")
 public class NotebookController {
 
     private final NotebookService notebookService;
@@ -117,6 +119,7 @@ public class NotebookController {
     // Move
     // -------------------------------------------------------------------------
 
+    @LogActivity(verb = "moved")
     @PutMapping("/notebook/nodes/{nodeId}/move")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Move notebook node",
@@ -189,6 +192,7 @@ public class NotebookController {
     // File upload — confirm
     // -------------------------------------------------------------------------
 
+    @LogActivity(verb = "uploaded a file to")
     @PostMapping("/notebook/nodes/{nodeId}/files/confirm")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Confirm notebook file upload",
@@ -224,6 +228,7 @@ public class NotebookController {
     // File delete
     // -------------------------------------------------------------------------
 
+    @LogActivity(verb = "deleted a file from", id = "nodeId")
     @DeleteMapping("/notebook/nodes/{nodeId}/files/{fileId}")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Delete notebook file",

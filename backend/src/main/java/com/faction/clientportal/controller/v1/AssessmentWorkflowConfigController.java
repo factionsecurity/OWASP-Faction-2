@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @Tag(name = "Assessment Workflow Config", description = "Manage customizable assessment workflow statuses")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "workflow")
 public class AssessmentWorkflowConfigController {
 
     private final AssessmentWorkflowConfigService service;
@@ -45,6 +47,7 @@ public class AssessmentWorkflowConfigController {
         return ResponseUtil.success("Config updated successfully", service.updateConfig(config));
     }
 
+    @LogActivity(type = "vulnerability", verb = "recalculated the SLA dates of every open")
     @PostMapping("/recalculate-sla")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Recalculate stored SLA due dates",

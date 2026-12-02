@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.AiPromptTemplateDto;
 import com.faction.clientportal.dto.SaveAiPromptTemplateRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -18,6 +19,7 @@ import java.util.List;
 @RequestMapping("/api/v1/admin/ai-config/prompts")
 @RequiredArgsConstructor
 @Tag(name = "AI Prompt Templates", description = "Admin-defined AI prompts for rich text editors")
+@LogActivity(type = "AI prompt")
 public class AiPromptTemplateController {
 
     private final AiPromptTemplateService aiPromptTemplateService;

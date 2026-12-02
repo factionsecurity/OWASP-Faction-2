@@ -10,6 +10,9 @@ import { Modal } from '../components';
 import Page from '../components/Page';
 import RetestActivityLog from './RetestActivityLog';
 import RoleAssumptionLog from './RoleAssumptionLog';
+import UserAccessLog from './UserAccessLog';
+import UserActivityLog from './UserActivityLog';
+import LogRetentionControl from '../components/LogRetentionControl';
 import { McpLogTab } from '@enterprise';
 import { CheckCircle2, XCircle, ShieldCheck } from 'lucide-react';
 import './Logs.css';
@@ -17,8 +20,10 @@ import './Logs.css';
 // Log categories — each tab owns its own table; more user-action logs can be added here.
 // `feature` marks a tab that only exists in builds carrying that capability; the rest of
 // the page, and the Logs section itself, stay regardless.
-type LogTab = 'ai' | 'mcp' | 'retests' | 'roleAssumptions';
+type LogTab = 'access' | 'activity' | 'ai' | 'mcp' | 'retests' | 'roleAssumptions';
 const TABS: { key: LogTab; label: string; feature?: FeatureKey }[] = [
+  { key: 'access', label: 'User access' },
+  { key: 'activity', label: 'User activity' },
   { key: 'ai', label: 'AI Requests', feature: 'ai_observability' },
   { key: 'mcp', label: 'MCP', feature: 'mcp_server' },
   { key: 'retests', label: 'Retests' },
@@ -117,6 +122,8 @@ export default function Logs() {
 
   return (
     <Page className="logs-page">
+      <LogRetentionControl />
+
       <div className="logs-tabs">
         {tabs.map(t => (
           <button
@@ -129,6 +136,10 @@ export default function Logs() {
         ))}
       </div>
 
+      {activeTab === 'access' && <UserAccessLog />}
+
+      {activeTab === 'activity' && <UserActivityLog />}
+
       {activeTab === 'retests' && <RetestActivityLog />}
 
       {activeTab === 'roleAssumptions' && <RoleAssumptionLog />}
@@ -138,7 +149,7 @@ export default function Logs() {
       {activeTab === 'ai' && <>
       <p className="logs-intro">
         Every request sent to the AI provider is recorded here, including the exact payload transmitted,
-        so you can verify what data did — and did not — leave the system. Records are retained for 30 days.
+        so you can verify what data did — and did not — leave the system. Records are kept for the log retention period set above.
         Enable logging under Administration → AI Configuration.
       </p>
 
