@@ -807,3 +807,9 @@
 .nav-flyout-heading:first-child {
   padding-top: 0.15rem;
 }
+
+/* "New version available" in the footer, shown when the version check says so. */
+.app-footer-update {
+  color: var(--warning-color, #d97706);
+  font-weight: 600;
+}
