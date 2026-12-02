@@ -1473,6 +1473,8 @@ export interface VulnerabilityListItem {
   openedAt?: string;
   closedAt?: string;
   plannedRemediationDate?: string | null;
+  /** Server-computed: `planned` (on track), `past` (date passed), or null (no date, or closed). */
+  plannedRemediationState?: 'planned' | 'past' | null;
   exceptionNumber?: string;
   exceptionState?: string;
   exceptionApproval?: string;

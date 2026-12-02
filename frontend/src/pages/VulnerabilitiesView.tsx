@@ -399,9 +399,11 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       assetLocation: updated.assetLocation, closedAt: updated.closedAt,
       exceptionNumber: updated.exceptionNumber, exceptionState: updated.exceptionState,
       exceptionApproval: updated.exceptionApproval,
-      plannedRemediationDate: updated.plannedRemediationDate,
     });
     setVulns(prev => prev.map(v => v.id === updated.id ? patch(v) : v));
+    // The planned-date state (on track / passed / closed) is computed server-side and absent from
+    // the drawer's response, so reload the page rather than guess it.
+    loadPage();
     // Keep the cross-page retest selection in sync so a scheduled retest doesn't carry stale row data.
     setSelectedVulns(prev => {
       const existing = prev.get(updated.id);
@@ -539,7 +541,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     {
       header: 'Planned Remediation',
       sortKey: 'plannedRemediationDate',
-      render: (v) => <PlannedRemediationCell plannedRemediationDate={v.plannedRemediationDate} closedAt={v.closedAt} />,
+      render: (v) => <PlannedRemediationCell plannedRemediationDate={v.plannedRemediationDate} plannedRemediationState={v.plannedRemediationState} />,
     },
     // One column per non-terminal remediation stage name across every workflow, shown only when a
     // row on this page carries that stage's date (the terminal stage IS the Closed column). Each

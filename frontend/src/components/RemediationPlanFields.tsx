@@ -16,6 +16,12 @@ interface Props {
 
 const PLAN_MAX = 10000;
 
+/** The server's message when the failed response carries one, else the fallback. */
+function errorText(e: unknown, fallback: string): string {
+  const msg = (e as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+  return typeof msg === 'string' && msg ? msg : fallback;
+}
+
 /** The planned remediation date and the remediation plan text of a finding. */
 export default function RemediationPlanFields({
   plannedRemediationDate, remediationPlan, canEdit, onSave,
@@ -26,6 +32,8 @@ export default function RemediationPlanFields({
   const [planDraft, setPlanDraft] = useState(storedPlan);
   const [savingDate, setSavingDate] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
+  const [dateError, setDateError] = useState('');
+  const [planError, setPlanError] = useState('');
 
   // Follow the saved values (a save, or another finding opened in the drawer).
   useEffect(() => { setDayDraft(storedDay); }, [storedDay]);
@@ -33,12 +41,17 @@ export default function RemediationPlanFields({
 
   const saveDate = async (changes: UpdateRemediationPlanRequest) => {
     setSavingDate(true);
-    try { await onSave(changes); } catch { setDayDraft(storedDay); } finally { setSavingDate(false); }
+    setDateError('');
+    try { await onSave(changes); }
+    catch (e) { setDayDraft(storedDay); setDateError(errorText(e, 'Could not save the planned remediation date.')); }
+    finally { setSavingDate(false); }
   };
 
   const savePlan = async () => {
     setSavingPlan(true);
-    try { await onSave({ remediationPlan: planDraft.trim() }); setPlanDraft(planDraft.trim()); } catch { /* keep the draft to retry */ }
+    setPlanError('');
+    try { await onSave({ remediationPlan: planDraft.trim() }); setPlanDraft(planDraft.trim()); }
+    catch (e) { setPlanError(errorText(e, 'Could not save the remediation plan.')); } // the draft stays for a retry
     finally { setSavingPlan(false); }
   };
 
@@ -54,7 +67,7 @@ export default function RemediationPlanFields({
               type="date"
               value={dayDraft}
               disabled={savingDate}
-              onChange={e => setDayDraft(e.target.value)}
+              onChange={e => { setDayDraft(e.target.value); setDateError(''); }}
             />
             {dayDraft && dayDraft !== storedDay && (
               <Button size="sm" disabled={savingDate}
@@ -74,6 +87,7 @@ export default function RemediationPlanFields({
         ) : (
           <span className="vuln-field-empty">—</span>
         )}
+        {dateError && <p className="vuln-remediation-plan-error" role="alert">{dateError}</p>}
       </div>
 
       <div className="vuln-drawer-field vuln-remediation-plan-field">
@@ -87,7 +101,7 @@ export default function RemediationPlanFields({
               maxLength={PLAN_MAX}
               value={planDraft}
               disabled={savingPlan}
-              onChange={e => setPlanDraft(e.target.value)}
+              onChange={e => { setPlanDraft(e.target.value); setPlanError(''); }}
             />
             {planDraft !== storedPlan && (
               <div className="vuln-remediation-plan-actions">
@@ -102,6 +116,7 @@ export default function RemediationPlanFields({
         ) : (
           <span className="vuln-field-empty">—</span>
         )}
+        {planError && <p className="vuln-remediation-plan-error" role="alert">{planError}</p>}
       </div>
     </>
   );

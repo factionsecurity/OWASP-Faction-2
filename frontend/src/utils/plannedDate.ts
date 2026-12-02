@@ -2,13 +2,6 @@
 // `YYYY-MM-DDT00:00:00` and handled as its first ten characters, so no time zone conversion can
 // move it to a neighboring day.
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** The viewer's local calendar date as `YYYY-MM-DD`. */
-export function localToday(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 /** The `YYYY-MM-DD` part of a stored date-time string, or '' when there is none. */
 export function plannedDay(stored?: string | null): string {
   return stored ? stored.slice(0, 10) : '';
@@ -24,9 +17,4 @@ export function formatPlannedDay(day: string): string {
   const [y, m, d] = day.split('-').map(Number);
   if (!y || !m || !d) return day;
   return new Date(y, m - 1, d).toLocaleDateString();
-}
-
-/** True when the day is before the viewer's local today. */
-export function isPlannedDayPast(day: string, now: Date = new Date()): boolean {
-  return day < localToday(now);
 }
