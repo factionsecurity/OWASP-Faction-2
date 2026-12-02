@@ -54,6 +54,8 @@
 
 .orgdash .orgdash-tile .stat-info {
   min-width: 0;
+  /* The value sizes itself against this box (cqi below). */
+  container-type: inline-size;
 }
 
 .orgdash .orgdash-tile .stat-label {
@@ -63,9 +65,14 @@
 }
 
 .orgdash .orgdash-tile .stat-value {
+  --orgdash-value-max: 1.75rem;
   margin: 0;
-  font-size: 1.75rem;
+  /* Exact counts can run to "1,234,567": the font shrinks with the value's length
+     (--orgdash-chars, set inline) so it fits the tile's width, never above the usual size and never
+     below 1rem; past that the digits wrap rather than spill or get cut off. */
+  font-size: clamp(1rem, calc(100cqi / (var(--orgdash-chars, 4) * 0.62)), var(--orgdash-value-max));
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 /* Severity tiles take their icon colour from the severity palette (set inline). */
@@ -113,6 +120,12 @@
   border-color: var(--border-color);
   transform: none;
   box-shadow: none;
+}
+
+/* ── Filters whose picker is hidden ─────────────────────────────────────── */
+
+.orgdash-filter-chips {
+  flex: 0 1 auto;
 }
 
 /* ── "Not counted" note ────────────────────────────────────────────────── */
@@ -204,7 +217,7 @@
   }
 
   .orgdash .orgdash-tile .stat-value {
-    font-size: 1.5rem;
+    --orgdash-value-max: 1.5rem;
   }
 
   .orgdash-tile-go {

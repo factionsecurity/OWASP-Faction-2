@@ -3,7 +3,7 @@ import type { ElementType, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlarmClock, Bug, CheckCircle2, ChevronRight, CircleDot, Clock, Hourglass, Info,
-  ListChecks, Percent, ShieldAlert, ShieldCheck, ShieldX,
+  ListChecks, Percent, ShieldAlert, ShieldCheck, ShieldX, X,
 } from 'lucide-react';
 import Page from '../components/Page';
 import SearchableSelect, { MultiSelect, type SelectOption } from '../components/SearchableSelect';
@@ -14,7 +14,7 @@ import type {
 import { useTerminology } from '../context/TerminologyContext';
 import { organizationIdsFromParams, vulnerabilitiesLink } from '../utils/vulnDrilldown';
 import { SEVERITY_COLORS } from '../utils/vulnSeverity';
-import { formatCompact } from '../utils/formatNumber';
+import '../components/DataTable.css';
 import './Dashboard.css';
 import './OrganizationDashboard.css';
 
@@ -25,15 +25,21 @@ function percent(part: number, whole: number): number {
   return whole > 0 ? Math.round((part / whole) * 100) : 0;
 }
 
+/** `notCountedBySeverity`'s key for findings with no severity. */
+const NO_SEVERITY = 'NONE';
+
+/** An exact count, grouped for the reader's locale ("22,412"); never abbreviated. */
+function exact(n: number): string {
+  return n.toLocaleString();
+}
+
 /**
  * One number on the dashboard. A count tile is a link to exactly the findings it counts; a percent
  * tile (no `to`) is plain. Built on the shared `stat-card` look so it matches the other dashboards.
  */
-function Tile({ label, value, fullValue, icon: Icon, tone, iconColor, to }: {
+function Tile({ label, value, icon: Icon, tone, iconColor, to }: {
   label: string;
   value: string;
-  /** Unabbreviated value, for the tooltip and the screen-reader name. */
-  fullValue?: string;
   icon: ElementType;
   tone?: Tone;
   /** Severity colour for the icon, in place of a tone. */
@@ -51,7 +57,11 @@ function Tile({ label, value, fullValue, icon: Icon, tone, iconColor, to }: {
       </div>
       <div className="stat-info">
         <p className="stat-label">{label}</p>
-        <p className="stat-value" title={fullValue}>{value}</p>
+        {/* The value's length sizes its font (see .orgdash-tile .stat-value), so a long exact
+            number shrinks to fit the tile instead of spilling out of it. */}
+        <p className="stat-value" style={{ '--orgdash-chars': value.length } as React.CSSProperties}>
+          {value}
+        </p>
       </div>
     </>
   );
@@ -61,7 +71,7 @@ function Tile({ label, value, fullValue, icon: Icon, tone, iconColor, to }: {
     <Link
       to={to}
       className="stat-card orgdash-tile orgdash-tile--link"
-      aria-label={`${label}: ${fullValue ?? value}. View these findings`}
+      aria-label={`${label}: ${value}. View these findings`}
     >
       {body}
       <ChevronRight size={18} className="orgdash-tile-go" aria-hidden="true" />
@@ -87,7 +97,10 @@ function Section({ title, subtitle, children }: { title: string; subtitle?: stri
  * carrying the page's own filters. Filters live in the address so a view can be bookmarked.
  */
 export default function OrganizationDashboard() {
-  const { organizationPlural, subOrganizationPlural, severityLabel } = useTerminology();
+  const {
+    organizationSingular, organizationPlural, organizationLower, organizationsLower,
+    subOrganizationSingular, subOrganizationPlural, subOrganizationLower, severityLabel,
+  } = useTerminology();
   const [searchParams, setSearchParams] = useSearchParams();
   const organizationIdsKey = searchParams.get('organizationIds') ?? '';
   const organizationIds = useMemo(
@@ -166,8 +179,7 @@ export default function OrganizationDashboard() {
   };
   const link = (tile: VulnDrilldownFilters) => vulnerabilitiesLink({ ...pageFilters, ...tile });
 
-  const count = (n: number | undefined) => (loading || n === undefined ? '…' : formatCompact(n));
-  const full = (n: number | undefined) => (loading || n === undefined ? undefined : n.toLocaleString());
+  const count = (n: number | undefined) => (loading || n === undefined ? '…' : exact(n));
   const pct = (part: number | undefined, whole: number | undefined) =>
     (loading || part === undefined || whole === undefined ? '…' : `${percent(part, whole)}%`);
 
@@ -178,15 +190,38 @@ export default function OrganizationDashboard() {
 
   const countTile = (label: string, n: number | undefined, icon: ElementType, tone: Tone,
     tile: VulnDrilldownFilters) => (
-    <Tile label={label} value={count(n)} fullValue={full(n)} icon={icon} tone={tone} to={link(tile)} />
+    <Tile label={label} value={count(n)} icon={icon} tone={tone} to={link(tile)} />
   );
+
+  // A shared link can carry a filter whose picker is hidden here (one organization visible, no
+  // sub-organizations, or a list that failed to load). Say what narrowed the numbers anyway, as a
+  // removable chip — by name when it is known, never as a raw id.
+  const showOrgPicker = orgOptions.length > 1;
+  const showSubOrgPicker = subOrgOptions.length > 0;
+  const hiddenFilterChips: { key: string; label: string; onRemove: () => void }[] = [];
+  if (!showOrgPicker && organizationIds.length > 0) {
+    const names = organizationIds.map(id => orgOptions.find(o => o.value === id)?.label);
+    const label = names.every(Boolean)
+      ? `${names.length === 1 ? organizationSingular : organizationPlural}: ${names.join(', ')}`
+      : `${organizationIds.length} ${organizationIds.length === 1 ? organizationLower : organizationsLower} selected`;
+    hiddenFilterChips.push({ key: 'organizationIds', label, onRemove: () => onOrganizationsChange([]) });
+  }
+  if (!showSubOrgPicker && subOrganizationId) {
+    const name = subOrganizations.find(o => o.id === subOrganizationId)?.name;
+    hiddenFilterChips.push({
+      key: 'subOrganizationId',
+      label: name ? `${subOrganizationSingular}: ${name}` : `1 ${subOrganizationLower} selected`,
+      onRemove: () => updateFilters(organizationIds, ''),
+    });
+  }
+  const severityName = (sev: string) => (sev === NO_SEVERITY ? 'No severity' : severityLabel(sev));
 
   return (
     <Page className="orgdash-page">
       <div className="orgdash">
-        {(orgOptions.length > 1 || subOrgOptions.length > 0) && (
+        {(showOrgPicker || showSubOrgPicker || hiddenFilterChips.length > 0) && (
           <div className="ss-filter-bar">
-            {orgOptions.length > 1 && (
+            {showOrgPicker && (
               <MultiSelect
                 selected={organizationIds}
                 onChange={onOrganizationsChange}
@@ -194,13 +229,30 @@ export default function OrganizationDashboard() {
                 placeholder={`All ${organizationPlural}`}
               />
             )}
-            {subOrgOptions.length > 0 && (
+            {showSubOrgPicker && (
               <SearchableSelect
                 value={subOrganizationId}
                 onChange={(value) => updateFilters(organizationIds, value)}
                 options={subOrgOptions}
                 placeholder={`All ${subOrganizationPlural}`}
               />
+            )}
+            {hiddenFilterChips.length > 0 && (
+              <div className="filter-chips orgdash-filter-chips">
+                {hiddenFilterChips.map(chip => (
+                  <span key={chip.key} className="filter-chip">
+                    {chip.label}
+                    <button
+                      type="button"
+                      className="filter-chip-remove"
+                      onClick={chip.onRemove}
+                      aria-label={`Remove ${chip.label} filter`}
+                    >
+                      <X size={13} />
+                    </button>
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -223,12 +275,13 @@ export default function OrganizationDashboard() {
                 <Link className="orgdash-note" to={link({ tracked: false, includeClosed: true })}>
                   <Info size={18} className="orgdash-note-icon" aria-hidden="true" />
                   <span className="orgdash-note-text">
-                    {formatCompact(notCounted)}{' '}
-                    {notCounted === 1 ? 'finding is' : 'findings are'} not counted here because their
-                    severity has no SLA:{' '}
+                    {exact(notCounted)}{' '}
+                    {notCounted === 1
+                      ? 'finding is not counted here because its severity has no SLA:'
+                      : 'findings are not counted here because their severity has no SLA:'}{' '}
                     <span className="orgdash-note-breakdown">
                       {notCountedEntries
-                        .map(([sev, n]) => `${formatCompact(n)} ${severityLabel(sev)}`)
+                        .map(([sev, n]) => `${exact(n)} ${severityName(sev)}`)
                         .join(' · ')}
                     </span>
                   </span>
@@ -248,8 +301,7 @@ export default function OrganizationDashboard() {
                     <Tile
                       key={sev}
                       label={severityLabel(sev)}
-                      value={formatCompact(n)}
-                      fullValue={n.toLocaleString()}
+                      value={exact(n)}
                       icon={Bug}
                       iconColor={SEVERITY_COLORS[sev as VulnerabilitySeverity] ?? 'var(--text-muted)'}
                       to={link({ tracked: true, includeClosed: true, severities: [sev] })}

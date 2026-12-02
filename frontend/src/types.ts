@@ -2714,6 +2714,7 @@ export interface OrganizationDashboard {
   severities: Record<string, number>;
   /** Findings left out of every tile because their severity has no SLA in their workflow. */
   notCounted: number;
+  /** Per severity name, most severe first, then `NONE` for findings with no severity; sums to `notCounted`. */
   notCountedBySeverity: Record<string, number>;
 }
 
