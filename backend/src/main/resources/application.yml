@@ -94,6 +94,12 @@ faction:
     # their API keys go inert; an admin re-enables them from the Users page, which also clears the
     # counter. Set to 0 to switch the lockout off entirely.
     max-failed-login-attempts: ${MAX_FAILED_LOGIN_ATTEMPTS:5}
+    # Request headers the access and activity logs read a visitor's IP address from, in order,
+    # comma-separated. The first one holding an address wins; with none, the connection's own
+    # address is used. X-Real-IP is what the bundled nginx sets. Behind another proxy put its
+    # header first: CF-Connecting-IP for Cloudflare, X-Forwarded-For for most load balancers.
+    # Only name headers your proxy overwrites, or a visitor can choose the address recorded.
+    client-ip-headers: ${CLIENT_IP_HEADERS:X-Real-IP}
 
   default-vulnerabilities:
     import-url: ${DEFAULT_VULNERABILITIES_IMPORT_URL:https://codeload.github.com/factionsecurity/default-vulnerabilities/zip/refs/heads/main}

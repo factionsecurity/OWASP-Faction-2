@@ -11,6 +11,9 @@ import RichTextEditor from '../components/RichTextEditor';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
 import { MultiSelect } from '../components/SearchableSelect';
 import Page from '../components/Page';
+import ApplicationUrlsEditor from '../components/ApplicationUrlsEditor';
+import ApplicationHost from '../components/ApplicationHost';
+import { primaryOf } from '../utils/applicationUrls';
 import {
   Modal,
   Button,
@@ -108,7 +111,6 @@ export default function Applications() {
   });
 
   const [urls, setUrls] = useState<ApplicationUrl[]>([]);
-  const [newUrl, setNewUrl] = useState({ url: '', title: '' });
 
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>([]);
   const [newStakeholder, setNewStakeholder] = useState({ name: '', email: '', role: '' });
@@ -206,7 +208,6 @@ export default function Applications() {
       assessmentFrequency: 'Ad Hoc',
     });
     setUrls([]);
-    setNewUrl({ url: '', title: '' });
     setStakeholders([]);
     setNewStakeholder({ name: '', email: '', role: '' });
     setTechnologies([]);
@@ -233,23 +234,6 @@ export default function Applications() {
     } catch (err: any) {
       setError(err.response?.data?.message || 'Failed to delete application');
     }
-  };
-
-  const handleAddUrl = () => {
-    if (!newUrl.url || !newUrl.title) return;
-
-    // Validate URL format
-    try {
-      new URL(newUrl.url);
-      setUrls([...urls, { ...newUrl }]);
-      setNewUrl({ url: '', title: '' });
-    } catch (err) {
-      setError('Please enter a valid URL (e.g., https://example.com)');
-    }
-  };
-
-  const handleRemoveUrl = (index: number) => {
-    setUrls(urls.filter((_, i) => i !== index));
   };
 
   const handleAddStakeholder = () => {
@@ -449,6 +433,16 @@ export default function Applications() {
       ),
     },
     {
+      header: 'Host / URL',
+      render: (app) => (
+        <ApplicationHost
+          primary={primaryOf(app.urls)?.url}
+          count={app.urls?.length}
+          others={app.urls?.filter((u) => u !== primaryOf(app.urls)).map((u) => u.url)}
+        />
+      ),
+    },
+    {
       header: organizationSingular,
       render: (app) => (app.organizationId && orgNameById[app.organizationId]) || '—',
     },
@@ -582,7 +576,7 @@ export default function Applications() {
           onPageSizeChange={handlePageSizeChange}
           onSearchChange={handleSearchChange}
           initialSearch={searchQuery}
-          searchPlaceholder="Search name, app ID, organization, status, technology or owner"
+          searchPlaceholder="Search name, app ID, host, organization or owner"
           emptyMessage="No applications found"
           idAccessor="id"
           sort={sort}
@@ -666,8 +660,8 @@ export default function Applications() {
           <p className="app-import-lede">
             List columns hold several entries separated by <code>;</code>, with the parts of one
             entry separated by <code>|</code> — technologies are plain names
-            (<code>Java;React</code>), URLs are <code>address|title</code>, and stakeholders are{' '}
-            <code>name|email|role</code>. A filled-in list cell replaces the whole list.
+            (<code>Java;React</code>), addresses are <code>address|title</code> (the title is optional; the first entry is the
+            primary), and stakeholders are <code>name|email|role</code>. A filled-in list cell replaces the whole list.
           </p>
           <p className="app-import-lede">
             <strong>remediationOwner</strong> names an internal user by email, username or full
@@ -883,41 +877,8 @@ export default function Applications() {
 
           {/* URLs */}
           <div className="form-section">
-            <h3 className="form-section-title">URLs</h3>
-            {urls.map((url, index) => (
-              <div key={index} className="list-item">
-                <div className="list-item-content">
-                  <div className="font-medium">{url.title}</div>
-                  <div className="text-sm text-muted">
-                    <a href={url.url} target="_blank" rel="noopener noreferrer" className="link">
-                      {url.url}
-                    </a>
-                  </div>
-                </div>
-                <IconButton
-                  icon={X}
-                  onClick={() => handleRemoveUrl(index)}
-                  variant="delete"
-                  title="Remove"
-                />
-              </div>
-            ))}
-            <div className="technology-input-group">
-              <Input
-                type="url"
-                placeholder="URL"
-                value={newUrl.url}
-                onChange={(e) => setNewUrl({ ...newUrl, url: e.target.value })}
-              />
-              <Input
-                placeholder="Title"
-                value={newUrl.title}
-                onChange={(e) => setNewUrl({ ...newUrl, title: e.target.value })}
-              />
-              <Button type="button" onClick={handleAddUrl} size="sm">
-                Add
-              </Button>
-            </div>
+            <h3 className="form-section-title">URLs / Server Names / Host Names</h3>
+            <ApplicationUrlsEditor urls={urls} onChange={setUrls} />
           </div>
 
           {/* Stakeholders */}

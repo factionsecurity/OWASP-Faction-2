@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.dto.CompleteRetestRequest;
@@ -29,6 +30,7 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Retests", description = "Retest remediation workflow endpoints")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "retest")
 public class RetestController {
 
     private final RetestService service;
@@ -36,6 +38,7 @@ public class RetestController {
 
     // ── Assessment-scoped endpoints ────────────────────────────────────────────
 
+    @LogActivity(verb = "scheduled")
     @PostMapping("/api/v1/assessments/{assessmentId}/retests")
     @RequiresPermission({Permission.VULNERABILITIES_CREATE_ALL, Permission.VULNERABILITIES_CREATE_TEAM, Permission.VULNERABILITIES_CREATE_ASSESSMENT, Permission.VULNERABILITIES_RETEST_ORG, Permission.VULNERABILITIES_RETEST_OWNED})
     @Operation(summary = "Create a retest for a vulnerability in an assessment")
@@ -123,6 +126,7 @@ public class RetestController {
                 service.update(id, request, authentication.getName(), authentication));
     }
 
+    @LogActivity(verb = "took over")
     @PostMapping("/api/v1/retests/{id}/assign-to-me")
     @RequiresPermission({Permission.VULNERABILITIES_EDIT_ALL, Permission.VULNERABILITIES_EDIT_TEAM, Permission.VULNERABILITIES_EDIT_ASSESSMENT})
     @Operation(summary = "Take over a scheduled or in-progress retest: it becomes assigned to the caller alone",
@@ -135,6 +139,7 @@ public class RetestController {
         return ResponseUtil.success("Retest re-assigned to you", service.assignToMe(id, authentication));
     }
 
+    @LogActivity(verb = "completed")
     @PostMapping("/api/v1/retests/{id}/complete")
     @RequiresPermission({Permission.VULNERABILITIES_EDIT_ALL, Permission.VULNERABILITIES_EDIT_TEAM, Permission.VULNERABILITIES_EDIT_ASSESSMENT})
     @Operation(summary = "Complete a retest with a PASS or FAIL result")
@@ -146,6 +151,7 @@ public class RetestController {
                 service.complete(id, request, authentication.getName(), authentication));
     }
 
+    @LogActivity(verb = "cancelled")
     @DeleteMapping("/api/v1/retests/{id}")
     @RequiresPermission({Permission.VULNERABILITIES_DELETE_ALL, Permission.VULNERABILITIES_DELETE_TEAM,
             Permission.VULNERABILITIES_DELETE_ASSESSMENT,

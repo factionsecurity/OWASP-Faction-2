@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.InlineImageScope;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
@@ -25,6 +26,7 @@ import java.util.NoSuchElementException;
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "Inline Images", description = "Upload and serve inline images embedded in rich-text fields")
+@LogActivity(type = "image")
 public class InlineImageController {
 
     private final InlineImageService inlineImageService;
@@ -34,6 +36,7 @@ public class InlineImageController {
      * Upload an inline image for an assessment's rich-text field.
      * Returns a short link URL to embed in the editor.
      */
+    @LogActivity(verb = "uploaded")
     @PostMapping("/api/v1/assessments/{assessmentId}/inline-images")
     @RequiresPermission({Permission.ASSESSMENTS_EDIT_ALL, Permission.ASSESSMENTS_EDIT_TEAM, Permission.ASSESSMENTS_EDIT_ASSIGNED})
     @Operation(summary = "Upload an inline image",
@@ -70,6 +73,7 @@ public class InlineImageController {
      * <p>Gated on authoring a template, because that is what the image is for. Anyone who can
      * write boilerplate that every assessment reuses can add a picture to it.
      */
+    @LogActivity(verb = "uploaded")
     @PostMapping("/api/v1/inline-images/library")
     @RequiresPermission({Permission.CONTENT_TEMPLATES_CREATE, Permission.CONTENT_TEMPLATES_EDIT,
             Permission.DEFAULT_VULNERABILITIES_CREATE, Permission.DEFAULT_VULNERABILITIES_EDIT})

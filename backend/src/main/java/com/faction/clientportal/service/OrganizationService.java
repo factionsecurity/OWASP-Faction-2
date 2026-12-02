@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityNames;
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.*;
@@ -382,6 +384,10 @@ public class OrganizationService {
 
         organization.getAssignedUsers().add(assignedUser);
         organizationRepository.save(organization);
+        String assignedName = assignedUser.getDisplayName();
+        String assignedLevel = assignedUser.getAccessLevel();
+        ActivityContext.whenLogged(activity ->
+                activity.change("User", null, ActivityNames.withAccess(assignedName, assignedLevel)));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -394,8 +400,12 @@ public class OrganizationService {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("User not assigned to this organization"));
 
+        String levelBefore = assignedUser.getAccessLevel();
         assignedUser.setAccessLevel(req.getAccessLevel());
         organizationRepository.save(organization);
+        ActivityContext.whenLogged(activity -> activity.change("User",
+                ActivityNames.withAccess(assignedUser.getDisplayName(), levelBefore),
+                ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel())));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -403,7 +413,14 @@ public class OrganizationService {
         Organization organization = organizationRepository.findById(orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found with id: " + orgId));
 
+        List<AssignedUser> assignedBefore = new ArrayList<>(organization.getAssignedUsers());
         boolean removed = organization.getAssignedUsers().removeIf(u -> u.getUserId().equals(userId));
+        if (removed) {
+            ActivityContext.whenLogged(activity -> assignedBefore.stream()
+                    .filter(u -> userId.equals(u.getUserId())).findFirst()
+                    .ifPresent(leaving -> activity.change("User",
+                            ActivityNames.withAccess(leaving.getDisplayName(), leaving.getAccessLevel()), null)));
+        }
         if (!removed) {
             throw new ResourceNotFoundException("User not assigned to this organization");
         }

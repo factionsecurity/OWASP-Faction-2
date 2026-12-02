@@ -27,6 +27,8 @@ import type {
 import RichTextEditor, { type RichTextEditorRef } from '../components/RichTextEditor';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Page from '../components/Page';
+import ApplicationUrlsEditor from '../components/ApplicationUrlsEditor';
+import { isUrl, normalizeUrls } from '../utils/applicationUrls';
 import { useCommentPolling } from '../hooks/useCommentPolling';
 import ThreadSubscribers from '../components/ThreadSubscribers';
 import DataTable, { type Column, type PaginationInfo, type SortState } from '../components/DataTable';
@@ -221,7 +223,6 @@ export default function ApplicationEdit() {
   // Remediation owners are security staff; app owners (external) see the value but can't change it.
   const { isExternal } = usePermissions();
   const [urls, setUrls] = useState<ApplicationUrl[]>([]);
-  const [newUrl, setNewUrl] = useState({ url: '', title: '' });
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>([]);
   const [newStakeholder, setNewStakeholder] = useState({ name: '', email: '', role: '' });
   const [technologies, setTechnologies] = useState<string[]>([]);
@@ -324,7 +325,7 @@ export default function ApplicationEdit() {
           remediationOwnerId: app.remediationOwnerId || '',
         };
         setRemediationOwnerName(app.remediationOwnerName || '');
-        const loadedUrls = app.urls || [];
+        const loadedUrls = normalizeUrls(app.urls);
         const loadedStakeholders = app.stakeHolders || [];
         const loadedTechnologies = app.technologies || [];
         const loadedAppOwner = app.appOwner || { fullName: '', email: '' };
@@ -472,24 +473,12 @@ export default function ApplicationEdit() {
         setTechnologies(savedSnapshot.technologies);
         setNewTechnology('');
         setUrls(savedSnapshot.urls);
-        setNewUrl({ url: '', title: '' });
         setStakeholders(savedSnapshot.stakeholders);
         setNewStakeholder({ name: '', email: '', role: '' });
         break;
       case 'customFields':
         setFieldValues(savedSnapshot.fieldValues);
         break;
-    }
-  };
-
-  const handleAddUrl = () => {
-    if (!newUrl.url || !newUrl.title) return;
-    try {
-      new URL(newUrl.url);
-      setUrls([...urls, { ...newUrl }]);
-      setNewUrl({ url: '', title: '' });
-    } catch {
-      setError('Please enter a valid URL (e.g., https://example.com)');
     }
   };
 
@@ -919,16 +908,20 @@ export default function ApplicationEdit() {
                   )}
                 </div>
                 <div className="app-detail-field app-detail-field--span2">
-                  <span className="app-detail-field-label">URLs</span>
+                  <span className="app-detail-field-label">URLs / Server Names / Host Names</span>
                   {urls.length === 0 ? (
                     <span className="app-detail-field-value">—</span>
                   ) : (
                     <div className="app-detail-simple-list">
                       {urls.map((url, index) => (
                         <div key={index} className="app-detail-simple-list-item">
-                          {url.title}
-                          {' - '}
-                          <a href={url.url} target="_blank" rel="noopener noreferrer" className="link">{url.url}</a>
+                          {isUrl(url.url) ? (
+                            <a href={url.url} target="_blank" rel="noopener noreferrer" className="link">{url.url}</a>
+                          ) : (
+                            <span>{url.url}</span>
+                          )}
+                          {url.title && <span> — {url.title}</span>}
+                          {url.primary && <> <Badge size="sm">Primary</Badge></>}
                         </div>
                       ))}
                     </div>
@@ -1216,42 +1209,8 @@ export default function ApplicationEdit() {
                     </div>
                   </FormGroup>
                   <div className="form-group" style={{ gridColumn: 'span 2' }}>
-                    <FormLabel>URLs</FormLabel>
-                    {urls.length > 0 && (
-                      <div className="app-detail-simple-list" style={{ marginBottom: '0.5rem' }}>
-                        {urls.map((url, index) => (
-                          <div key={index} className="app-detail-simple-list-item">
-                            {url.title}
-                            {' - '}
-                            <a href={url.url} target="_blank" rel="noopener noreferrer" className="link">{url.url}</a>
-                            <button
-                              type="button"
-                              className="app-detail-list-remove"
-                              title="Remove"
-                              onClick={() => setUrls(urls.filter((_, i) => i !== index))}
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="technology-input-group">
-                      <Input
-                        type="url"
-                        placeholder="URL"
-                        value={newUrl.url}
-                        onChange={(e) => setNewUrl({ ...newUrl, url: e.target.value })}
-                      />
-                      <Input
-                        placeholder="Title"
-                        value={newUrl.title}
-                        onChange={(e) => setNewUrl({ ...newUrl, title: e.target.value })}
-                      />
-                      <Button type="button" onClick={handleAddUrl} size="sm">
-                        Add
-                      </Button>
-                    </div>
+                    <FormLabel>URLs / Server Names / Host Names</FormLabel>
+                    <ApplicationUrlsEditor urls={urls} onChange={setUrls} />
                     {id && <ApplicationExtraSections applicationId={id} canEdit={canWrite} />}
                   </div>
                 </FormRow>

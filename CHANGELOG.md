@@ -35,11 +35,45 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 - A published security policy, code of conduct, changelog, and CodeQL static
   analysis over both languages — see
   [documentation/openssf-best-practices.md](documentation/openssf-best-practices.md).
+- Applications: the URL list also holds server names and host names, and one
+  entry is the primary. The primary is shown in the Applications list
+  (**Host / URL**), the Applications list search matches any entry, and CSV
+  sync accepts entries without a title, with the first entry as the primary.
+  New entries are validated by the API (an `http`/`https` URL or a host name),
+  and duplicate addresses are rejected.
+- **User access log and user activity log**, as the *User access* and *User
+  activity* tabs of the **Logs** page. The access log records every sign-in,
+  failed sign-in and sign-out: who, how they signed in, why a sign-in failed,
+  the IP address and the browser. The activity log records one row per
+  successful change, whether made in the app, with an API key or (enterprise)
+  over MCP or by replying to a notification email: the real user who made it,
+  the role they were viewing the app as, what changed, and the IP address.
+  Secrets and comment text are never stored. Both are filtered by date (UTC
+  days) and user — the access log also by event, the activity log by record
+  type and summary text — and export the filtered rows as CSV (up to 50,000
+  rows; cells a spreadsheet would run as a formula are defused).
+- **One log retention setting**, at the top of the Logs page (1–3650 days,
+  default 30), for the user access and user activity logs and, in the
+  enterprise edition, the AI request and MCP logs. A nightly job removes
+  entries older than it.
 
 ### Fixed
 - Release images are published as multi-architecture manifests covering
   `linux/amd64` and `linux/arm64`, so one tag serves an Intel server and an
   Apple Silicon laptop ([#16](https://github.com/factionsecurity/OWASP-Faction-2/pull/16)).
+
+### Upgrade notes
+- The MCP log was kept for 90 days. It now follows the shared log retention setting, which defaults to 30 days. Raise the setting before upgrading, or MCP entries older than 30 days are removed on the first night.
+- The IP address in the user access and activity logs is read from the
+  request headers named in `CLIENT_IP_HEADERS` (comma-separated, in order),
+  falling back to the connection's own address. The default, `X-Real-IP`,
+  suits the bundled nginx on its own. Behind another proxy set the header it
+  sends: `CF-Connecting-IP` for Cloudflare, `X-Forwarded-For` for most load
+  balancers. Only name headers your proxy overwrites, or a visitor can choose
+  the address recorded for them. See `.env.example`.
+- The name on a failed sign-in is recorded with only its first and last
+  characters (`j...m`), because people type passwords into the username box.
+  Successful sign-ins and sign-outs show the full name.
 
 ### Security
 - No security fixes in this range.

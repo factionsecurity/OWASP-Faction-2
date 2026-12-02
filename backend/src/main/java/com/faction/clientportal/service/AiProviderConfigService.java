@@ -1,5 +1,6 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.AiProviderConfigDto;
 import com.faction.clientportal.dto.SaveAiProviderConfigRequest;
 import com.faction.clientportal.dto.TestAiProviderRequest;
@@ -101,6 +102,12 @@ public class AiProviderConfigService {
         if (!target.isEnabled()) {
             throw new IllegalArgumentException("Enable the provider before making it the default.");
         }
+        // The row is about this provider, not the one whose flag is cleared below; already the
+        // default, nothing changes and nothing is recorded.
+        ActivityContext.whenLogged(activity -> {
+            activity.record("AI provider", target.getId(), target.getName());
+            if (target.isDefaultProvider()) activity.skip();
+        });
         for (AiProviderConfig other : all) {
             if (other.isDefaultProvider() && !other.getId().equals(target.getId())) {
                 other.setDefaultProvider(false);
@@ -117,6 +124,7 @@ public class AiProviderConfigService {
     public AiProviderConfigDto clearDefault(String id) {
         AiProviderConfig target = getEntity(id);
         if (!target.isDefaultProvider()) {
+            ActivityContext.current().ifPresent(ActivityContext::skip);
             return AiProviderConfigDto.fromEntity(target);
         }
         target.setDefaultProvider(false);

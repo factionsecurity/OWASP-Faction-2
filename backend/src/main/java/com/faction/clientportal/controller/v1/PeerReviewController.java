@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.dto.AcceptPeerReviewRequest;
@@ -35,6 +36,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Peer Reviews", description = "Peer review workflow endpoints")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "peer review")
 public class PeerReviewController {
 
     private final PeerReviewService service;
@@ -93,6 +95,7 @@ public class PeerReviewController {
                 service.updateReview(reviewId, request, authentication.getName(), authentication));
     }
 
+    @LogActivity(verb = "started")
     @PostMapping("/peer-reviews/{reviewId}/start")
     @RequiresPermission({Permission.PEERREVIEW_EDIT_ALL, Permission.PEERREVIEW_EDIT_TEAM})
     @Operation(summary = "Reviewer claims the review")
@@ -103,6 +106,7 @@ public class PeerReviewController {
                 service.startReview(reviewId, authentication.getName(), authentication));
     }
 
+    @LogActivity(verb = "completed")
     @PostMapping("/peer-reviews/{reviewId}/complete")
     @RequiresPermission({Permission.PEERREVIEW_EDIT_ALL, Permission.PEERREVIEW_EDIT_TEAM})
     @Operation(summary = "Reviewer marks review as done")
@@ -113,6 +117,7 @@ public class PeerReviewController {
                 service.completeReview(reviewId, authentication.getName(), authentication));
     }
 
+    @LogActivity(type = "assessment", verb = "accepted the peer review changes to")
     @PostMapping("/peer-reviews/{reviewId}/accept")
     @RequiresPermission({Permission.PEERREVIEW_EDIT_ALL, Permission.PEERREVIEW_EDIT_TEAM})
     @Operation(summary = "Assessor accepts selected changes and closes the review")
@@ -124,6 +129,7 @@ public class PeerReviewController {
                 service.acceptChanges(reviewId, request, authentication.getName(), authentication));
     }
 
+    @LogActivity(type = "assessment", verb = "rejected the peer review changes to")
     @PostMapping("/peer-reviews/{reviewId}/reject")
     @RequiresPermission({Permission.PEERREVIEW_EDIT_ALL, Permission.PEERREVIEW_EDIT_TEAM})
     @Operation(summary = "Assessor rejects the entire review and unlocks the assessment")
@@ -197,6 +203,7 @@ public class PeerReviewController {
                 service.getByAssessment(assessmentId, authentication));
     }
 
+    @LogActivity(verb = "requested")
     @PostMapping("/assessments/{assessmentId}/peer-reviews/submit")
     @RequiresPermission({Permission.PEERREVIEW_CREATE_ALL, Permission.PEERREVIEW_CREATE_ASSESSMENT})
     @Operation(summary = "Submit an assessment for peer review")

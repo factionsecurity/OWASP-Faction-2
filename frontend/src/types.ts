@@ -367,7 +367,9 @@ export type ConnectionType = 'DEPENDS_ON' | 'USES_API' | 'CONSUMES_DATA' | 'AUTH
 
 export interface ApplicationUrl {
   url: string;
-  title: string;
+  title?: string | null;
+  /** Exactly one entry of a non-empty list is primary. */
+  primary?: boolean;
 }
 
 export interface Stakeholder {
@@ -2676,6 +2678,55 @@ export interface ApplicationExtraSectionsProps {
 /** Props for extra sections an edition can add to the AI configuration page; `onChanged` refetches the page's providers. */
 export interface AiConfigExtraSectionsProps {
   onChanged: () => void;
+}
+
+/** One row of `GET /admin/logs/access`. `createdAt` is UTC with no zone suffix. */
+export interface UserAccessLog {
+  id: string;
+  createdAt: string;
+  event: 'SIGN_IN' | 'SIGN_IN_FAILED' | 'SIGN_OUT';
+  method: 'PASSWORD' | 'SSO' | null;
+  userId: string | null;
+  /** What was typed for a failed sign-in with no matching account. */
+  username: string | null;
+  failureReason: 'BAD_CREDENTIALS' | 'ACCOUNT_DISABLED' | 'ACCOUNT_LOCKED' | 'SSO_REJECTED' | 'OTHER' | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+/**
+ * One field of a user activity entry. Both values null means "changed" with nothing to show; a
+ * collection change has a null `before` and an `after` like "+ a, − b".
+ */
+export interface UserActivityChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+/** One row of `GET /admin/logs/activity`. `summary` begins with the actor's username. */
+export interface UserActivityLog {
+  id: string;
+  createdAt: string;
+  username: string | null;
+  via: 'WEB' | 'API_KEY' | 'MCP' | null;
+  viaName: string | null;
+  viewingAs: string | null;
+  verb: string;
+  recordType: string;
+  recordId: string | null;
+  recordName: string | null;
+  context: string | null;
+  summary: string;
+  changes: UserActivityChange[];
+  ipAddress: string | null;
+}
+
+/** `GET /admin/logs/retention` — days every log is kept, and the allowed range. */
+export interface LogRetention {
+  days: number;
+  minDays: number;
+  maxDays: number;
 }
 
 // ── Vulnerabilities list drill-down (address params of /vulnerabilities) ──────

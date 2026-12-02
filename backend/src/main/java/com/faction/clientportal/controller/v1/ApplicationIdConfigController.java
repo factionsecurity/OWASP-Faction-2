@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.ApplicationIdConfigDto;
 import com.faction.clientportal.dto.ApplicationIdConfigUpdateRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
@@ -21,6 +22,7 @@ import java.util.List;
 @PreAuthorize("hasAuthority('super_admin')")
 @Tag(name = "Application ID Configuration", description = "Configure the auto-generated application ID format (Super Admin only)")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "application ID settings")
 public class ApplicationIdConfigController {
 
     private final ApplicationIdConfigService configService;

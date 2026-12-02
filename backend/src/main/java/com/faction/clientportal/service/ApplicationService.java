@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityNames;
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.*;
@@ -115,7 +117,7 @@ public class ApplicationService {
                 .appId(request.getAppId())
                 .name(request.getName())
                 .description(request.getDescription())
-                .urls(toApplicationUrlList(request.getUrls()))
+                .urls(toApplicationUrlList(request.getUrls(), List.of()))
                 .stakeHolders(toStakeHolderList(request.getStakeHolders()))
                 .technologies(request.getTechnologies() != null ? request.getTechnologies() : new ArrayList<>())
                 .appOwner(toAppOwner(request.getAppOwner()))
@@ -211,7 +213,7 @@ public class ApplicationService {
             application.setAppId(request.getAppId());
         }
         application.setDescription(request.getDescription());
-        application.setUrls(toApplicationUrlList(request.getUrls()));
+        application.setUrls(toApplicationUrlList(request.getUrls(), application.getUrls()));
         application.setStakeHolders(toStakeHolderList(request.getStakeHolders()));
         application.setTechnologies(request.getTechnologies());
         application.setAppOwner(toAppOwner(request.getAppOwner()));
@@ -465,7 +467,7 @@ public class ApplicationService {
 
     /**
      * The scoped (in-memory) twin of {@code ApplicationRepository#searchFiltered}'s search: application
-     * id, name, organization name, status, technologies and owner — never the description. Kept field
+     * id, name, organization name, status, technologies, owner and every URL entry's address or title — never the description. Kept field
      * for field with the query so a scoped user's search finds what an admin's would.
      */
     private static boolean matchesSearch(Application a, String lower, Map<String, String> orgNames) {
@@ -478,6 +480,10 @@ public class ApplicationService {
             return true;
         }
         if (a.getTechnologies() != null && a.getTechnologies().stream().anyMatch(t -> containsIgnoringCase(t, lower))) {
+            return true;
+        }
+        if (a.getUrls() != null && a.getUrls().stream().anyMatch(u ->
+                containsIgnoringCase(u.getUrl(), lower) || containsIgnoringCase(u.getTitle(), lower))) {
             return true;
         }
         if (a.getStatus() != null && a.getStatus().name().toLowerCase().contains(lower)) {
@@ -517,6 +523,10 @@ public class ApplicationService {
         Organization newOrganization = organizationRepository.findById(newOrganizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found with id: " + newOrganizationId));
 
+        String organizationBefore = application.getOrganizationId();
+        ActivityContext.whenLogged(activity -> activity.change("Organization", organizationBefore == null ? null
+                : organizationRepository.findById(organizationBefore).map(Organization::getName).orElse(organizationBefore),
+                newOrganization.getName()));
         application.setOrganizationId(newOrganizationId);
         application.setLastUpdatedBy(userId);
         application.setUpdatedAt(LocalDateTime.now());
@@ -558,6 +568,10 @@ public class ApplicationService {
 
         application.getAssignedUsers().add(assignedUser);
         applicationRepository.save(application);
+        String assignedName = assignedUser.getDisplayName();
+        String assignedLevel = assignedUser.getAccessLevel();
+        ActivityContext.whenLogged(activity ->
+                activity.change("User", null, ActivityNames.withAccess(assignedName, assignedLevel)));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -570,8 +584,12 @@ public class ApplicationService {
                 .findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("User not assigned to this application"));
 
+        String levelBefore = assignedUser.getAccessLevel();
         assignedUser.setAccessLevel(req.getAccessLevel());
         applicationRepository.save(application);
+        ActivityContext.whenLogged(activity -> activity.change("User",
+                ActivityNames.withAccess(assignedUser.getDisplayName(), levelBefore),
+                ActivityNames.withAccess(assignedUser.getDisplayName(), assignedUser.getAccessLevel())));
         return AssignedUserDto.fromEntity(assignedUser);
     }
 
@@ -579,7 +597,14 @@ public class ApplicationService {
         Application application = applicationRepository.findById(appId)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + appId));
 
+        List<AssignedUser> assignedBefore = new ArrayList<>(application.getAssignedUsers());
         boolean removed = application.getAssignedUsers().removeIf(u -> u.getUserId().equals(userId));
+        if (removed) {
+            ActivityContext.whenLogged(activity -> assignedBefore.stream()
+                    .filter(u -> userId.equals(u.getUserId())).findFirst()
+                    .ifPresent(leaving -> activity.change("User",
+                            ActivityNames.withAccess(leaving.getDisplayName(), leaving.getAccessLevel()), null)));
+        }
         if (!removed) {
             throw new ResourceNotFoundException("User not assigned to this application");
         }
@@ -765,23 +790,27 @@ public class ApplicationService {
                 .collect(Collectors.toList());
     }
 
-    private List<ApplicationUrl> toApplicationUrlList(List<ApplicationUrlDto> dtos) {
+    private List<ApplicationUrl> toApplicationUrlList(List<ApplicationUrlDto> dtos, List<ApplicationUrl> stored) {
         if (dtos == null) {
             return new ArrayList<>();
         }
-        return dtos.stream()
-                .map(dto -> new ApplicationUrl(dto.getUrl(), dto.getTitle()))
+        boolean anyFlagSent = dtos.stream().anyMatch(dto -> dto.getPrimary() != null);
+        List<ApplicationUrl> incoming = dtos.stream()
+                .map(dto -> new ApplicationUrl(dto.getUrl(), dto.getTitle(), Boolean.TRUE.equals(dto.getPrimary())))
                 .collect(Collectors.toList());
+        return ApplicationUrls.normalize(incoming, anyFlagSent, stored);
     }
 
     private List<ApplicationUrlDto> toApplicationUrlDtoList(List<ApplicationUrl> urls) {
         if (urls == null) {
             return List.of();
         }
+        ApplicationUrl primary = ApplicationUrls.primaryOf(urls);
         return urls.stream()
                 .map(url -> ApplicationUrlDto.builder()
                         .url(url.getUrl())
                         .title(url.getTitle())
+                        .primary(url == primary)
                         .build())
                 .collect(Collectors.toList());
     }
@@ -904,6 +933,7 @@ public class ApplicationService {
         if (addSubscribers(application, List.of(subscriberUsername))) {
             application.setUpdatedAt(LocalDateTime.now());
             applicationRepository.save(application);
+            ActivityContext.changed("Subscriber", null, subscriberUsername);
         }
         return List.copyOf(application.getSubscribers());
     }
@@ -914,6 +944,7 @@ public class ApplicationService {
         if (application.getSubscribers() != null && application.getSubscribers().remove(subscriberUsername)) {
             application.setUpdatedAt(LocalDateTime.now());
             applicationRepository.save(application);
+            ActivityContext.changed("Subscriber", subscriberUsername, null);
         }
         return application.getSubscribers() == null ? List.of() : List.copyOf(application.getSubscribers());
     }

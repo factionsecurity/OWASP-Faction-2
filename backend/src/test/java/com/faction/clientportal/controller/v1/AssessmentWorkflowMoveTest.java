@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.UserActivityLogRepository;
 import com.faction.clientportal.config.TestContainersConfig;
 import com.faction.clientportal.edition.CommunityOnly;
 import com.faction.clientportal.edition.EnterpriseOnly;
@@ -62,6 +63,7 @@ class AssessmentWorkflowMoveTest extends TestContainersConfig {
     @Autowired private AssessmentTypeRepository assessmentTypeRepository;
     @Autowired private VulnerabilityRepository vulnerabilityRepository;
     @Autowired private VulnerabilityStageCompletionRepository stageCompletionRepository;
+    @Autowired private UserActivityLogRepository activityLog;
 
     private String adminToken;
     private String editorToken;
@@ -172,6 +174,19 @@ class AssessmentWorkflowMoveTest extends TestContainersConfig {
         Assessment moved = assessmentRepository.findById(assessment.getId()).orElseThrow();
         assertThat(moved.getWorkflowId()).isEqualTo("default");
         assertThat(moved.getStatus()).isEqualTo("Completed");
+    }
+
+    @Test
+    void aDryRunIsNotActivityAndTheMoveItselfIsOneRow() throws Exception {
+        Assessment assessment = assessment(SECOND, "Signed Off");
+        activityLog.deleteAll();
+
+        move(assessment, "default", true).andExpect(status().isOk());
+        assertThat(activityLog.findAll()).isEmpty();
+
+        move(assessment, "default", false).andExpect(status().isOk());
+        assertThat(activityLog.findAll()).singleElement().satisfies(row ->
+                assertThat(row.getRecordId()).isEqualTo(assessment.getId()));
     }
 
     @Test

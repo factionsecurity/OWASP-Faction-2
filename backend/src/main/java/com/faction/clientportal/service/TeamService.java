@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityContext;
+import com.faction.clientportal.audit.ActivityNames;
 import com.faction.clientportal.dto.CreateTeamRequest;
 import com.faction.clientportal.dto.TeamDto;
 import com.faction.clientportal.dto.UpdateTeamRequest;
@@ -189,6 +191,7 @@ public class TeamService {
         }
 
         userRepository.save(user);
+        ActivityContext.whenLogged(activity -> activity.change("Member", null, ActivityNames.personName(user)));
     }
 
     /**
@@ -217,6 +220,7 @@ public class TeamService {
         // Remove team from user's teamIds
         user.getTeamIds().remove(teamId);
         userRepository.save(user);
+        ActivityContext.whenLogged(activity -> activity.change("Member", ActivityNames.personName(user), null));
     }
 
     /**
