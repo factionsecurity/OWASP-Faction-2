@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import type { MentionableUser, AssessorAvailability, RetestCompletionLog, RetestActivitySummary, LoginRequest, LoginResponse, User, Role, ResourcePermissions, ApiResponse, PagedApiResponse, CreateUserRequest, UpdateUserRequest, Team, CreateTeamRequest, UpdateTeamRequest, CreateRoleRequest, UpdateRoleRequest, ApiKey, CreateApiKeyRequest, CreateApiKeyResponse, AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, Organization, CreateOrganizationRequest, UpdateOrganizationRequest, Application, ApplicationStatus, ApplicationComment, ApplicationImportResult, CreateApplicationRequest, UpdateApplicationRequest, ApplicationConnection, CreateApplicationConnectionRequest, UpdateApplicationConnectionRequest, ReportTemplate, ReportTemplateSummary, CreateReportTemplateRequest, UpdateReportTemplateRequest, Assessment, CreateAssessmentRequest, UpdateAssessmentRequest, AssessmentMetrics, VulnerabilityCategory, CreateVulnerabilityCategoryRequest, UpdateVulnerabilityCategoryRequest, DefaultVulnerability, CreateDefaultVulnerabilityRequest, UpdateDefaultVulnerabilityRequest, DefaultVulnerabilityImportResult, UserDefinedField, Vulnerability, VulnerabilityListItem, VulnerabilityComment, CreateVulnerabilityRequest, UpdateVulnerabilityRequest, UpdateVulnerabilityExceptionRequest, AssessmentFile, EntityFieldConfig, FieldScope, PeerReview, UpdatePeerReviewRequest, AcceptPeerReviewRequest, AssessmentWorkflowConfig, ChecklistTemplate, CreateChecklistTemplateRequest, UpdateChecklistTemplateRequest, AssessmentChecklist, AddAssessmentChecklistRequest, UpdateAssessmentChecklistRequest, AssignedUser, AssignUserRequest, UserApplicationAssignment, SsoConfig, SsoStatus, AzureDirectoryUser, NotebookNode, NotebookSearchResult, CreateNotebookNodeRequest, UpdateNotebookNodeRequest, MoveNotebookNodeRequest, NotebookAttachment, Retest, CreateRetestRequest, UpdateRetestRequest, CompleteRetestRequest, RetestReportReady, EmailConfig, UpdateEmailConfigRequest, TestEmailRequest, TestEmailResponse, InboundEmailConfig, UpdateInboundEmailConfigRequest, Branding, BrandingAssetSlot, UpdateBrandingSizesRequest, EmailNotificationConfig, UpdateEmailNotificationConfigRequest, NotificationPreference, UpdateNotificationPreferencesRequest, AiProviderConfig, DelegatedAiKind, SaveAiProviderConfigRequest, TestAiProviderRequest, TestAiProviderResponse, AiPromptTemplate, SaveAiPromptTemplateRequest, AiPromptSummary, AiPromptScope, ExecuteAiPromptRequest, AskAiRequest, AiGenerationResponse, SuggestAiTitleRequest, WebSearchConfig, UpdateWebSearchConfigRequest, AiAnonymizationConfig, UpdateAiAnonymizationConfigRequest, AiLogConfig, UpdateAiLogConfigRequest, AiRequestLog, AiTokenUsageDay, UserAccessLog, UserActivityLog, LogRetention, McpServerConfig, McpStatus, McpToolCallLog, Notification, NotificationTargetType, SurveyTemplate, CreateSurveyTemplateRequest, UpdateSurveyTemplateRequest, AssessmentSurvey, AddAssessmentSurveyRequest, UpdateAssessmentSurveyRequest, ApplicationIdConfig, ReportDocuments, Campaign, CreateCampaignRequest, UpdateCampaignRequest, AssessmentImportPreview, AssessmentImportResult, ManagerDashboardSummary, ManagerDashboardStats, ManagerDashboardAssessment, ManagerDashboardVulnerability, ManagerDashboardVulnerabilityDetail, ManagerDashboardFilters, VulnerabilityTrendSummary, RemediationQueueRow, RemediationQueueSummary, AssignableUser, SubOrganization, SubOrganizationRequest, VulnerabilityStageCompletion, Extension, ExtensionLog, UpdateExtensionRequest, ExternalApplication, EditionStatus, UpgradeRequired, ContentTemplate, ContentTemplateScope, UserFieldValues, GlobalSearchResult, SaveContentTemplateRequest,
+import type { MentionableUser, AssessorAvailability, RetestCompletionLog, RetestActivitySummary, LoginRequest, LoginResponse, User, Role, ResourcePermissions, ApiResponse, PagedApiResponse, CreateUserRequest, UpdateUserRequest, Team, CreateTeamRequest, UpdateTeamRequest, CreateRoleRequest, UpdateRoleRequest, ApiKey, CreateApiKeyRequest, CreateApiKeyResponse, AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, Organization, CreateOrganizationRequest, UpdateOrganizationRequest, Application, ApplicationStatus, ApplicationComment, ApplicationImportResult, CreateApplicationRequest, UpdateApplicationRequest, ApplicationConnection, CreateApplicationConnectionRequest, UpdateApplicationConnectionRequest, ReportTemplate, ReportTemplateSummary, CreateReportTemplateRequest, UpdateReportTemplateRequest, Assessment, CreateAssessmentRequest, UpdateAssessmentRequest, AssessmentMetrics, VulnerabilityCategory, CreateVulnerabilityCategoryRequest, UpdateVulnerabilityCategoryRequest, DefaultVulnerability, CreateDefaultVulnerabilityRequest, UpdateDefaultVulnerabilityRequest, DefaultVulnerabilityImportResult, UserDefinedField, Vulnerability, VulnerabilityListItem, VulnerabilityComment, CreateVulnerabilityRequest, UpdateVulnerabilityRequest, UpdateVulnerabilityExceptionRequest, AssessmentFile, EntityFieldConfig, FieldScope, PeerReview, UpdatePeerReviewRequest, AcceptPeerReviewRequest, AssessmentWorkflowConfig, ChecklistTemplate, CreateChecklistTemplateRequest, UpdateChecklistTemplateRequest, AssessmentChecklist, AddAssessmentChecklistRequest, UpdateAssessmentChecklistRequest, AssignedUser, AssignUserRequest, UserApplicationAssignment, SsoConfig, SsoStatus, AzureDirectoryUser, NotebookNode, NotebookSearchResult, CreateNotebookNodeRequest, UpdateNotebookNodeRequest, MoveNotebookNodeRequest, NotebookAttachment, Retest, CreateRetestRequest, UpdateRetestRequest, CompleteRetestRequest, RetestReportReady, EmailConfig, UpdateEmailConfigRequest, TestEmailRequest, TestEmailResponse, InboundEmailConfig, UpdateInboundEmailConfigRequest, Branding, BrandingAssetSlot, UpdateBrandingSizesRequest, EmailNotificationConfig, UpdateEmailNotificationConfigRequest, NotificationPreference, UpdateNotificationPreferencesRequest, AiProviderConfig, DelegatedAiKind, SaveAiProviderConfigRequest, TestAiProviderRequest, TestAiProviderResponse, AiPromptTemplate, SaveAiPromptTemplateRequest, AiPromptSummary, AiPromptScope, ExecuteAiPromptRequest, AskAiRequest, AiGenerationResponse, SuggestAiTitleRequest, WebSearchConfig, UpdateWebSearchConfigRequest, AiAnonymizationConfig, UpdateAiAnonymizationConfigRequest, AiLogConfig, UpdateAiLogConfigRequest, AiRequestLog, AiTokenUsageDay, UserAccessLog, UserActivityLog, LogRetention, McpServerConfig, McpStatus, McpToolCallLog, Notification, NotificationTargetType, SurveyTemplate, CreateSurveyTemplateRequest, UpdateSurveyTemplateRequest, AssessmentSurvey, AddAssessmentSurveyRequest, UpdateAssessmentSurveyRequest, ApplicationIdConfig, ReportDocuments, Campaign, CreateCampaignRequest, UpdateCampaignRequest, AssessmentImportPreview, AssessmentImportResult, ManagerDashboardSummary, OrganizationDashboard, OrganizationDashboardFilters, ManagerDashboardStats, ManagerDashboardAssessment, ManagerDashboardVulnerability, ManagerDashboardVulnerabilityDetail, ManagerDashboardFilters, VulnerabilityTrendSummary, RemediationQueueRow, RemediationQueueSummary, AssignableUser, SubOrganization, SubOrganizationRequest, VulnerabilityStageCompletion, Extension, ExtensionLog, UpdateExtensionRequest, ExternalApplication, EditionStatus, UpgradeRequired, ContentTemplate, ContentTemplateScope, UserFieldValues, GlobalSearchResult, SaveContentTemplateRequest,
   PasswordPolicy,
   TerminologyConfig,
   Workflow,
@@ -534,6 +534,18 @@ function managerDashboardParams(filters: ManagerDashboardFilters): URLSearchPara
   if (filters.showCompleted !== undefined) params.append('showCompleted', String(filters.showCompleted));
   return params;
 }
+
+export const organizationDashboardApi = {
+  /** Tracked-finding counts for the Organizational Dashboard, narrowed by the page's filters. */
+  getSummary: async (filters: OrganizationDashboardFilters = {}): Promise<ApiResponse<OrganizationDashboard>> => {
+    const params: Record<string, string> = {};
+    if (filters.organizationIds?.length) params.organizationIds = filters.organizationIds.join(',');
+    if (filters.subOrganizationId) params.subOrganizationId = filters.subOrganizationId;
+    const response = await api.get<ApiResponse<OrganizationDashboard>>(
+      '/organization-dashboard/summary', { params });
+    return response.data;
+  },
+};
 
 export const managerDashboardApi = {
   getSummary: async (): Promise<ApiResponse<ManagerDashboardSummary>> => {
@@ -1327,10 +1339,12 @@ export const vulnerabilitiesApi = {
   getSummary: (params?: {
     applicationId?: string; organizationIds?: string[]; subOrganizationId?: string; assessmentId?: string;
     severities?: string[]; statuses?: string[]; search?: string; openedFrom?: string; openedTo?: string;
+    tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string;
   }) => {
-    const { statuses, severities, organizationIds, ...rest } = params ?? {};
+    const { statuses, severities, organizationIds, tracked, ...rest } = params ?? {};
     const q: Record<string, string> = {};
     for (const [k, v] of Object.entries(rest)) if (v) q[k] = v as string;
+    if (tracked !== undefined) q.tracked = String(tracked);
     if (statuses?.length) q.statuses = statuses.join(',');
     if (severities?.length) q.severities = severities.join(',');
     if (organizationIds?.length) q.organizationIds = organizationIds.join(',');
@@ -1343,6 +1357,7 @@ export const vulnerabilitiesApi = {
     page?: number; size?: number; sort?: string; search?: string; severities?: string[];
     organizationIds?: string[]; applicationId?: string; assessmentId?: string;
     statuses?: string[]; includeClosed?: boolean; openedFrom?: string; openedTo?: string;
+    tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; subOrganizationId?: string;
   }): Promise<PagedApiResponse<VulnerabilityListItem[]>> => {
     const q: Record<string, string | number | boolean> = { page: params.page ?? 0, size: params.size ?? 15 };
     if (params.sort) q.sort = params.sort;
@@ -1355,6 +1370,11 @@ export const vulnerabilitiesApi = {
     if (params.includeClosed) q.includeClosed = true;
     if (params.openedFrom) q.openedFrom = params.openedFrom;
     if (params.openedTo) q.openedTo = params.openedTo;
+    if (params.tracked !== undefined) q.tracked = params.tracked;
+    if (params.statusGroup) q.statusGroup = params.statusGroup;
+    if (params.slaState) q.slaState = params.slaState;
+    if (params.exceptionState) q.exceptionState = params.exceptionState;
+    if (params.subOrganizationId) q.subOrganizationId = params.subOrganizationId;
     return api.get('/vulnerabilities', { params: q }).then(r => r.data as PagedApiResponse<VulnerabilityListItem[]>);
   },
 
@@ -1363,6 +1383,7 @@ export const vulnerabilitiesApi = {
     sort?: string; search?: string; severities?: string[];
     organizationIds?: string[]; applicationId?: string; assessmentId?: string;
     statuses?: string[]; includeClosed?: boolean; openedFrom?: string; openedTo?: string;
+    tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; subOrganizationId?: string;
   }): Promise<Blob> => {
     const q: Record<string, string | boolean> = {};
     if (params.sort) q.sort = params.sort;
@@ -1375,6 +1396,11 @@ export const vulnerabilitiesApi = {
     if (params.includeClosed) q.includeClosed = true;
     if (params.openedFrom) q.openedFrom = params.openedFrom;
     if (params.openedTo) q.openedTo = params.openedTo;
+    if (params.tracked !== undefined) q.tracked = params.tracked;
+    if (params.statusGroup) q.statusGroup = params.statusGroup;
+    if (params.slaState) q.slaState = params.slaState;
+    if (params.exceptionState) q.exceptionState = params.exceptionState;
+    if (params.subOrganizationId) q.subOrganizationId = params.subOrganizationId;
     return api.get('/vulnerabilities/export.csv', { params: q, responseType: 'blob' })
               .then(r => r.data as Blob);
   },

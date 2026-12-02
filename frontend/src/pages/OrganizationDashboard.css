@@ -1,0 +1,236 @@
+/* Organizational Dashboard. Tiles are the shared `.stat-card` (Dashboard.css), tightened so five fit
+   a row; everything here is scoped under .orgdash so the shared card is untouched elsewhere. */
+
+.orgdash {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.orgdash-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.orgdash-section-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.orgdash-section-sub {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.orgdash-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 1rem;
+}
+
+/* ── Tiles ─────────────────────────────────────────────────────────────── */
+
+.orgdash .orgdash-tile {
+  position: relative;
+  padding: 1rem 1.125rem;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.orgdash .orgdash-tile .stat-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.orgdash .orgdash-tile .stat-info {
+  min-width: 0;
+  /* The value sizes itself against this box (cqi below). */
+  container-type: inline-size;
+}
+
+.orgdash .orgdash-tile .stat-label {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.orgdash .orgdash-tile .stat-value {
+  --orgdash-value-max: 1.75rem;
+  margin: 0;
+  /* Exact counts can run to "1,234,567": the font shrinks with the value's length
+     (--orgdash-chars, set inline) so it fits the tile's width, never above the usual size and never
+     below 1rem; past that the digits wrap rather than spill or get cut off. */
+  font-size: clamp(1rem, calc(100cqi / (var(--orgdash-chars, 4) * 0.62)), var(--orgdash-value-max));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Severity tiles take their icon colour from the severity palette (set inline). */
+.orgdash-sev-icon {
+  color: var(--orgdash-sev);
+  background-color: color-mix(in srgb, var(--orgdash-sev) 15%, transparent);
+}
+
+/* A count tile is a link: it keeps the card's text colours, gains a pointer, a primary border on
+   hover and a visible keyboard focus ring. */
+.orgdash-tile--link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  padding-right: 2rem;
+}
+
+.orgdash .orgdash-tile--link:hover {
+  border-color: var(--primary-color);
+}
+
+.orgdash-tile--link:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.orgdash-tile-go {
+  position: absolute;
+  top: 50%;
+  right: 0.625rem;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  opacity: 0.5;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.orgdash-tile--link:hover .orgdash-tile-go,
+.orgdash-tile--link:focus-visible .orgdash-tile-go {
+  opacity: 1;
+  color: var(--primary-color);
+}
+
+/* Percent tiles are not links — cancel the shared card's hover lift so they do not invite a click. */
+.orgdash .orgdash-tile--static:hover {
+  border-color: var(--border-color);
+  transform: none;
+  box-shadow: none;
+}
+
+/* ── Filters whose picker is hidden ─────────────────────────────────────── */
+
+.orgdash-filter-chips {
+  flex: 0 1 auto;
+}
+
+/* ── "Not counted" note ────────────────────────────────────────────────── */
+
+.orgdash-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--info-color);
+  border-radius: var(--radius-lg);
+  background-color: var(--secondary-bg);
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.orgdash-note:hover {
+  border-color: var(--border-light);
+  border-left-color: var(--info-color);
+  color: var(--text-primary);
+}
+
+.orgdash-note:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.orgdash-note-icon {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: var(--info-color);
+}
+
+.orgdash-note-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.orgdash-note-breakdown {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.orgdash-note-go {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-muted);
+}
+
+.orgdash-note:hover .orgdash-note-go {
+  color: var(--primary-color);
+}
+
+/* ── Empty / error ─────────────────────────────────────────────────────── */
+
+.orgdash-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.orgdash-error {
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--danger-color) 40%, transparent);
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in srgb, var(--danger-color) 10%, transparent);
+  color: var(--danger-color);
+  font-size: 0.875rem;
+}
+
+/* ── Phone width: two tiles a row, icons dropped to give the number room ─ */
+
+@media (max-width: 560px) {
+  .orgdash-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .orgdash .orgdash-tile {
+    padding: 0.75rem 1.75rem 0.75rem 0.875rem;
+  }
+
+  .orgdash .orgdash-tile .stat-icon {
+    display: none;
+  }
+
+  .orgdash .orgdash-tile .stat-value {
+    --orgdash-value-max: 1.5rem;
+  }
+
+  .orgdash-tile-go {
+    right: 0.375rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orgdash .orgdash-tile {
+    transition: none;
+  }
+
+  .orgdash .orgdash-tile--link:hover {
+    transform: none;
+  }
+}

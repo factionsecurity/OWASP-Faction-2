@@ -258,6 +258,15 @@ export const permissions = {
   canViewManagerDashboard: (authorities: string[]): boolean =>
     hasAnyPermission(authorities, ['manager_dashboard:read:all']) || isSuperAdmin(authorities),
 
+  // Organizational Dashboard: tracked-finding counts across the caller's vulnerability scope.
+  // Team-scoped readers (vulnerabilities:read:team) are deliberately excluded.
+  canViewOrganizationDashboard: (authorities: string[]): boolean =>
+    hasAnyPermission(authorities, [
+      'vulnerabilities:read:all',
+      'vulnerabilities:read:org',
+      'vulnerabilities:read:owned',
+    ]) || isSuperAdmin(authorities),
+
   // Availability (enterprise team scheduling): other people's time off and scheduling blocks.
   canManageAvailability: (authorities: string[]): boolean =>
     isSuperAdmin(authorities) || hasAnyPermission(authorities, ['availability:manage:team', 'availability:manage:all']),

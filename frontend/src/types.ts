@@ -2728,3 +2728,48 @@ export interface LogRetention {
   minDays: number;
   maxDays: number;
 }
+
+// ── Vulnerabilities list drill-down (address params of /vulnerabilities) ──────
+export type VulnStatusGroup = 'OPEN' | 'CLOSED' | 'EXCEPTION';
+export type VulnSlaState = 'WITHIN' | 'OUTSIDE';
+export type VulnExceptionState = 'ACTIVE' | 'EXPIRING' | 'EXPIRED';
+
+/** The filters the Vulnerabilities page reads from its address; built into a link by `vulnerabilitiesLink`. */
+export interface VulnDrilldownFilters {
+  tracked?: boolean;
+  statusGroup?: VulnStatusGroup;
+  slaState?: VulnSlaState;
+  exceptionState?: VulnExceptionState;
+  organizationIds?: string[];
+  subOrganizationId?: string;
+  severities?: string[];
+  includeClosed?: boolean;
+}
+
+// ── Organizational Dashboard (GET /organization-dashboard/summary) ────────────
+/**
+ * Counts for the Organizational Dashboard. Every top-level count is over tracked findings only
+ * (severity has an SLA in the finding's own workflow). Both maps are keyed by severity enum name,
+ * ordered CRITICAL → INFORMATIONAL, and omit severities with a count of 0.
+ */
+export interface OrganizationDashboard {
+  total: number;
+  open: number;
+  closed: number;
+  exceptions: number;
+  withinSla: number;
+  outsideSla: number;
+  exceptionActive: number;
+  exceptionExpiring: number;
+  exceptionExpired: number;
+  severities: Record<string, number>;
+  /** Findings left out of every tile because their severity has no SLA in their workflow. */
+  notCounted: number;
+  /** Per severity name, most severe first, then `NONE` for findings with no severity; sums to `notCounted`. */
+  notCountedBySeverity: Record<string, number>;
+}
+
+export interface OrganizationDashboardFilters {
+  organizationIds?: string[];
+  subOrganizationId?: string;
+}

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
+import {
+  trackingFiltersFromParams, organizationIdsFromParams, severitiesFromParams, showClosedFromParams,
+} from '../utils/vulnDrilldown';
 import { Download, Eye, RefreshCw } from 'lucide-react';
-import { assessmentsApi, applicationsApi, organizationsApi, vulnerabilitiesApi } from '../api';
+import { assessmentsApi, applicationsApi, organizationsApi, subOrganizationsApi, vulnerabilitiesApi } from '../api';
 import type { Assessment, Vulnerability, VulnerabilityListItem } from '../types';
 import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } from '../components/DataTable';
 import { Badge, Button, SeverityBadge, IconButton, ActionButtons, FormLabel, Checkbox, Input } from '../components';
@@ -15,6 +18,13 @@ import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { mergedVulnerabilityStatuses, mergedStageNames, stageIdForName } from '../utils/workflowLookup';
 import './Applications.css';
 import { useTerminology } from '../context/TerminologyContext';
+
+// Address params that hold a filter of their own (cleared by "clear all"; the tracking ones and the
+// sub-organization also by their chip).
+const ADDRESS_FILTER_KEYS = [
+  'tracked', 'statusGroup', 'slaState', 'exceptionState', 'subOrganizationId',
+  'organizationIds', 'severities', 'includeClosed',
+];
 
 const PAGE_SIZE = 10; // must match a DataTable page-size option (10/25/50/100)
 // App/assessment dropdowns default to a starter list; typing server-searches the rest.
@@ -39,7 +49,7 @@ interface VulnerabilitiesViewProps {
 }
 
 export default function VulnerabilitiesView({ onFiltersChange }: VulnerabilitiesViewProps = {}) {
-  const { severityOptions, organizationPlural, organizationSingular } = useTerminology();
+  const { severityOptions, organizationPlural, organizationSingular, subOrganizationSingular } = useTerminology();
   const navigate = useNavigate();
 
   // External users (app owners, org users) reach this page on their read permission but
@@ -69,12 +79,29 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       .filter(s => !DEFAULT_VULN_STATUSES.includes(s)),
   ];
 
+  const [searchParams, setSearchParams] = useSearchParams();
+
   // Filters
+  // The tracking filters, sub-organization, organizations, severities and Show Closed live in the
+  // address (a dashboard tile links here with them set), so the address is their single source of
+  // truth: read on every render — Back / Forward included — and changed only by writing the address.
+  // Unknown values are dropped by the parser. With none of them in the address the page shows its
+  // defaults (every organization and severity, closed findings shown) and writes nothing.
+  const { tracked, statusGroup, slaState, exceptionState, subOrganizationId } =
+    trackingFiltersFromParams(searchParams);
   const [search, setSearch] = useState(initialSearchFromUrl);
   // Open and closed findings are both listed by default; unticking Show Closed narrows to open ones.
-  const [showClosed, setShowClosed] = useState(true);
-  const [filterSeverities, setFilterSeverities] = useState<string[]>([]);
-  const [filterOrganizationIds, setFilterOrganizationIds] = useState<string[]>([]);
+  const showClosed = showClosedFromParams(searchParams);
+  // Memoized on the raw param so the arrays keep their identity between renders (effect deps).
+  const severitiesParam = searchParams.get('severities') ?? '';
+  const severityValuesKey = severityOptions.map(o => o.value).join(',');
+  const filterSeverities = useMemo(
+    () => severitiesFromParams(new URLSearchParams({ severities: severitiesParam }), severityValuesKey.split(',')),
+    [severitiesParam, severityValuesKey]);
+  const organizationIdsParam = searchParams.get('organizationIds') ?? '';
+  const filterOrganizationIds = useMemo(
+    () => organizationIdsFromParams(new URLSearchParams({ organizationIds: organizationIdsParam })),
+    [organizationIdsParam]);
   const [filterApplicationId, setFilterApplicationId] = useState('');
   const [filterAssessmentId, setFilterAssessmentId] = useState('');
   // Opened-date range (date-only YYYY-MM-DD). Advanced filter — applied set below.
@@ -82,11 +109,21 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const [filterOpenedTo, setFilterOpenedTo] = useState('');
   // Assessment, Opened range and Show Closed live in the advanced panel — staged here until Apply.
   const [draftAssessmentId, setDraftAssessmentId] = useState('');
-  const [draftShowClosed, setDraftShowClosed] = useState(true);
+  const [draftShowClosed, setDraftShowClosed] = useState(() => showClosedFromParams(searchParams));
   const [draftOpenedFrom, setDraftOpenedFrom] = useState('');
   const [draftOpenedTo, setDraftOpenedTo] = useState('');
   const [filterStatuses, setFilterStatuses] = useState<string[]>([]);
   const [tablePage, setTablePage] = useState(0);
+  // Any address-backed filter changing — by a control here or by Back / Forward — starts the table
+  // over at the first page. Adjusted during render (not in an effect) so no fetch of the old page
+  // goes out first.
+  const addressFiltersKey = JSON.stringify([tracked, statusGroup, slaState, exceptionState, subOrganizationId,
+    organizationIdsParam, severitiesParam, showClosed]);
+  const [pageFiltersKey, setPageFiltersKey] = useState(addressFiltersKey);
+  if (pageFiltersKey !== addressFiltersKey) {
+    setPageFiltersKey(addressFiltersKey);
+    setTablePage(0);
+  }
   const [sort, setSort] = useState<SortState | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -106,7 +143,6 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const [selectedVulns, setSelectedVulns] = useState<Map<string, VulnerabilityListItem>>(new Map());
   const [selectedVuln, setSelectedVuln] = useState<Vulnerability | null>(null);
   const [selectedAssessment, setSelectedAssessment] = useState<Assessment | null>(null);
-  const [searchParams, setSearchParams] = useSearchParams();
 
   // ── Data loading ──────────────────────────────────────────────────────────
   const loadPageReq = useRef(0);
@@ -126,6 +162,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         includeClosed: showClosed,
         openedFrom: filterOpenedFrom ? `${filterOpenedFrom}T00:00:00` : undefined,
         openedTo: filterOpenedTo ? `${filterOpenedTo}T23:59:59` : undefined,
+        tracked, statusGroup, slaState, exceptionState, subOrganizationId,
         sort: sortParam(sort),
       });
       if (reqId !== loadPageReq.current) return; // superseded by a newer load
@@ -152,17 +189,20 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       search: search || undefined,
       openedFrom: filterOpenedFrom ? `${filterOpenedFrom}T00:00:00` : undefined,
       openedTo: filterOpenedTo ? `${filterOpenedTo}T23:59:59` : undefined,
+      subOrganizationId, tracked, statusGroup, slaState, exceptionState,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterOrganizationIds, filterApplicationId, filterAssessmentId, filterSeverities,
-      filterStatuses, search, filterOpenedFrom, filterOpenedTo]);
+      filterStatuses, search, filterOpenedFrom, filterOpenedTo,
+      subOrganizationId, tracked, statusGroup, slaState, exceptionState]);
 
   // Re-fetch the page whenever a filter, page, or size changes.
   useEffect(() => {
     loadPage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tablePage, pageSize, search, filterSeverities, filterOrganizationIds, filterApplicationId,
-      filterAssessmentId, filterStatuses, showClosed, filterOpenedFrom, filterOpenedTo, sort]);
+      filterAssessmentId, filterStatuses, showClosed, filterOpenedFrom, filterOpenedTo, sort,
+      subOrganizationId, tracked, statusGroup, slaState, exceptionState]);
 
   // Keep the advanced panel's drafts aligned with the applied values when they change from
   // elsewhere (chip removal, clear-all, or an application/org change that clears the assessment).
@@ -217,6 +257,19 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     }
   };
 
+  // Name for the sub-organization chip (the address carries only the id). Falls back to the id
+  // if the lookup fails or the id is outside what the caller can list.
+  const [subOrgLabel, setSubOrgLabel] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    setSubOrgLabel(undefined);
+    if (!subOrganizationId) return;
+    let cancelled = false;
+    subOrganizationsApi.listAll()
+      .then(r => { if (!cancelled) setSubOrgLabel((r.data || []).find(o => o.id === subOrganizationId)?.name); })
+      .catch(() => { /* chip shows the id */ });
+    return () => { cancelled = true; };
+  }, [subOrganizationId]);
+
   // Re-scope the assessment options when the application filter changes.
   useEffect(() => {
     searchAssessments('');
@@ -236,18 +289,39 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const statusOptions: SelectOption[] = configuredStatuses.map(s => ({ value: s, label: s }));
 
   // ── Toolbar zones ─────────────────────────────────────────────────────────
+  // Write address-backed filters: a value sets its param, `undefined` removes it; other params
+  // (`vuln`, …) are kept. Replaces rather than pushes, so Back doesn't step through every filter
+  // change or chip removal. The table page follows on the next render (see addressFiltersKey).
+  const setAddressFilters = (changes: Record<string, string | undefined>) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      Object.entries(changes).forEach(([k, v]) => { if (v) next.set(k, v); else next.delete(k); });
+      return next;
+    }, { replace: true });
+  };
+  const clearAddressFilters = (...keys: string[]) =>
+    setAddressFilters(Object.fromEntries(keys.map(k => [k, undefined])));
+  const setFilterOrganizationIds = (ids: string[]) =>
+    setAddressFilters({ organizationIds: ids.length ? ids.join(',') : undefined });
+  const setFilterSeverities = (values: string[]) =>
+    setAddressFilters({ severities: values.length ? values.join(',') : undefined });
+  // Shown is the default, so ticking Show Closed removes the param rather than writing it.
+  const setShowClosed = (show: boolean) => setAddressFilters({ includeClosed: show ? undefined : 'false' });
+
   // Assessment, Opened range and Show Closed are the advanced (Apply-based) filters; commit the drafts.
   const applyAdvanced = () => {
-    setFilterAssessmentId(draftAssessmentId); setShowClosed(draftShowClosed);
+    setFilterAssessmentId(draftAssessmentId);
+    if (draftShowClosed !== showClosed) setShowClosed(draftShowClosed);
     setFilterOpenedFrom(draftOpenedFrom); setFilterOpenedTo(draftOpenedTo); setTablePage(0);
   };
 
-  // Clear every filter across all zones (the inline dropdowns and the advanced drafts).
+  // Clear every filter across all zones (the inline dropdowns, the advanced drafts and the address).
   const clearAllFilters = () => {
-    setFilterOrganizationIds([]); setFilterSeverities([]); setFilterApplicationId('');
+    setFilterApplicationId('');
     setFilterAssessmentId(''); setDraftAssessmentId(''); setFilterStatuses([]);
-    setShowClosed(true); setDraftShowClosed(true);
+    setDraftShowClosed(true);
     setFilterOpenedFrom(''); setFilterOpenedTo(''); setDraftOpenedFrom(''); setDraftOpenedTo('');
+    clearAddressFilters(...ADDRESS_FILTER_KEYS);
     setTablePage(0);
   };
 
@@ -270,10 +344,22 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       onRemove: () => { setFilterAssessmentId(''); setDraftAssessmentId(''); setTablePage(0); },
     });
   }
+  const addressChip = (key: string, label: string) =>
+    filterChips.push({ key, label, onRemove: () => clearAddressFilters(key) });
+  if (tracked !== undefined) addressChip('tracked', tracked ? 'Counted findings only' : 'Not counted (no SLA)');
+  if (statusGroup) addressChip('statusGroup', { OPEN: 'Open', CLOSED: 'Closed', EXCEPTION: 'Under exception' }[statusGroup]);
+  if (slaState) addressChip('slaState', slaState === 'WITHIN' ? 'Within SLA' : 'Outside SLA');
+  if (exceptionState) {
+    addressChip('exceptionState',
+      { ACTIVE: 'Exception: active', EXPIRING: 'Exception: expiring', EXPIRED: 'Exception: expired' }[exceptionState]);
+  }
+  if (subOrganizationId) {
+    addressChip('subOrganizationId', `${subOrganizationSingular}: ${subOrgLabel ?? subOrganizationId}`);
+  }
   if (!showClosed) {
     filterChips.push({
       key: 'openOnly', label: 'Open only',
-      onRemove: () => { setShowClosed(true); setDraftShowClosed(true); setTablePage(0); },
+      onRemove: () => { setShowClosed(true); setDraftShowClosed(true); },
     });
   }
 
@@ -371,6 +457,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         includeClosed: showClosed,
         openedFrom: filterOpenedFrom ? `${filterOpenedFrom}T00:00:00` : undefined,
         openedTo: filterOpenedTo ? `${filterOpenedTo}T23:59:59` : undefined,
+        tracked, statusGroup, slaState, exceptionState, subOrganizationId,
         sort: sortParam(sort),
       });
       const url = window.URL.createObjectURL(blob);

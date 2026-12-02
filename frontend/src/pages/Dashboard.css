@@ -8,6 +8,7 @@
 .dashboard-view-switcher {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.25rem;
   margin-bottom: 0.75rem;
 }
