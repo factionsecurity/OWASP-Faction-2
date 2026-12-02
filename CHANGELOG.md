@@ -58,6 +58,10 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   entries older than it.
 
 ### Fixed
+- A vulnerability with a retest an app owner has requested can be scheduled
+  straight from the vulnerability: its button now reads "Schedule Requested
+  Retest" and opens the schedule page on that request, instead of being
+  greyed out until you found it in the remediation queue.
 - Release images are published as multi-architecture manifests covering
   `linux/amd64` and `linux/arm64`, so one tag serves an Intel server and an
   Apple Silicon laptop ([#16](https://github.com/factionsecurity/OWASP-Faction-2/pull/16)).
