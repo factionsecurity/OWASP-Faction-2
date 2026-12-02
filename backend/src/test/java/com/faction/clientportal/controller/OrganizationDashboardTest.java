@@ -1,0 +1,307 @@
+package com.faction.clientportal.controller;
+
+import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.model.Application;
+import com.faction.clientportal.model.AssignedUser;
+import com.faction.clientportal.model.LoginOption;
+import com.faction.clientportal.model.Permission;
+import com.faction.clientportal.model.User;
+import com.faction.clientportal.model.VulnerabilitySeverity;
+import com.faction.clientportal.repository.ApplicationRepository;
+import com.faction.clientportal.repository.UserRepository;
+import com.faction.clientportal.service.JwtService;
+import com.faction.clientportal.testsupport.TrackingFixture;
+import com.faction.clientportal.testsupport.TrackingFixture.Seeded;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * The organizational dashboard's summary: every count over the {@link TrackingFixture} findings, the
+ * proof that each tile equals the total of the vulnerability list it links to, and the caller's scope.
+ * Organization 1 holds the thirteen fixture findings; organization 2 one tracked open HIGH finding.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class OrganizationDashboardTest extends TestContainersConfig {
+
+    private static final String SUMMARY = "/api/v1/organization-dashboard/summary";
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private JwtService jwtService;
+    @Autowired private ApplicationContext context;
+    @Autowired private UserRepository userRepository;
+    @Autowired private ApplicationRepository applicationRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
+
+    private TrackingFixture fixture;
+    private Seeded org1;
+    private String org2Id;
+    private String allReader;
+
+    /** The whole DTO for organization 1, as the brief fixes it. */
+    private static final Expected ORG1 = new Expected(10, 4, 2, 4, 2, 2, 3, 1, 1,
+            ordered("HIGH", 5, "MEDIUM", 2, "LOW", 3),
+            2, ordered("LOW", 1, "INFORMATIONAL", 1));
+
+    /**
+     * Application A of organization 1 alone — also its sub-organization, which holds only that
+     * application: every fixture finding except workflow B's two and the never-opened one.
+     */
+    private static final Expected APP_A = new Expected(9, 3, 2, 4, 1, 2, 3, 1, 1,
+            ordered("HIGH", 4, "MEDIUM", 2, "LOW", 3),
+            1, ordered("INFORMATIONAL", 1));
+
+    private static final Expected ZERO = new Expected(0, 0, 0, 0, 0, 0, 0, 0, 0, Map.of(), 0, Map.of());
+
+    @BeforeEach
+    void setUp() {
+        fixture = new TrackingFixture(context);
+        org1 = fixture.seed();
+        org2Id = fixture.organization("Dashboard Org 2").getId();
+        String org2Assessment = fixture.assessment(org2Id, null, org1.workflowAId(), "Org 2 assessment");
+        fixture.save(fixture.finding(org2Assessment, "org2-high-open", VulnerabilitySeverity.HIGH,
+                "Open", LocalDateTime.now().minusDays(5)));
+        allReader = token("all-reader-" + UUID.randomUUID(), Permission.VULNERABILITIES_READ_ALL);
+    }
+
+    // ── the whole DTO ───────────────────────────────────────────────────────────
+
+    @Test
+    void organization1_countsEveryTile() throws Exception {
+        assertThat(summary(allReader, "organizationIds", org1.organizationId())).isEqualTo(ORG1);
+    }
+
+    @Test
+    void severityMaps_areInSeverityOrder_andOmitSeveritiesWithNoFindings() throws Exception {
+        String body = summaryBody(allReader, "organizationIds", org1.organizationId());
+        Map<String, Object> severities = JsonPath.read(body, "$.data.severities");
+        Map<String, Object> notCounted = JsonPath.read(body, "$.data.notCountedBySeverity");
+
+        assertThat(severities.keySet()).containsExactly("HIGH", "MEDIUM", "LOW");
+        assertThat(notCounted.keySet()).containsExactly("LOW", "INFORMATIONAL");
+    }
+
+    // ── each tile equals the list it links to ──────────────────────────────────
+
+    @Test
+    void everyTile_equalsTheTotalOfTheListItLinksTo() throws Exception {
+        String org = org1.organizationId();
+        Expected dto = summary(allReader, "organizationIds", org);
+
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true")).isEqualTo(dto.total());
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN")).isEqualTo(dto.open());
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "CLOSED")).isEqualTo(dto.closed());
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "EXCEPTION")).isEqualTo(dto.exceptions());
+        assertThat(listTotal(org, "tracked", "true", "slaState", "WITHIN")).isEqualTo(dto.withinSla());
+        assertThat(listTotal(org, "tracked", "true", "slaState", "OUTSIDE")).isEqualTo(dto.outsideSla());
+        assertThat(listTotal(org, "tracked", "true", "exceptionState", "ACTIVE")).isEqualTo(dto.exceptionActive());
+        assertThat(listTotal(org, "tracked", "true", "exceptionState", "EXPIRING")).isEqualTo(dto.exceptionExpiring());
+        assertThat(listTotal(org, "tracked", "true", "exceptionState", "EXPIRED")).isEqualTo(dto.exceptionExpired());
+        assertThat(listTotal(org, "tracked", "false", "includeClosed", "true")).isEqualTo(dto.notCounted());
+        for (VulnerabilitySeverity severity : VulnerabilitySeverity.values()) {
+            long tile = dto.severities().getOrDefault(severity.name(), 0L);
+            assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "severities", severity.name()))
+                    .as("severity %s", severity).isEqualTo(tile);
+        }
+        // The tiles are not vacuous: every count above was checked against a list that has rows.
+        assertThat(dto).isEqualTo(ORG1);
+    }
+
+    // ── scope ───────────────────────────────────────────────────────────────────
+
+    @Test
+    void organizationUser_withNoFilter_getsTheirOrganizationsNumbers() throws Exception {
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(summary(orgUser)).isEqualTo(ORG1);
+    }
+
+    @Test
+    void organizationUser_askingForAnotherOrganization_getsZerosNeverItsCount() throws Exception {
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(summary(orgUser, "organizationIds", org2Id)).isEqualTo(ZERO);
+    }
+
+    @Test
+    void applicationOwner_getsOnlyTheirApplicationsFindings() throws Exception {
+        User owner = externalUserEntity(org1.organizationId());
+        Application appA = applicationRepository.findById(org1.applicationAId()).orElseThrow();
+        appA.setAssignedUsers(new ArrayList<>(List.of(AssignedUser.builder()
+                .userId(owner.getId()).displayName("Owner").email(owner.getEmail())
+                .accessLevel("READ").build())));
+        applicationRepository.save(appA);
+        String ownerToken = token(owner.getUsername(), Permission.VULNERABILITIES_READ_OWNED);
+
+        assertThat(summary(ownerToken)).isEqualTo(APP_A);
+    }
+
+    @Test
+    void allReader_withNoFilter_getsBothOrganizations() throws Exception {
+        // With no filter the all-reader sees every finding in the database, so set aside (soft-delete)
+        // what other suites left behind: only this test's two organizations remain counted.
+        jdbcTemplate.update("""
+                UPDATE vulnerabilities SET deleted_at = now()
+                WHERE deleted_at IS NULL
+                  AND assessment_id NOT IN (SELECT id FROM assessments WHERE organization_id IN (?, ?))""",
+                org1.organizationId(), org2Id);
+
+        Expected all = summary(allReader);
+
+        assertThat(all.total()).isEqualTo(11);
+        assertThat(all.open()).isEqualTo(5);
+        assertThat(all.withinSla()).isEqualTo(3);
+        assertThat(all.severities()).containsExactly(Map.entry("HIGH", 6L), Map.entry("MEDIUM", 2L),
+                Map.entry("LOW", 3L));
+        assertThat(all.notCounted()).isEqualTo(2);
+    }
+
+    @Test
+    void organizationUser_whoseOrganizationHasNoFindings_getsAllZeros() throws Exception {
+        String emptyOrg = fixture.organization("Empty Org").getId();
+        String orgUser = externalUser(emptyOrg, Permission.VULNERABILITIES_READ_ORG);
+
+        String body = summaryBody(orgUser);
+        assertThat(read(body)).isEqualTo(ZERO);
+        Map<String, Object> severities = JsonPath.read(body, "$.data.severities");
+        Map<String, Object> notCounted = JsonPath.read(body, "$.data.notCountedBySeverity");
+        assertThat(severities).isEmpty();
+        assertThat(notCounted).isEmpty();
+    }
+
+    @Test
+    void subOrganizationId_narrowsToTheSubOrganizationsApplications() throws Exception {
+        assertThat(summary(allReader, "organizationIds", org1.organizationId(),
+                "subOrganizationId", org1.subOrganizationId())).isEqualTo(APP_A);
+    }
+
+    // ── refused ─────────────────────────────────────────────────────────────────
+
+    @Test
+    void teamReader_isForbidden() throws Exception {
+        String teamReader = token("team-reader-" + UUID.randomUUID(), Permission.VULNERABILITIES_READ_TEAM);
+
+        mockMvc.perform(get(SUMMARY).header("Authorization", "Bearer " + teamReader))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unauthenticated_isRefused() throws Exception {
+        // The API configures no authentication entry point, so Spring Security refuses a request
+        // without a token with 403 on every endpoint (as NotificationPreferenceControllerTest and
+        // others pin), not 401.
+        mockMvc.perform(get(SUMMARY)).andExpect(status().isForbidden());
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────────────
+
+    /** The DTO's fields, read back from JSON; maps keep the response's key order. */
+    private record Expected(long total, long open, long closed, long exceptions,
+                            long withinSla, long outsideSla,
+                            long exceptionActive, long exceptionExpiring, long exceptionExpired,
+                            Map<String, Long> severities,
+                            long notCounted, Map<String, Long> notCountedBySeverity) {}
+
+    private static Map<String, Long> ordered(Object... keysAndValues) {
+        Map<String, Long> map = new LinkedHashMap<>();
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            map.put((String) keysAndValues[i], ((Number) keysAndValues[i + 1]).longValue());
+        }
+        return map;
+    }
+
+    private Expected summary(String token, String... params) throws Exception {
+        return read(summaryBody(token, params));
+    }
+
+    private String summaryBody(String token, String... params) throws Exception {
+        MockHttpServletRequestBuilder request = get(SUMMARY).header("Authorization", "Bearer " + token);
+        for (int i = 0; i < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private static Expected read(String body) {
+        return new Expected(
+                number(body, "total"), number(body, "open"), number(body, "closed"), number(body, "exceptions"),
+                number(body, "withinSla"), number(body, "outsideSla"),
+                number(body, "exceptionActive"), number(body, "exceptionExpiring"), number(body, "exceptionExpired"),
+                counts(body, "severities"),
+                number(body, "notCounted"), counts(body, "notCountedBySeverity"));
+    }
+
+    private static long number(String body, String field) {
+        Number n = JsonPath.read(body, "$.data." + field);
+        return n.longValue();
+    }
+
+    private static Map<String, Long> counts(String body, String field) {
+        Map<String, Number> raw = JsonPath.read(body, "$.data." + field);
+        Map<String, Long> map = new LinkedHashMap<>();
+        raw.forEach((k, v) -> map.put(k, v.longValue()));
+        return map;
+    }
+
+    /** {@code pagination.totalElements} of the vulnerability list in {@code organizationId} with the given params. */
+    private long listTotal(String organizationId, String... params) throws Exception {
+        MockHttpServletRequestBuilder request = get("/api/v1/vulnerabilities")
+                .param("organizationIds", organizationId)
+                .header("Authorization", "Bearer " + allReader);
+        for (int i = 0; i < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+        }
+        String body = mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Number total = JsonPath.read(body, "$.pagination.totalElements");
+        return total.longValue();
+    }
+
+    private String token(String username, Permission permission) {
+        return jwtService.generateToken(username, List.of(new SimpleGrantedAuthority(permission.getPermission())));
+    }
+
+    private String externalUser(String organizationId, Permission permission) {
+        return token(externalUserEntity(organizationId).getUsername(), permission);
+    }
+
+    private User externalUserEntity(String organizationId) {
+        String username = "client-" + UUID.randomUUID();
+        return userRepository.save(User.builder()
+                .username(username)
+                .firstName("C").lastName("U")
+                .email(username + "@client.test")
+                .password("x")
+                .loginOption(LoginOption.NATIVE)
+                .organizationId(organizationId)
+                .isInternal(false)
+                .failedLoginAttempts(0)
+                .createdAt(LocalDateTime.now())
+                .build());
+    }
+}
