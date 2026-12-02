@@ -43,6 +43,7 @@ public class CoreActivityDescriptors {
                 .field("openedAt", "Opened")
                 .field("closedAt", "Closed")
                 .field("plannedRemediationDate", "Planned remediation date")
+                .field("remediationPlan", "Remediation plan")
                 .field("remediationOwnerId", "Remediation Owner", names::user)
                 .longText("fieldValues", "Additional Fields")
                 .longText("comments", "Comments")
