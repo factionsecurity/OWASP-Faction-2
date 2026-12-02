@@ -33,7 +33,8 @@ function planHtml(plan: string): string {
 
 /** True when the editor's HTML holds no text, e.g. a lone empty paragraph. */
 function isBlankHtml(html: string): boolean {
-  return !/<img\b/i.test(html) && html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim() === '';
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return !doc.querySelector('img') && (doc.body.textContent ?? '').replace(/\u00a0/g, ' ').trim() === '';
 }
 
 /** The server's message when the failed response carries one, else the fallback. */
