@@ -93,6 +93,8 @@ services:
       BACKEND_URL: ${PUBLIC_URL:-http://localhost:8080}
 
       MAX_FAILED_LOGIN_ATTEMPTS: ${MAX_FAILED_LOGIN_ATTEMPTS:-5}
+      # Which request headers carry a visitor's IP address for the logs: see .env.example.
+      CLIENT_IP_HEADERS: ${CLIENT_IP_HEADERS:-X-Real-IP}
       VULNERABILITY_DIGEST_CRON: ${VULNERABILITY_DIGEST_CRON:-0 0 8 * * *}
       ASSESSMENT_SCHEDULER_CRON: ${ASSESSMENT_SCHEDULER_CRON:-0 0 1 * * ?}
 

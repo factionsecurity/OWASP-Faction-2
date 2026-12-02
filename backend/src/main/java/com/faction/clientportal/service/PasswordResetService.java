@@ -1,5 +1,6 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.PasswordResetToken;
 import com.faction.clientportal.model.User;
@@ -112,6 +113,9 @@ public class PasswordResetService {
      * after a newer has been asked for, which is the opposite of what asking again implies.
      */
     private void issueTokenAndSend(User user) {
+        // The account is named only once a link is really issued: the public endpoint's activity row
+        // for an unknown address, or an SSO account, names no one.
+        ActivityContext.current().ifPresent(activity -> activity.record("user", user.getId(), user.getUsername()));
         tokenRepository.deleteByUserId(user.getId());
 
         String token = UUID.randomUUID().toString();
@@ -145,6 +149,7 @@ public class PasswordResetService {
 
         User user = userRepository.findById(resetToken.getUserId())
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));
+        ActivityContext.current().ifPresent(activity -> activity.record("user", user.getId(), user.getUsername()));
 
         // The reset link is the most common way a password is set, so it is the one route the
         // policy must never miss.

@@ -1,5 +1,6 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.ApplicationImportResultDto;
 import com.faction.clientportal.dto.SubOrganizationDto;
 import com.faction.clientportal.model.AppOwner;
@@ -159,6 +160,8 @@ public class ApplicationCsvImportService {
 
         log.info("CSV application sync by {}: {} created, {} updated, {} failed",
                 userId, result.getCreated(), result.getUpdated(), result.getFailed());
+        // One row for the sync, saying how many applications it wrote rather than naming one.
+        ActivityContext.whenLogged(activity -> activity.count(result.getCreated() + result.getUpdated()));
         return result;
     }
 

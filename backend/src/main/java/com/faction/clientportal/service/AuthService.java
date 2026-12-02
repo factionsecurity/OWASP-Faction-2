@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.audit.LoginFailedException;
+import com.faction.clientportal.audit.UserAccessLog.FailureReason;
 import com.faction.clientportal.model.Role;
 import com.faction.clientportal.model.User;
 import com.faction.clientportal.repository.RoleRepository;
@@ -7,7 +9,6 @@ import com.faction.clientportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -34,23 +35,25 @@ public class AuthService {
 
     public String login(String username, String password) {
         User user = userRepository.findByUsernameAsTyped(username)
-                .orElseThrow(() -> new BadCredentialsException("Invalid username or password"));
+                .orElseThrow(() -> new LoginFailedException(
+                        "Invalid username or password", FailureReason.BAD_CREDENTIALS, null));
 
         // Checked before the password, so a locked account cannot have its counter driven higher
         // by someone still guessing at it. Also clears a cooldown that has run its course.
         if (passwordPolicyService.isLockedOut(user)) {
             userRepository.save(user);
-            throw new BadCredentialsException(
-                    "Too many failed sign-in attempts. Try again later or contact an administrator.");
+            throw new LoginFailedException(
+                    "Too many failed sign-in attempts. Try again later or contact an administrator.",
+                    FailureReason.ACCOUNT_LOCKED, user);
         }
 
         if (!passwordEncoder.matches(password, user.getPassword())) {
             registerFailedAttempt(user);
-            throw new BadCredentialsException("Invalid username or password");
+            throw new LoginFailedException("Invalid username or password", FailureReason.BAD_CREDENTIALS, user);
         }
 
         if (user.getDeletedAt() != null || user.getDisabledAt() != null) {
-            throw new BadCredentialsException("Account is disabled");
+            throw new LoginFailedException("Account is disabled", FailureReason.ACCOUNT_DISABLED, user);
         }
 
         List<GrantedAuthority> authorities = getAuthorities(user);

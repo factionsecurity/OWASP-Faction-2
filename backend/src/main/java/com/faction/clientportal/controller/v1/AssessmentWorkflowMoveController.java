@@ -1,5 +1,7 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.dto.workflow.MoveWorkflowRequest;
 import com.faction.clientportal.dto.workflow.WorkflowMovePreviewDto;
@@ -29,12 +31,17 @@ public class AssessmentWorkflowMoveController {
 
     private final AssessmentWorkflowMoveService moveService;
 
+    @LogActivity(type = "assessment", verb = "moved", to = "Workflow", toRecord = "workflow")
     @PostMapping("/{id}/move-workflow")
     @RequiresPermission(Permission.CONFIG_WRITE)
     @Operation(summary = "Move an assessment to another workflow",
             description = "Maps the assessment's status and each finding through the target workflow, and remaps stage completions by stage name. Pass dryRun to preview without writing anything.")
     public ResponseEntity<JsonApiResponse<WorkflowMovePreviewDto>> move(@PathVariable String id,
                                                                        @Valid @RequestBody MoveWorkflowRequest request) {
+        if (request.isDryRun()) {
+            // A preview changes nothing, so it is not activity; the real move that follows is the row.
+            ActivityContext.current().ifPresent(ActivityContext::skip);
+        }
         WorkflowMovePreviewDto result = moveService.move(id, request.getWorkflowId(), request.isDryRun());
         return ResponseUtil.success(request.isDryRun() ? "Move previewed" : "Assessment moved", result);
     }

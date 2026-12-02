@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.TerminologyConfigRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.model.TerminologyConfig;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @Tag(name = "Terminology", description = "What this installation calls organizations and severities")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "terminology settings")
 public class TerminologyConfigController {
 
     private final TerminologyConfigService service;

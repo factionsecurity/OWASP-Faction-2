@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.service.email.EmailUnsubscribeService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,6 +33,7 @@ public class EmailUnsubscribeController {
         private String token;
     }
 
+    @LogActivity(type = "application", verb = "unsubscribed from")
     @PostMapping
     @Operation(summary = "Remove the holder of this token from the conversation")
     public ResponseEntity<JsonApiResponse<EmailUnsubscribeService.Result>> unsubscribe(

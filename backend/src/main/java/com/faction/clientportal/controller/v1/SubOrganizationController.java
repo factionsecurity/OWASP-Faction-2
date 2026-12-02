@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.SubOrganizationDto;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.model.Permission;
@@ -30,6 +31,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Tag(name = "Sub-Organizations", description = "Divisions within an organization")
 @SecurityRequirement(name = "bearerAuth")
+@LogActivity(type = "sub-organization")
 public class SubOrganizationController {
 
     private final SubOrganizationService subOrganizationService;

@@ -317,7 +317,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
   const handleLogout = () => {
     // Best-effort: clearing the media cookie needs a round trip, but the local
     // session must go regardless of whether it succeeds.
-    authApi.logout().catch(() => {});
+    authApi.logout(localStorage.getItem('token')).catch(() => {});
 
     localStorage.removeItem('token');
     localStorage.removeItem('user');

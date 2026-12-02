@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.EmailConfigDto;
 import com.faction.clientportal.dto.TestEmailRequest;
 import com.faction.clientportal.dto.TestSsoResponse;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/admin/email-config")
 @RequiredArgsConstructor
 @Tag(name = "Email Configuration")
+@LogActivity(type = "email settings")
 public class EmailConfigController {
 
     private final EmailConfigService emailConfigService;
