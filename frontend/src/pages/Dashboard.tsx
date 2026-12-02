@@ -113,6 +113,14 @@ export default function Dashboard() {
     return <Navigate to="/manager-dashboard" replace />;
   }
 
+  // Organization- and ownership-scoped vulnerability readers land on the Organizational
+  // Dashboard instead of the placeholder. Narrower than canViewOrganizationDashboard on purpose:
+  // read:all holders who got this far keep the placeholder, as before.
+  const authorities = getCurrentUser()?.authorities ?? [];
+  if (authorities.includes('vulnerabilities:read:org') || authorities.includes('vulnerabilities:read:owned')) {
+    return <Navigate to="/organization-dashboard" replace />;
+  }
+
   return (
     <Page className="dashboard-page">
       <div className="stats-grid">

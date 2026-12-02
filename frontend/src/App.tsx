@@ -22,6 +22,7 @@ import MentionsPage from './pages/MentionsPage';
 import Users from './pages/Users';
 import Teams from './pages/Teams';
 import ManagerDashboard from './pages/ManagerDashboard';
+import OrganizationDashboard from './pages/OrganizationDashboard';
 import Roles from './pages/Roles';
 import MyApiKeys from './pages/MyApiKeys';
 import ProfilePage from './pages/ProfilePage';
@@ -290,6 +291,21 @@ function App() {
               <DashboardLayout>
                 <ProtectedRoute requiredPermission="canViewManagerDashboard">
                   <ManagerDashboard />
+                </ProtectedRoute>
+              </DashboardLayout>
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        />
+
+        <Route
+          path="/organization-dashboard"
+          element={
+            isAuthenticated ? (
+              <DashboardLayout>
+                <ProtectedRoute requiredPermission="canViewOrganizationDashboard">
+                  <OrganizationDashboard />
                 </ProtectedRoute>
               </DashboardLayout>
             ) : (

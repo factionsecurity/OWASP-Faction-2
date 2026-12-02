@@ -2694,3 +2694,30 @@ export interface VulnDrilldownFilters {
   severities?: string[];
   includeClosed?: boolean;
 }
+
+// ── Organizational Dashboard (GET /organization-dashboard/summary) ────────────
+/**
+ * Counts for the Organizational Dashboard. Every top-level count is over tracked findings only
+ * (severity has an SLA in the finding's own workflow). Both maps are keyed by severity enum name,
+ * ordered CRITICAL → INFORMATIONAL, and omit severities with a count of 0.
+ */
+export interface OrganizationDashboard {
+  total: number;
+  open: number;
+  closed: number;
+  exceptions: number;
+  withinSla: number;
+  outsideSla: number;
+  exceptionActive: number;
+  exceptionExpiring: number;
+  exceptionExpired: number;
+  severities: Record<string, number>;
+  /** Findings left out of every tile because their severity has no SLA in their workflow. */
+  notCounted: number;
+  notCountedBySeverity: Record<string, number>;
+}
+
+export interface OrganizationDashboardFilters {
+  organizationIds?: string[];
+  subOrganizationId?: string;
+}
