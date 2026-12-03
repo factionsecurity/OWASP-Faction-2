@@ -35,6 +35,7 @@ export default function DefaultVulnerabilities() {
   const [error, setError] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [sort, setSort] = useState<SortState | null>(null);
+  const [search, setSearch] = useState('');
   const [pagination, setPagination] = useState<PaginationInfo>({ page: 0, pageSize: 25, total: 0, totalPages: 0 });
   const [dvToDelete, setDvToDelete] = useState<string | null>(null);
   const [showImportConfirm, setShowImportConfirm] = useState(false);
@@ -44,13 +45,13 @@ export default function DefaultVulnerabilities() {
 
   useEffect(() => {
     loadDefaultVulns();
-  }, [pagination.page, pagination.pageSize, showArchived, sort]);
+  }, [pagination.page, pagination.pageSize, showArchived, sort, search]);
 
   const loadDefaultVulns = async () => {
     try {
       setLoading(true);
       const response = await defaultVulnerabilitiesApi.getAll(
-        pagination.page, pagination.pageSize, sortParam(sort) ?? 'order,asc', showArchived);
+        pagination.page, pagination.pageSize, sortParam(sort) ?? 'order,asc', showArchived, search);
       if (response.data) {
         setDefaultVulns(response.data);
         setPagination(prev => ({
@@ -110,7 +111,8 @@ export default function DefaultVulnerabilities() {
 
   const handlePageChange = useCallback((page: number) => setPagination(prev => ({ ...prev, page })), []);
   const handlePageSizeChange = useCallback((pageSize: number) => setPagination(prev => ({ ...prev, pageSize, page: 0 })), []);
-  const handleSearchChange = useCallback((_search: string) => {
+  const handleSearchChange = useCallback((value: string) => {
+    setSearch(value);
     setPagination(prev => ({ ...prev, page: 0 }));
   }, []);
 

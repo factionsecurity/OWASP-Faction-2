@@ -1280,8 +1280,9 @@ export const vulnerabilityCategoriesApi = {
 };
 
 export const defaultVulnerabilitiesApi = {
-  getAll: async (page = 0, size = 25, sort = 'order,asc', archived = false): Promise<PagedApiResponse<DefaultVulnerability[]>> => {
+  getAll: async (page = 0, size = 25, sort = 'order,asc', archived = false, search = ''): Promise<PagedApiResponse<DefaultVulnerability[]>> => {
     const params = new URLSearchParams({ page: page.toString(), size: size.toString(), sort, archived: archived.toString() });
+    if (search.trim()) params.set('search', search.trim());
     const response = await api.get<PagedApiResponse<DefaultVulnerability[]>>(`/default-vulnerabilities?${params}`);
     return response.data;
   },
