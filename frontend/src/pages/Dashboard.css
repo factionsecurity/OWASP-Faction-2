@@ -69,8 +69,8 @@
 }
 
 .stat-icon {
-  width: 56px;
-  height: 56px;
+  width: 3.5rem;
+  height: 3.5rem;
   border-radius: var(--radius-lg);
   display: flex;
   align-items: center;
@@ -106,6 +106,9 @@
   color: var(--text-muted);
   font-size: 0.875rem;
   margin-bottom: 0.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stat-value {

@@ -653,7 +653,9 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
               (sidebarOpen ? hasCustomMenuLogoLarge : hasCustomMenuLogoSmall)
                 ? 'sidebar-logo--custom' : '',
             ].filter(Boolean).join(' ')}
-            style={{ height: sidebarOpen ? menuLogoLargeHeight : menuLogoSmallHeight }}
+            // In rem (the configured height is px at the default 16px root) so the logo shrinks
+            // with the rest of the sidebar on a compact, ≤1600px screen.
+            style={{ height: `${(sidebarOpen ? menuLogoLargeHeight : menuLogoSmallHeight) / 16}rem` }}
           />
         </div>
 
@@ -838,12 +840,12 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
                     <span key={i} className="page-breadcrumb">
                       {i > 0 && <ChevronRight size={16} className="page-breadcrumb-sep" />}
                       {crumb.to ? (
-                        <Link to={crumb.to} className="page-breadcrumb-link">
+                        <Link to={crumb.to} className="page-breadcrumb-link" title={crumb.label}>
                           {SectionIcon && <SectionIcon size={16} className="page-breadcrumb-icon" />}
-                          {crumb.label}
+                          <span className="page-breadcrumb-text">{crumb.label}</span>
                         </Link>
                       ) : (
-                        <span className="page-breadcrumb-current">{crumb.label}</span>
+                        <span className="page-breadcrumb-current" title={crumb.label}>{crumb.label}</span>
                       )}
                     </span>
                   );
@@ -856,6 +858,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
               return (
                 <h1 className="page-title">
                   <CurrentIcon size={18} className="page-breadcrumb-icon" />
+                  <span className="page-title-text">
                   {pageTitle ||
                    (() => {
                      const top = effectiveMenuItems.find(item => item.path === location.pathname);
@@ -866,6 +869,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
                      return sub ? sub.label ?? sub.name : undefined;
                    })() ||
                    'Dashboard'}
+                  </span>
                 </h1>
               );
             })()}

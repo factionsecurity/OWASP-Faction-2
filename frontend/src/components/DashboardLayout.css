@@ -1,7 +1,7 @@
 .dashboard-layout {
   /* Fixes the footer's height so the sidebar's collapse bubble can be centred on the
      footer's top border, which is the line the two share. */
-  --app-footer-height: 30px;
+  --app-footer-height: 1.875rem;
   display: flex;
   height: 100vh;
   overflow: hidden;
@@ -18,11 +18,11 @@
 }
 
 .sidebar.open {
-  width: 224px;
+  width: 14rem;
 }
 
 .sidebar.closed {
-  width: 60px;
+  width: 3.75rem;
 }
 
 .sidebar-header {
@@ -37,13 +37,13 @@
    shipped mark has meaningful whitespace baked in; the margin is a layout trick). The
    inline height from the branding config overrides the value here. */
 .sidebar-logo {
-  height: 70px;
+  height: 4.375rem;
   width: auto;
   object-fit: contain;
-  min-width: 70px;
+  min-width: 4.375rem;
   /* Lets the mark render larger than the space it claims, keeping the header tight. It
      does not crop the image — neither shipped mark has meaningful whitespace baked in. */
-  margin-bottom: -35px;
+  margin-bottom: -2.1875rem;
 }
 
 /* The OWASP lockup stacks a badge above the wordmark, so it stands ~18px taller than the
@@ -52,20 +52,20 @@
    -14px is the floor — the header's 14.4px top padding is all the room there is, and the
    sidebar clips anything above it. */
 .sidebar-logo--lockup {
-  height: 88px;
-  margin-top: -12px;
-  margin-bottom: -40px;
+  height: 5.5rem;
+  margin-top: -0.75rem;
+  margin-bottom: -2.5rem;
 }
 
 /* Collapsed: the square mark, in a 60px rail that leaves ~36px between the
    header's padding. The wordmark's min-width and crop margin don't apply —
    at 70px square they overflowed the rail on both sides. */
 .sidebar.closed .sidebar-logo {
-    height: 76px;
-    min-width: 55px;
+    height: 4.75rem;
+    min-width: 3.4375rem;
     max-width: 100%;
-    margin-bottom: -36px;
-    margin-top: -16px;
+    margin-bottom: -2.25rem;
+    margin-top: -1rem;
 }
 
 /* A custom logo is sized and positioned by the admin's height setting alone: the crop
@@ -129,10 +129,22 @@
 }
 
 .nav-icon {
-  min-width: 20px;
+  min-width: 1.25rem;
   display: inline-flex;
   justify-content: center;
   flex-shrink: 0;
+}
+
+/* Icons are drawn at a fixed px size; sizing them in rem lets them shrink with the text on a
+   compact (≤1600px) screen. Same size as before at the default root size. */
+svg.nav-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.nav-subitem svg.nav-icon {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 .nav-label {
@@ -309,6 +321,11 @@
   display: flex;
   align-items: center;
   gap: 1rem;
+  /* Takes the space the right-hand controls leave and gives it up first: a long title or
+     breadcrumb is shortened, never pushes search / notifications / user menu off-screen. */
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 1rem;
 }
 
 .page-title {
@@ -319,6 +336,13 @@
   font-weight: 600;
   color: var(--text-primary);
   margin: 0;
+  min-width: 0;
+}
+
+.page-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Breadcrumb trail shown in place of the page title on detail pages */
@@ -327,15 +351,35 @@
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
+/* Every crumb can shrink to an ellipsis. The earlier (linked) crumbs give up their width
+   first — their shrink factor is far higher — so the current page's name stays readable
+   longest; each keeps at least its icon / a few letters. */
 .page-breadcrumb {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   font-size: 1.125rem;
   font-weight: 600;
+  min-width: 0;
+  flex: 0 1000 auto;
+}
+
+.page-breadcrumb:last-child {
+  flex-shrink: 1;
+}
+
+.page-breadcrumb:not(:last-child) {
+  min-width: 3.5rem;
+}
+
+.page-breadcrumb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   min-width: 0;
 }
 
@@ -348,6 +392,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
   color: var(--text-muted);
   text-decoration: none;
   transition: color 0.15s;
@@ -356,6 +401,18 @@
 
 .page-breadcrumb-icon {
   flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+.page-title .page-breadcrumb-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+svg.page-breadcrumb-sep {
+  width: 1rem;
+  height: 1rem;
 }
 
 .page-breadcrumb-link:hover {
@@ -374,6 +431,7 @@
   display: flex;
   align-items: center;
   gap: 1rem;
+  flex-shrink: 0;
 }
 
 /* User Dropdown */
@@ -401,8 +459,8 @@
 }
 
 .user-avatar {
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--primary-color), var(--accent-color));
   display: flex;
@@ -420,6 +478,13 @@
   width: 40px;
   height: 40px;
   font-size: 0.8125rem;
+}
+
+/* UserAvatar sets its size inline in px; rem lets the top-bar one shrink with the compact top
+   bar (same 32px at the default root size). */
+.user-dropdown-trigger .user-avatar-img {
+  width: 2rem !important;
+  height: 2rem !important;
 }
 
 /* Image avatar (uploaded profile image or identicon) in the top bar / dropdown */
@@ -777,7 +842,8 @@
   border-top: 1px solid var(--border-color);
   padding: 0 var(--content-padding);
   text-align: right;
-  font-size: 0.6875rem;
+  /* Never below 10px: at the compact root size 0.6875rem alone would be under 10px. */
+  font-size: max(0.6875rem, 10px);
   color: var(--text-muted);
   opacity: 0.75;
   user-select: none;
@@ -812,4 +878,25 @@
 .app-footer-update {
   color: var(--warning-color, #d97706);
   font-weight: 600;
+}
+
+/* Compact screens: tighter gutters inside the (narrower) sidebar, so the longer menu labels
+   ("Your Assessments" + its count) still fit beside their icon at the smaller size. */
+@media (max-width: 1600px) {
+  .sidebar-nav {
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
+  }
+
+  .nav-item,
+  .nav-subitem {
+    gap: 0.5rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .nav-submenu {
+    margin-left: 0.75rem;
+    padding-left: 0.35rem;
+  }
 }

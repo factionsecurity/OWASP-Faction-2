@@ -590,9 +590,10 @@ export default function Engagements() {
       header: 'Name',
       sortKey: 'name',
       accessor: 'name',
+      width: '100%',
       render: (assessment) => (
-        <div>
-          <div>{assessment.name}</div>
+        <div className="cell-fill">
+          <div className="cell-truncate" title={assessment.name}>{assessment.name}</div>
           {assessment.isPastDue && (
             <Badge variant="danger" size="sm">
               Past Due
@@ -605,7 +606,10 @@ export default function Engagements() {
       header: 'Application',
       sortKey: 'applicationName',
       render: (assessment) => (
-        <span>
+        <span
+          className="cell-truncate"
+          title={[assessment.appId, assessment.applicationName].filter(Boolean).join(' ') || undefined}
+        >
           {assessment.appId && <span className="eng-app-id">{assessment.appId}</span>}
           {assessment.applicationName || '-'}
         </span>
@@ -629,7 +633,7 @@ export default function Engagements() {
       sortKey: 'assessmentTypeName',
       render: (assessment) => {
         const type = assessmentTypes.find((t) => t.id === assessment.assessmentTypeId);
-        return <span>{type?.name || '-'}</span>;
+        return <span className="cell-truncate" title={type?.name}>{type?.name || '-'}</span>;
       },
     },
     {
@@ -657,7 +661,7 @@ export default function Engagements() {
       header: 'Assessors',
       render: (assessment) => {
         const count = assessment.assessorIds?.length || 0;
-        return <span>{count} assessor{count !== 1 ? 's' : ''}</span>;
+        return <span className="cell-nowrap">{count} assessor{count !== 1 ? 's' : ''}</span>;
       },
     },
     {

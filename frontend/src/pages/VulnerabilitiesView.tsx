@@ -506,10 +506,13 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     {
       header: 'Name',
       sortKey: 'name',
+      width: '100%',
       render: (v) => (
-        <div>
-          <div className="font-medium">{v.name}</div>
-          {v.assetLocation && <div className="text-sm text-muted">{v.assetLocation}</div>}
+        <div className="cell-fill cell-fill--narrow">
+          <div className="font-medium cell-truncate" title={v.name}>{v.name}</div>
+          {v.assetLocation && (
+            <div className="text-sm text-muted cell-truncate" title={v.assetLocation}>{v.assetLocation}</div>
+          )}
         </div>
       ),
     },
@@ -534,10 +537,10 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         return <Badge variant={variant}>{v.exceptionState}</Badge>;
       },
     },
-    { header: 'Application', sortKey: 'applicationName', render: (v) => <span>{v.applicationName || '-'}</span> },
-    { header: 'Assessment', sortKey: 'assessmentName', render: (v) => <span>{v.assessmentName || '-'}</span> },
-    { header: organizationSingular, sortKey: 'organizationName', render: (v) => <span>{v.organizationName || '-'}</span> },
-    { header: 'Opened', sortKey: 'openedAt', render: (v) => v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-' },
+    { header: 'Application', sortKey: 'applicationName', render: (v) => <span className="cell-truncate cell-truncate--narrow" title={v.applicationName || undefined}>{v.applicationName || '-'}</span> },
+    { header: 'Assessment', sortKey: 'assessmentName', render: (v) => <span className="cell-truncate cell-truncate--narrow" title={v.assessmentName || undefined}>{v.assessmentName || '-'}</span> },
+    { header: organizationSingular, sortKey: 'organizationName', render: (v) => <span className="cell-truncate cell-truncate--narrow" title={v.organizationName || undefined}>{v.organizationName || '-'}</span> },
+    { header: 'Opened', sortKey: 'openedAt', render: (v) => <span className="cell-nowrap">{v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-'}</span> },
     {
       header: 'Planned Remediation',
       sortKey: 'plannedRemediationDate',
@@ -561,7 +564,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
           return completion ? new Date(completion).toLocaleDateString() : '-';
         },
       })),
-    { header: 'Closed', sortKey: 'closedAt', render: (v) => v.closedAt ? new Date(v.closedAt).toLocaleDateString() : '-' },
+    { header: 'Closed', sortKey: 'closedAt', render: (v) => <span className="cell-nowrap">{v.closedAt ? new Date(v.closedAt).toLocaleDateString() : '-'}</span> },
     {
       header: 'Actions',
       // Kept from reaching the row, which opens the same panel, so it isn't fetched twice.

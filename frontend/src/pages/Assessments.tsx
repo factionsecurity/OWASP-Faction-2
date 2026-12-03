@@ -291,9 +291,10 @@ export default function Assessments() {
       header: 'Assessment Name',
       sortKey: 'name',
       accessor: 'name',
+      width: '100%',
       render: (assessment) => (
-        <div>
-          <div className="fw-medium">{assessment.name}</div>
+        <div className="cell-fill">
+          <div className="fw-medium cell-truncate" title={assessment.name}>{assessment.name}</div>
           {assessment.isPastDue && (
             <Badge variant="danger" size="sm">
               <AlertCircle size={12} style={{ marginRight: '0.25rem' }} />
@@ -306,17 +307,23 @@ export default function Assessments() {
     {
       header: 'Application',
       sortKey: 'applicationName',
-      render: (assessment) => assessment.applicationName || '-',
+      render: (assessment) => (
+        <span className="cell-truncate" title={assessment.applicationName || undefined}>{assessment.applicationName || '-'}</span>
+      ),
     },
     {
       header: 'Team',
       sortKey: 'teamName',
-      render: (assessment) => assessment.teamName || '-',
+      render: (assessment) => (
+        <span className="cell-truncate" title={assessment.teamName || undefined}>{assessment.teamName || '-'}</span>
+      ),
     },
     {
       header: 'Assessment Type',
       sortKey: 'assessmentTypeName',
-      render: (assessment) => assessment.assessmentTypeName || '-',
+      render: (assessment) => (
+        <span className="cell-truncate" title={assessment.assessmentTypeName || undefined}>{assessment.assessmentTypeName || '-'}</span>
+      ),
     },
     {
       header: 'Start Date',
@@ -357,9 +364,11 @@ export default function Assessments() {
       render: (assessment) => {
         const assessors = assessment.assessorNames || [];
         if (assessors.length === 0) return '-';
-        if (assessors.length <= 2) return assessors.join(', ');
+        if (assessors.length <= 2) {
+          return <span className="cell-truncate" title={assessors.join(', ')}>{assessors.join(', ')}</span>;
+        }
         return (
-          <span title={assessors.join(', ')}>
+          <span className="cell-truncate" title={assessors.join(', ')}>
             {assessors[0]}, {assessors[1]} +{assessors.length - 2} more
           </span>
         );

@@ -259,6 +259,19 @@
   min-height: 180px;
 }
 
+/* Compact screens: let the card take its content's height instead of a fixed 180px, which
+   left the (smaller) text floating in empty space and pushed the table below the fold. */
+@media (max-width: 1600px) {
+  .vdash-card {
+    min-height: 0;
+    padding: 0.75rem 1rem;
+  }
+
+  .vdash-card-title {
+    margin-bottom: 0.5rem;
+  }
+}
+
 .vdash-card-title {
   font-size: 0.8125rem;
   font-weight: 600;

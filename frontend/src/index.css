@@ -40,6 +40,30 @@
   /* Page layout framework (see components/Page.tsx) */
   --content-padding: 1rem;
   --page-narrow-width: 880px;
+
+  /* Width cap for a truncated table cell (.cell-truncate). Scales with the viewport so a large
+     monitor still shows long names in full, while a laptop screen keeps every column in view. */
+  --cell-max: clamp(8rem, 9vw, 16rem);
+  --cell-max-wide: clamp(12rem, 16vw, 28rem);
+  --cell-max-narrow: var(--cell-max);
+}
+
+/*
+ * Compact density for smaller screens (1366×768 / 1280×720 business laptops, and anything up to
+ * 1600px wide). Everything sized in rem — text, the sidebar, the top bar, table controls — shrinks
+ * by an eighth together, so tables and stat rows fit without wrapping. Above 1600px the root stays
+ * at the browser default and nothing changes.
+ */
+@media (max-width: 1600px) {
+  html {
+    font-size: 14px;
+  }
+
+  :root {
+    --cell-max: clamp(7rem, 8vw, 10rem);
+    --cell-max-wide: clamp(10rem, 14vw, 16rem);
+    --cell-max-narrow: clamp(6rem, 6.5vw, 8rem);
+  }
 }
 
 [data-theme="light"] {
@@ -219,6 +243,54 @@ th {
 
 tr:hover {
   background-color: var(--tertiary-bg);
+}
+
+/*
+ * One-line table text: long names, URLs and application/assessment names end in an ellipsis
+ * instead of stretching their column or wrapping the row to five lines. Put the full text in
+ * the element's `title` so it is still readable on hover. --wide is for the row's main name.
+ */
+.cell-truncate {
+  display: block;
+  max-width: var(--cell-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-truncate--wide {
+  max-width: var(--cell-max-wide);
+}
+
+/* For a table with many such columns side by side (the Vulnerabilities list). */
+.cell-truncate--narrow {
+  max-width: var(--cell-max-narrow);
+}
+
+/*
+ * A table's main text column that takes whatever width the other columns leave (give the column
+ * `width: '100%'`) and truncates inside it, but never narrower than --cell-min. The inner
+ * .cell-truncate contributes no width of its own, so a long unbreakable URL can no longer set
+ * the column's minimum width and push the rest of the table off-screen.
+ */
+.cell-fill {
+  min-width: var(--cell-min, 11rem);
+}
+
+.cell-fill--narrow {
+  --cell-min: 9rem;
+}
+
+.cell-fill > .cell-truncate {
+  width: 0;
+  min-width: 100%;
+  max-width: none;
+}
+
+/* Short labels in a table (dates, badges) never break across lines. */
+.cell-nowrap,
+td .badge {
+  white-space: nowrap;
 }
 
 /* Utility Classes */

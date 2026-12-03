@@ -34,7 +34,11 @@
 
 .config-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …): a plain 1fr track can't shrink below its table's width, which pushed the
+     second section (and its Actions column) past the right edge of the screen. Each table now
+     scrolls inside its own section instead. The Assessment Types table has six columns to the
+     Categories table's four, so it gets the larger share. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 1.5rem;
   align-items: start;
 }
@@ -44,6 +48,13 @@
   border: 1px solid var(--border-color);
   border-radius: 4px;
   padding: 1.5rem;
+}
+
+/* Compact screens: slimmer section padding leaves the tables more room. */
+@media (max-width: 1600px) {
+  .config-section {
+    padding: 1rem;
+  }
 }
 
 .section-header {

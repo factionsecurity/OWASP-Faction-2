@@ -68,6 +68,26 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   enterprise edition, the AI request and MCP logs. A nightly job removes
   entries older than it.
 
+### Changed
+- **Fits laptop screens.** On screens 1600px wide or less (such as 1366×768 and
+  1280×720 business laptops) text and the menu, top bar and table controls are
+  slightly smaller, so lists and dashboards fit without scrolling sideways.
+  Larger monitors look as before.
+- Every list keeps its Actions column pinned to the right edge, so the row
+  buttons stay in view even when a wide table scrolls.
+- Long names, URLs and application, assessment and organization names in
+  tables stay on one line and end in "…"; hover to see the full text. Rows are
+  back to a normal height.
+- The page title and breadcrumb shorten instead of pushing search,
+  notifications and the user menu off the screen (this was broken on
+  assessment pages even on large monitors).
+- The vulnerability summary cards are shorter and stay on one row; the
+  Operational dashboard keeps four tiles per row with no tile left on its own;
+  filter bars stay on one line at 1366px wide; Scheduling's status chips get a
+  row of their own; Assessment Config's Types & Categories tab no longer
+  scrolls sideways; event titles in narrow calendars (such as beside the retest
+  form) stay on one line.
+
 ### Fixed
 - A vulnerability with a retest an app owner has requested can be scheduled
   straight from the vulnerability: its button now reads "Schedule Requested

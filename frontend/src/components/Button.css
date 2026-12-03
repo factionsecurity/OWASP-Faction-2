@@ -135,6 +135,12 @@
   color: white;
 }
 
+/* The icon is drawn at 16px; rem lets it shrink with the text on a compact (≤1600px) screen. */
+.btn-icon > svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 /* Action Buttons Container */
 .action-buttons {
   display: flex;

@@ -21,13 +21,23 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  flex: 1;
-  max-width: 400px;
+  /* Starts at its minimum and grows to 25rem only from space the filter controls beside it
+     don't need, so those stay on one line for as long as they can. */
+  flex: 1 1 10rem;
+  min-width: 10rem;
+  max-width: 25rem;
   padding: 0.35rem 0.5rem 0.35rem 0.75rem;
   background-color: var(--tertiary-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   transition: all 0.2s ease;
+}
+
+/* Filter controls beside the search box keep their natural width (the search box grows into
+   what is left); they only wrap when even the narrowest search box leaves too little room. */
+.data-table-header > .ss-filter-bar {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .search-container:focus-within {
@@ -216,6 +226,8 @@
 
 .search-icon {
   flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
   color: var(--text-muted);
   pointer-events: none;
 }
@@ -370,6 +382,54 @@
   border-bottom: none;
 }
 
+/* Compact screens: tighter cell gutters and header tracking, so a wide table's columns fit
+   the laptop-width content area instead of scrolling. */
+@media (max-width: 1600px) {
+  .data-table th,
+  .data-table td {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .data-table th {
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+  }
+}
+
+/*
+ * Pinned Actions column: stays at the right edge of the scrolling wrapper, so a wide table never
+ * hides its row actions. The cell needs an opaque background of its own (the row's background
+ * would show the content scrolling underneath), matching the row in each state.
+ */
+.data-table .dt-col-pinned {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background-color: var(--secondary-bg);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.data-table thead .dt-col-pinned {
+  background-color: var(--tertiary-bg);
+}
+
+.data-table tbody tr:hover .dt-col-pinned {
+  background-color: var(--tertiary-bg);
+}
+
+/* A menu opened from a row's actions stays above the pinned cells of the rows below it. */
+.data-table tbody tr:hover .dt-col-pinned,
+.data-table tbody tr:focus-within .dt-col-pinned {
+  z-index: 2;
+}
+
+/* A divider and soft shadow on the pinned column's left edge, only while content is scrolling
+   under it. */
+.table-wrapper--overflow .data-table .dt-col-pinned {
+  box-shadow: inset 1px 0 0 var(--border-color), -6px 0 8px -6px rgb(0 0 0 / 0.25);
+}
+
 .loading-spinner {
   padding: 2rem;
   color: var(--text-muted);
@@ -420,6 +480,12 @@
 }
 
 /* Icon-only first/prev/next/last controls — square, matching the page-number footprint. */
+.pagination-button > svg,
+.search-action > svg {
+  width: 1rem;
+  height: 1rem;
+}
+
 .pagination-button--icon {
   min-width: 1.9rem;
   height: 1.9rem;
@@ -473,6 +539,7 @@
   }
 
   .search-container {
+    flex-basis: auto;
     max-width: none;
   }
 

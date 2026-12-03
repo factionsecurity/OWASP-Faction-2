@@ -617,10 +617,13 @@ export default function ApplicationEdit() {
     {
       header: 'Name',
       sortKey: 'name',
+      width: '100%',
       render: (v) => (
-        <div>
-          <div className="font-medium">{v.name}</div>
-          {v.assetLocation && <div className="text-sm text-muted">{v.assetLocation}</div>}
+        <div className="cell-fill cell-fill--narrow">
+          <div className="font-medium cell-truncate" title={v.name}>{v.name}</div>
+          {v.assetLocation && (
+            <div className="text-sm text-muted cell-truncate" title={v.assetLocation}>{v.assetLocation}</div>
+          )}
         </div>
       ),
     },
@@ -642,12 +645,12 @@ export default function ApplicationEdit() {
     {
       header: 'Opened',
       sortKey: 'openedAt',
-      render: (v) => v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-',
+      render: (v) => <span className="cell-nowrap">{v.openedAt ? new Date(v.openedAt).toLocaleDateString() : '-'}</span>,
     },
     {
       header: 'Closed',
       sortKey: 'closedAt',
-      render: (v) => v.closedAt ? new Date(v.closedAt).toLocaleDateString() : '-',
+      render: (v) => <span className="cell-nowrap">{v.closedAt ? new Date(v.closedAt).toLocaleDateString() : '-'}</span>,
     },
     {
       header: 'Actions',

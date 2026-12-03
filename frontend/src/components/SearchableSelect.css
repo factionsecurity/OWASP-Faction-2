@@ -24,7 +24,7 @@
      (the filter bar); keeps the chevron at the right edge when it stretches (advanced panel). */
   justify-content: space-between;
   gap: 0.375rem;
-  height: 34px;
+  height: 2.125rem;
   padding: 0 0.625rem;
   background: var(--input-bg, var(--secondary-bg));
   border: 1px solid var(--border-color);
@@ -70,7 +70,7 @@
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 160px;
+  max-width: 10rem;
 }
 
 .ss-chevron {

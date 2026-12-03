@@ -9,8 +9,9 @@
   gap: 0.75rem;
 }
 
-/* Two rows beat five illegible slivers once the row can't hold five. */
-@media (max-width: 1400px) {
+/* Two rows beat five illegible slivers once the row can't hold five. On a 1280–1600px laptop
+   screen the compact (14px) root size leaves room for all five on one row. */
+@media (max-width: 1100px) {
   .vsp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 

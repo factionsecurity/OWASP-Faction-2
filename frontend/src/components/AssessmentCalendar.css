@@ -265,6 +265,25 @@
   white-space: normal;
 }
 
+/* A narrow calendar (e.g. beside the retest form on a laptop screen): a multi-word event title
+   wrapped one word per line in a ~60px day cell, stretching week rows to 380px+. Keep each
+   event to one line there; the full title is in its tooltip. */
+.assessment-calendar {
+  container-type: inline-size;
+}
+
+@container (max-width: 640px) {
+  .assessment-calendar .fc-daygrid-event {
+    white-space: nowrap;
+  }
+
+  .assessment-calendar .fc-daygrid-event .fc-event-main,
+  .assessment-calendar .fc-daygrid-event .fc-event-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* The assessment being created or edited: a stronger fill so it stands out from the rest. */
 .assessment-calendar .fc-event.tl-event.current {
   background: color-mix(in srgb, var(--bar-color) 40%, var(--secondary-bg)) !important;

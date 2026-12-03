@@ -412,7 +412,7 @@ export default function Applications() {
       header: 'App ID',
       sortKey: 'appId',
       render: (app) => (
-        <span className="font-mono" style={{ fontSize: '0.875rem', color: '#2563eb' }}>
+        <span className="font-mono cell-nowrap" style={{ fontSize: '0.875rem', color: '#2563eb' }}>
           {app.appId || '—'}
         </span>
       ),
@@ -420,11 +420,12 @@ export default function Applications() {
     {
       header: 'Name',
       sortKey: 'name',
+      width: '100%',
       render: (app) => (
-        <div>
-          <div className="font-medium">{app.name}</div>
+        <div className="cell-fill">
+          <div className="font-medium cell-truncate" title={app.name}>{app.name}</div>
           {app.description && (
-            <div className="text-sm text-muted">
+            <div className="text-sm text-muted cell-truncate" title={truncateDescription(app.description)}>
               {/* Descriptions are rich HTML now — show a plain-text summary in the table */}
               {truncateDescription(app.description)}
             </div>
@@ -444,7 +445,10 @@ export default function Applications() {
     },
     {
       header: organizationSingular,
-      render: (app) => (app.organizationId && orgNameById[app.organizationId]) || '—',
+      render: (app) => {
+        const org = (app.organizationId && orgNameById[app.organizationId]) || '—';
+        return <span className="cell-truncate" title={org}>{org}</span>;
+      },
     },
     {
       header: 'Status',
@@ -463,8 +467,8 @@ export default function Applications() {
         if (app.appOwner) {
           return (
             <div>
-              <div className="font-medium">{app.appOwner.fullName}</div>
-              <div className="text-sm text-muted">
+              <div className="font-medium cell-truncate" title={app.appOwner.fullName}>{app.appOwner.fullName}</div>
+              <div className="text-sm text-muted cell-truncate" title={app.appOwner.email}>
                 <a href={`mailto:${app.appOwner.email}`} className="link">
                   {app.appOwner.email}
                 </a>
@@ -475,9 +479,9 @@ export default function Applications() {
         if (app.ownerName) {
           return (
             <div>
-              <div className="font-medium">{app.ownerName}</div>
+              <div className="font-medium cell-truncate" title={app.ownerName}>{app.ownerName}</div>
               {app.ownerEmail && (
-                <div className="text-sm text-muted">
+                <div className="text-sm text-muted cell-truncate" title={app.ownerEmail}>
                   <a href={`mailto:${app.ownerEmail}`} className="link">
                     {app.ownerEmail}
                   </a>

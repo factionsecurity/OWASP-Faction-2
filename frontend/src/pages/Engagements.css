@@ -77,6 +77,29 @@
 }
 
 
+/* Compact screens: squeezed between the type filter and the view switcher, the status chips
+   stacked up to five rows high. Give them a full-width row of their own under the controls. */
+@media (max-width: 1600px) {
+  .eng-toolbar {
+    flex-wrap: wrap;
+    row-gap: 0.75rem;
+  }
+
+  .eng-toolbar-actions {
+    margin-left: auto;
+  }
+
+  .eng-stats-bar {
+    order: 3;
+    flex-basis: 100%;
+    padding-top: 0;
+  }
+
+  .engagements-page {
+    gap: 1.25rem;
+  }
+}
+
 /* User Selector */
 .user-selector {
   margin-bottom: 1rem;
