@@ -21,8 +21,9 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   date, or a date that has passed.
 - A version check, as in Faction 1: once per page load the browser reports the
   running version and edition to `api.factionsecurity.com`, and the footer
-  shows "New version available" when the server says there is one. Nothing
-  else is sent. The shipped nginx config allows that one host in `connect-src`;
+  shows "New version available" when the server says there is one. The
+  request's `Referer` header carries the origin the app is served from, never
+  the page path; nothing else is sent. The shipped nginx config allows that one host in `connect-src`;
   a deployment with its own content security policy needs to do the same.
 - An Organizational Dashboard for external organization users, app owners and
   staff who can read all vulnerabilities: totals by status, a severity

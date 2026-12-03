@@ -1,7 +1,9 @@
 /**
  * The version check: once per page load the browser tells the Faction version server which
  * version and edition this install runs, and learns whether a newer release exists. It is the
- * same call Faction 1 makes from its footer. Nothing else is sent — no user, organisation or
+ * same call Faction 1 makes from its footer. The request carries a Referer header holding this
+ * install's origin only (scheme, host and port — never the page path, which can contain record
+ * ids), so the server can tell installs apart. Nothing else is sent — no user, organization or
  * finding data — though the server, like any, sees the browser's IP address.
  */
 const VERSION_CHECK_URL = 'https://api.factionsecurity.com/api/version';
@@ -24,7 +26,12 @@ export function checkVersion(version: string, edition: VersionCheckEdition): Pro
       edition,
       ts: String(Date.now()),
     });
-    pending = fetch(`${VERSION_CHECK_URL}?${params.toString()}`, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+    pending = fetch(`${VERSION_CHECK_URL}?${params.toString()}`, {
+      credentials: 'omit',
+      // Origin only. Set explicitly so the header is the same whatever Referrer-Policy the
+      // deployment serves the app with, and so the page path is never included.
+      referrerPolicy: 'strict-origin',
+    })
       .then(resp => resp.json())
       .then(json => json?.update === true)
       .catch(() => false);

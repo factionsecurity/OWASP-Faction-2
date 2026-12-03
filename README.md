@@ -139,9 +139,12 @@ and patches to any of it are welcome.
 Once per page load, a signed-in browser calls
 `https://api.factionsecurity.com/api/version` with the running version and
 edition (`core` or `enterprise`). That tells the project which versions are in
-use and lets the footer say when a newer release exists. No user, organization
-or finding data is sent; the server sees the browser's IP address, as any
-server does. A browser that cannot reach that host is unaffected.
+use and lets the footer say when a newer release exists. The request's
+`Referer` header carries the origin the app is served from (scheme, host and
+port, for example `https://faction.example.com/`), never the page path. No
+user, organization or finding data is sent; the server sees the browser's IP
+address, as any server does. A browser that cannot reach that host is
+unaffected.
 
 ## Supporting the project
 
