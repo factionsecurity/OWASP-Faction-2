@@ -77,6 +77,11 @@
     },
     "mermaid": {
       "katex": "^0.18.2"
-    }
+    },
+    "cross-spawn": "^7.1.1",
+    "flat-cache": {
+      "rimraf": "^6.1.4"
+    },
+    "glob": "^14.0.6"
   }
 }
