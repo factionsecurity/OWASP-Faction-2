@@ -2595,12 +2595,16 @@ export interface EditionStatus {
 
 /** Body of a 402. `code` is what to branch on; `message` is for people. */
 export interface UpgradeRequired {
-  code: 'FEATURE_NOT_LICENSED' | 'QUOTA_EXCEEDED';
+  code: string;
+  /** Heading to show instead of the default; only used for codes the dialog does not know. */
+  title?: string;
+  /** Text for the link at `upgradeUrl`; defaults to a neutral label. */
+  linkLabel?: string;
   feature?: FeatureKey;
   quota?: QuotaKey;
   limit?: number;
   message: string;
-  upgradeUrl: string;
+  upgradeUrl?: string;
 }
 
 /** The installation's password and sign-in rules, set by an administrator. */

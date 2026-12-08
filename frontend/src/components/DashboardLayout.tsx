@@ -1,4 +1,5 @@
 import { ReactNode, useState, useEffect, useRef, useMemo } from 'react';
+import { LayoutBanner } from '@enterprise';
 import { usePageTitle } from '../context/PageTitleContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import {
@@ -1015,6 +1016,7 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
           </div>
         </header>
 
+        <LayoutBanner />
         <main className="content-area">
           {children}
         </main>
