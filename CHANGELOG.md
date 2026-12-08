@@ -13,6 +13,17 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 ## [Unreleased]
 
 ### Added
+- The installer now starts Faction and, once the first start finishes, replaces
+  the passwords of the built-in `admin` and `pentest` accounts with random ones,
+  which it prints once. Installs no longer run with the published `admin123`.
+  It also stops if the machine already holds another install's database: every
+  install shares the same volume names, so a second one would pair new secrets
+  with the old data and lock it out.
+- `reset-password.sh` gives an account a new random password from the install
+  directory, for a forgotten password or a locked-out account. It also clears a
+  sign-in lockout, re-enables a disabled account, and switches an SSO account
+  back to password sign-in. It works on the database directly, so it needs no
+  sign-in.
 - A vulnerability can carry a planned remediation date and a remediation plan.
   Internal users set them in the vulnerability panel once the finding is open;
   everyone who can see the finding sees them. The Vulnerabilities list has a

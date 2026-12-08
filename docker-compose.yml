@@ -1,10 +1,11 @@
-# OWASP Faction 2 — a complete install.
+# OWASP Faction 2 — a complete install. install.sh sets it up for you; by hand:
 #
 #   cp .env.example .env     # then set JWT_SECRET and the passwords
 #   docker compose up -d
+#   ./reset-password.sh admin && ./reset-password.sh pentest
 #
-# Then open http://localhost:8080 and sign in as admin / admin123. Change that
-# password immediately: it is seeded on first start, and it is in this file.
+# The first start seeds admin / admin123 and pentest / pentest123, which are
+# published; reset-password.sh replaces each with a random password it prints.
 #
 # To upgrade, pull the new images and recreate — a plain restart reuses the
 # images already on disk and changes nothing:
