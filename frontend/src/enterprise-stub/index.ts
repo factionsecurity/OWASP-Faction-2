@@ -15,6 +15,8 @@ import type { AiConfigExtraSectionsProps, ApplicationExtraSectionsProps, Assessm
 
 const Unavailable = () => null;
 
+/** A banner across the top of every signed-in page; none here. */
+export const LayoutBanner = Unavailable;
 export const SsoConfig = Unavailable;
 export const BrandingPage = Unavailable;
 export const InboundEmailConfigPage = Unavailable;
