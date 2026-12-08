@@ -4,8 +4,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main/install.sh | bash
 #
-# Pulls the images and writes a .env with freshly generated secrets. It does
-# not start anything: read the .env it leaves you, then `docker compose up -d`.
+# Pulls the images, writes a .env with freshly generated secrets, starts
+# Faction, and replaces the passwords of the two built-in accounts (admin and
+# pentest) with random ones, which it prints once. A forgotten password is
+# reset later with the reset-password.sh it leaves next to the compose file.
 #
 # Environment:
 #   FACTION_DIR       where to install         (default: ./owasp-faction-2)
@@ -19,7 +21,8 @@
 
 set -euo pipefail
 
-RAW_BASE="https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main"
+# FACTION_RAW_BASE points the installer at another branch or a mirror.
+RAW_BASE="${FACTION_RAW_BASE:-https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main}"
 
 # No colour when the output is redirected or the terminal cannot show it.
 if [ -t 1 ] && [ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]; then
@@ -76,6 +79,12 @@ fetch_compose_file() {
     || die "the downloaded docker-compose.yml does not look like a compose file. Check your network."
 
   say "    $(wc -l < docker-compose.yml | tr -d ' ') lines"
+
+  curl -fsSL "$RAW_BASE/reset-password.sh" -o reset-password.sh \
+    || die "could not download reset-password.sh from $RAW_BASE"
+  grep -q 'reset-password' reset-password.sh \
+    || die "the downloaded reset-password.sh does not look right. Check your network."
+  chmod +x reset-password.sh
 }
 
 # Read the image list out of the compose file rather than hardcoding it, so a
@@ -157,6 +166,36 @@ ENV
   say "    .env written with mode 600 and three generated secrets"
 }
 
+# The backend creates "admin" and "pentest" with published passwords on its
+# first start. Start the install, wait for those two accounts to exist, and
+# give both random passwords before anyone can use the published ones.
+start_and_secure() {
+  local admin_password pentest_password n i
+
+  step "Starting Faction"
+  docker compose up -d >/dev/null 2>&1 \
+    || die "docker compose up failed. See: docker compose logs"
+
+  step "Waiting for the first start to finish"
+  say "${DIM}    It runs every database migration and seeds the defaults; a few minutes.${RESET}"
+  for i in $(seq 1 120); do
+    n=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -t -A' \
+          <<< "select count(*) from users where username in ('admin', 'pentest');" 2>/dev/null || true)
+    [ "$n" = 2 ] && break
+    [ "$i" = 120 ] && die "Faction did not finish starting within 20 minutes. Check: docker compose logs backend. Then run ./reset-password.sh admin and ./reset-password.sh pentest"
+    sleep 10
+  done
+
+  step "Replacing the default passwords"
+  admin_password=$(FACTION_RESET_QUIET=1 ./reset-password.sh admin) \
+    || die "could not set the admin password. Run ./reset-password.sh admin"
+  pentest_password=$(FACTION_RESET_QUIET=1 ./reset-password.sh pentest) \
+    || die "could not set the pentest password. Run ./reset-password.sh pentest"
+
+  ADMIN_PASSWORD=$admin_password
+  PENTEST_PASSWORD=$pentest_password
+}
+
 main() {
   local dir="${FACTION_DIR:-./owasp-faction-2}"
   local version="${FACTION_VERSION:-latest}"
@@ -186,24 +225,32 @@ main() {
     exit 0
   fi
 
+  # Every install shares the compose project name, so its volumes are named
+  # the same wherever the install lives. Data from an earlier install with no
+  # .env here means new secrets would be paired with an old database.
+  local project="${COMPOSE_PROJECT_NAME:-owasp-faction-2}"
+  if docker volume inspect "${project}_db_data" >/dev/null 2>&1; then
+    warn "An OWASP Faction 2 database already exists on this machine (volume ${project}_db_data)."
+    warn "Installing here would pair new secrets with that database and lock it out."
+    warn "Use the existing install's directory instead, or restore its .env there."
+    warn "To delete that data and start over: docker volume rm ${project}_db_data ${project}_minio_data"
+    exit 1
+  fi
+
   fetch_compose_file
   pull_images "$version"
   write_env_file "$version" "$port" "$public_url"
 
+  start_and_secure
+
   say ""
-  say "${GREEN}${BOLD}Ready.${RESET} Start it with:"
+  say "${GREEN}${BOLD}Faction is running${RESET} at ${BOLD}$public_url${RESET}"
   say ""
-  say "    ${BOLD}cd $dir${RESET}"
-  say "    ${BOLD}docker compose up -d${RESET}"
+  say "    admin      ${BOLD}$ADMIN_PASSWORD${RESET}"
+  say "    pentest    ${BOLD}$PENTEST_PASSWORD${RESET}"
   say ""
-  say "Then open ${BOLD}$public_url${RESET} and sign in as ${BOLD}admin / admin123${RESET}."
-  say "${YELLOW}Change that password before anyone else can reach this install${RESET} — it is"
-  say "seeded on first start and documented publicly."
-  say ""
-  say "${DIM}First start takes a few minutes: it runs every database migration and seeds"
-  say "the default roles, users and vulnerability categories. Watch it with:"
-  say "    docker compose ps"
-  say "    docker compose logs -f backend${RESET}"
+  say "${YELLOW}These passwords are shown only once. Store them now.${RESET}"
+  say "If one is lost, from ${BOLD}$dir${RESET}: ./reset-password.sh <username>"
   say ""
   if [ "$public_url" = "http://localhost:$port" ]; then
     say "${DIM}Reaching this from another machine? Set PUBLIC_URL in .env to the URL people"

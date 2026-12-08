@@ -28,19 +28,22 @@ standalone tool. The v1 tool does not understand this file.
 ### Start it
 
 The installer does everything in this section for you — prerequisites, images,
-and a `.env` with generated secrets:
+a `.env` with generated secrets, starting Faction, and replacing the default
+passwords with random ones it prints once:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main/install.sh | bash
 ```
 
 It respects `FACTION_DIR`, `FACTION_VERSION`, `HTTP_PORT` and `PUBLIC_URL`,
-starts nothing, and will not overwrite an existing `.env`. To do it by hand
-instead:
+and will not overwrite an existing `.env` or install over another install's
+database. To do it by hand instead:
 
 ```bash
 curl -LO https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main/docker-compose.yml
 curl -LO https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main/.env.example
+curl -LO https://raw.githubusercontent.com/factionsecurity/OWASP-Faction-2/main/reset-password.sh
+chmod +x reset-password.sh
 cp .env.example .env
 ```
 
@@ -54,10 +57,16 @@ generates a good `JWT_SECRET`.
 docker compose up -d
 ```
 
-Open <http://localhost:8080> and sign in as `admin` / `admin123`.
+The first start creates `admin` / `admin123` and `pentest` / `pentest123`.
+Both are published, so replace them as soon as the start finishes:
 
-**Change that password before anyone else can reach the install.** It is seeded
-on first start and documented here, so it is not a secret.
+```bash
+./reset-password.sh admin
+./reset-password.sh pentest
+```
+
+Each prints a new random password, once. The same script resets a forgotten
+password or a locked-out account later.
 
 First start takes a few minutes — it pulls the images, runs every database
 migration, and seeds the default roles, users and vulnerability categories. Watch
