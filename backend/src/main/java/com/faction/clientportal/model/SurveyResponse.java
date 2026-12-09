@@ -21,5 +21,6 @@ public class SurveyResponse {
     @JdbcTypeCode(SqlTypes.JSON)
     private List<String> dropdownOptions;
     private String answer;
+    private String previousAnswer;
     private int order;
 }
