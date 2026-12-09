@@ -54,6 +54,9 @@ public class CoreActivityDescriptors {
                 .field("exceptionState", "Exception State")
                 .field("exceptionExpiryDate", "Exception Expiry Date")
                 .longText("exceptionJustification", "Business Justification")
+                .field("exceptionNoExpiry", "Exception Without Expiry")
+                .field("exceptionRequestedBy", "Risk Acceptance Requested By", names::userByUsername)
+                .field("exceptionRequestedAt", "Risk Acceptance Requested")
                 .collection("exceptionFiles", "Justification Files", AssessmentFile::getFileName)
                 .field("section", "Section")
                 .field("assessmentId", "Assessment", names::assessment)
@@ -62,7 +65,10 @@ public class CoreActivityDescriptors {
                 // Set by the system: SLA dates, the template snapshot, provenance, bookkeeping.
                 .ignore("dueAt", "warningAt", "fieldDefinitions", "reportTemplateId", "reportTemplateVersion",
                         "carriedForwardFromId", "createdBy", "lastUpdatedBy", "createdAt", "updatedAt",
-                        "warningNotifiedAt", "pastDueNotifiedAt", "pastDueReminderCount")
+                        "warningNotifiedAt", "pastDueNotifiedAt", "pastDueReminderCount",
+                        // A copy of the exception fields above, kept to restore them; the restored
+                        // values show up as changes to those fields themselves.
+                        "exceptionBeforeRequest")
                 .build();
     }
 
