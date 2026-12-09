@@ -304,6 +304,42 @@ class ApplicationSurveyServiceTest {
         assertThat(requestFor("a1").getConfirmedBy()).isEqualTo("owner");
     }
 
+    @Test
+    void assign_againAfterConfirmed_isNoOp() {
+        var first = service.assign("a1", "tpl-1", "sam", null);
+        String surveyId = first.getApplicationSurveyId();
+        service.update("app-1", surveyId, answer("Java", true), "owner", null);
+        ApplicationSurvey s = surveys.get(surveyId);
+        String previousAnswer = s.getResponses().get(0).getPreviousAnswer();
+        Instant reopenedAt = s.getReopenedAt();
+
+        var again = service.assign("a1", "tpl-1", "sam", null);
+
+        assertThat(again.getId()).isEqualTo(first.getId());
+        assertThat(requests).hasSize(1);
+        assertThat(s.getStatus()).isEqualTo(SurveyStatus.COMPLETE);
+        assertThat(s.getCompletedBy()).isEqualTo("owner");
+        assertThat(s.getResponses().get(0).getPreviousAnswer()).isEqualTo(previousAnswer);
+        assertThat(s.getReopenedAt()).isEqualTo(reopenedAt);
+        verify(applicationService, times(1)).addSystemComment(eq("app-1"), startsWith("**Survey assigned**"), eq("sam"));
+        verify(applicationService, never()).addSystemComment(eq("app-1"), startsWith("**Survey review requested**"), any());
+    }
+
+    @Test
+    void restoreIfIdle_afterConfirmAndManualIncomplete_leavesOpen() {
+        completedSurvey();
+        var req = service.assign("a1", "tpl-1", "sam", null);
+        service.update("app-1", "s-1", answer(null, true), "owner", null);
+        assertThat(surveys.get("s-1").getReopenedAt()).isNull();
+        service.update("app-1", "s-1", answer(null, false), "owner", null);
+
+        service.removeFromAssessment("a1", req.getId(), null);
+
+        ApplicationSurvey s = surveys.get("s-1");
+        assertThat(s.getStatus()).isEqualTo(SurveyStatus.INCOMPLETE);
+        assertThat(s.getCompletedBy()).isNull();
+    }
+
     // ---------- changedCount ----------
 
     @Test

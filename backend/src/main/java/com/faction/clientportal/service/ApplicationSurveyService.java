@@ -66,41 +66,38 @@ public class ApplicationSurveyService {
         String applicationId = assessment.getApplicationId();
 
         Optional<ApplicationSurvey> existing = surveyRepository.findByApplicationIdAndTemplateId(applicationId, templateId);
+        if (existing.isPresent()) {
+            // Re-assigning a survey this assessment already requested is a full no-op.
+            Optional<AssessmentSurveyRequest> current = requestRepository
+                    .findByAssessmentIdAndApplicationSurveyId(assessmentId, existing.get().getId());
+            if (current.isPresent()) {
+                return toRequestDto(current.get(), existing.get(), assessment);
+            }
+        }
+
         ApplicationSurvey survey;
-        String message = null;
+        String message;
         if (existing.isEmpty()) {
             survey = surveyRepository.save(newSurvey(applicationId, templateId, username));
             message = "**Survey assigned**: \"" + survey.getTemplateName() + "\" was added to assessment \""
                     + assessment.getName() + "\" by {actor}. [Complete the survey](" + link(survey) + ")";
         } else {
             survey = existing.get();
-            boolean newRequest = requestRepository
-                    .findByAssessmentIdAndApplicationSurveyId(assessmentId, survey.getId()).isEmpty();
             if (survey.getStatus() == SurveyStatus.COMPLETE) {
                 // Reopen against a fresh baseline; an already-open survey keeps the one it has.
                 reopen(survey, username);
                 survey = surveyRepository.save(survey);
-                message = reviewRequestedMessage(survey, assessment);
-            } else if (newRequest) {
-                message = reviewRequestedMessage(survey, assessment);
             }
+            message = reviewRequestedMessage(survey, assessment);
         }
 
-        AssessmentSurveyRequest request = requestRepository
-                .findByAssessmentIdAndApplicationSurveyId(assessmentId, survey.getId())
-                .orElse(null);
-        if (request == null) {
-            request = requestRepository.save(AssessmentSurveyRequest.builder()
-                    .assessmentId(assessmentId)
-                    .applicationSurveyId(survey.getId())
-                    .requestedBy(username)
-                    .requestedAt(Instant.now())
-                    .build());
-        }
-
-        if (message != null) {
-            applicationService.addSystemComment(applicationId, message, username);
-        }
+        AssessmentSurveyRequest request = requestRepository.save(AssessmentSurveyRequest.builder()
+                .assessmentId(assessmentId)
+                .applicationSurveyId(survey.getId())
+                .requestedBy(username)
+                .requestedAt(Instant.now())
+                .build());
+        applicationService.addSystemComment(applicationId, message, username);
         return toRequestDto(request, survey, assessment);
     }
 
@@ -187,6 +184,8 @@ public class ApplicationSurveyService {
             survey.setStatus(SurveyStatus.COMPLETE);
             survey.setCompletedBy(username);
             survey.setCompletedAt(now);
+            // The review cycle is over: restoreIfIdle must not bring back the pre-reopen completion later.
+            survey.setReopenedAt(null);
             confirmed = new ArrayList<>();
             for (AssessmentSurveyRequest request : openRequests(survey)) {
                 Assessment assessment = assessmentRepository.findByIdAndDeletedAtIsNull(request.getAssessmentId())
