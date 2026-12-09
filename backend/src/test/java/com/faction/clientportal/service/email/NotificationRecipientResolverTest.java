@@ -205,6 +205,18 @@ class NotificationRecipientResolverTest {
     }
 
     @Test
+    void resolver_excludesOwnersWhenAsked() {
+        List<NotificationRecipientResolver.Recipient> recipients = resolver.resolve(
+                EmailNotificationEvent.VULNERABILITY_PAST_DUE,
+                EventSettings.builder().notifyStakeholders(true).build(),
+                assessment, ownedVuln(), false);
+
+        assertThat(recipients).extracting(NotificationRecipientResolver.Recipient::email)
+                .contains("sam@example.com")
+                .doesNotContain("robin@example.com");
+    }
+
+    @Test
     void aDisabledRemediationOwnerIsNotMailed() {
         User owner = new User();
         owner.setId("user-gone");
@@ -401,8 +413,10 @@ class NotificationRecipientResolverTest {
 
     @Test
     void everyEventOffersOrganizationAccess() {
-        // The request was that it applies to each section, so no event may omit it.
+        // The request was that it applies to each section, so no event may omit it. The one
+        // exception is a risk acceptance request, which is routed to the security team only.
         for (EmailNotificationEvent event : EmailNotificationEvent.values()) {
+            if (event == EmailNotificationEvent.RISK_ACCEPTANCE_REQUESTED) continue;
             assertThat(event.supports(EmailNotificationAudience.ORG_USERS))
                     .as("%s offers organization access", event)
                     .isTrue();
@@ -455,6 +469,7 @@ class NotificationRecipientResolverTest {
         when(accessScopeService.ownsApplication(eq("u-20"), any())).thenReturn(true);
 
         for (EmailNotificationEvent event : EmailNotificationEvent.values()) {
+            if (!event.supports(EmailNotificationAudience.ORG_USERS)) continue;
             assertThat(resolver.resolve(event,
                     EventSettings.builder().notifyOrgUsers(true).build(), assessment, null))
                     .as("%s reaches the organization audience", event)

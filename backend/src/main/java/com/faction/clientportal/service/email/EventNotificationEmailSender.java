@@ -72,6 +72,14 @@ public class EventNotificationEmailSender {
 
         /** App-relative link, e.g. {@code /assessments/abc}. */
         String ctaLink;
+
+        /**
+         * Whether the finding's remediation owner and its organization's remediation owners are
+         * copied regardless of the routing table. Off for events whose caller already told them
+         * directly, so they are not mailed twice.
+         */
+        @Builder.Default
+        boolean includeRemediationOwners = true;
     }
 
     /**
@@ -87,7 +95,8 @@ public class EventNotificationEmailSender {
 
             EventSettings settings = configService.settingsFor(event.getKey());
             List<NotificationRecipientResolver.Recipient> recipients = recipientResolver.resolve(
-                    event.getEvent(), settings, event.getAssessment(), event.getVulnerability());
+                    event.getEvent(), settings, event.getAssessment(), event.getVulnerability(),
+                    event.isIncludeRemediationOwners());
 
             if (recipients.isEmpty()) {
                 log.debug("No recipients resolved for {} — not sending", event.getKey());

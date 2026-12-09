@@ -75,6 +75,17 @@ public enum EmailNotificationEvent {
             EmailNotificationAudience.STAKEHOLDERS,
             EmailNotificationAudience.APP_OWNER,
             EmailNotificationAudience.MENTIONED_USERS,
+            EmailNotificationAudience.ORG_USERS),
+
+    RISK_ACCEPTANCE_REQUESTED("Risk acceptance requested",
+            "An application owner asked for a finding's risk to be accepted.",
+            EmailNotificationAudience.ASSESSORS,
+            EmailNotificationAudience.STAKEHOLDERS),
+
+    RISK_ACCEPTANCE_DECIDED("Risk acceptance approved or rejected",
+            "The security team approved or rejected a risk acceptance request.",
+            EmailNotificationAudience.APP_OWNER,
+            EmailNotificationAudience.STAKEHOLDERS,
             EmailNotificationAudience.ORG_USERS);
 
     /** Separates the event from its remediation stage id in a settings key. */

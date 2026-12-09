@@ -6,6 +6,7 @@ import com.faction.clientportal.dto.RiskAcceptanceRequest;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.Assessment;
+import com.faction.clientportal.model.EmailNotificationEvent;
 import com.faction.clientportal.model.ExceptionSnapshot;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.model.User;
@@ -13,9 +14,12 @@ import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.model.VulnerabilityComment;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
+import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
+import com.faction.clientportal.service.email.EventNotificationEmailSender;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -23,6 +27,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -38,6 +44,7 @@ import java.util.UUID;
  *
  * <p>Must not depend on {@link VulnerabilityService}: that service depends on this one.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RiskAcceptanceService {
@@ -70,6 +77,11 @@ public class RiskAcceptanceService {
     private final SlaService slaService;
     private final WorkflowCatalogService workflowCatalogService;
     private final AssessmentLockService assessmentLockService;
+    private final OrganizationRepository organizationRepository;
+    private final NotificationService notificationService;
+    private final EventNotificationEmailSender eventEmailSender;
+
+    static final String NOTIFICATION_TYPE = "RISK_ACCEPTANCE";
 
     // ── Request / withdraw ──────────────────────────────────────────────────
 
@@ -105,7 +117,9 @@ public class RiskAcceptanceService {
         String name = resolveDisplayName(username);
         appendSystemComment(vuln, username, name,
                 "**Risk acceptance requested** by " + name + ". Expiry: " + describeExpiry(vuln));
-        return save(vuln, assessmentId, username);
+        Vulnerability saved = save(vuln, assessmentId, username);
+        notifyRequested(assessment, saved, name);
+        return saved;
     }
 
     public Vulnerability withdraw(String assessmentId, String vulnId, Authentication auth) {
@@ -148,11 +162,15 @@ public class RiskAcceptanceService {
         }
 
         String username = auth.getName();
+        // markAccepted clears the request, so keep who made it for the notification.
+        String requester = vuln.getExceptionRequestedBy();
         markAccepted(vuln, assessment);
         String name = resolveDisplayName(username);
         appendSystemComment(vuln, username, name,
                 "**Risk acceptance approved** by " + name + ". Expiry: " + describeExpiry(vuln));
-        return save(vuln, assessmentId, username);
+        Vulnerability saved = save(vuln, assessmentId, username);
+        notifyDecided(assessment, saved, requester, name, null);
+        return saved;
     }
 
     public Vulnerability reject(String assessmentId, String vulnId, RiskAcceptanceRejectRequest req,
@@ -170,12 +188,15 @@ public class RiskAcceptanceService {
 
         // The proposal (justification, expiry) stays on the finding as the record of what was rejected.
         String username = auth.getName();
+        String requester = vuln.getExceptionRequestedBy();
         vuln.setExceptionApproval(APPROVAL_REJECTED);
         clearRequest(vuln);
         String name = resolveDisplayName(username);
         appendSystemComment(vuln, username, name,
                 "**Risk acceptance rejected** by " + name + ": " + req.getReason().trim());
-        return save(vuln, assessmentId, username);
+        Vulnerability saved = save(vuln, assessmentId, username);
+        notifyDecided(assessment, saved, requester, name, req.getReason().trim());
+        return saved;
     }
 
     /** Internal direct accept: final immediately. Consumes a pending request if there is one. */
@@ -202,6 +223,114 @@ public class RiskAcceptanceService {
         appendSystemComment(vuln, username, name,
                 "**Risk accepted** by " + name + ". Expiry: " + describeExpiry(vuln));
         return save(vuln, assessmentId, username);
+    }
+
+    // ── Notifications ───────────────────────────────────────────────────────
+
+    /**
+     * Tells whoever is accountable for the finding (its remediation owner, or the organization's
+     * remediation owners when it has none) and then mails the switchable audiences. Never throws:
+     * the request is already saved, and a failed notification must not undo it.
+     */
+    private void notifyRequested(Assessment assessment, Vulnerability vuln, String requesterName) {
+        try {
+            String vulnName = findingName(vuln);
+            String message = requesterName + " asked for the risk on \"" + vulnName + "\" to be accepted.";
+            for (String username : accountableUsernames(assessment, vuln)) {
+                notifyUser(username, "Risk acceptance requested", message, vuln);
+            }
+            sendEvent(EmailNotificationEvent.RISK_ACCEPTANCE_REQUESTED, assessment, vuln,
+                    "Risk acceptance requested: " + vulnName, "Risk acceptance requested",
+                    requesterName + " asked for the risk on \"" + vulnName + "\" to be accepted.",
+                    null);
+        } catch (Exception e) {
+            log.warn("Could not send risk acceptance request notifications for {}: {}",
+                    vuln.getId(), e.getMessage());
+        }
+    }
+
+    private void notifyDecided(Assessment assessment, Vulnerability vuln, String requester,
+                               String deciderName, String rejectionReason) {
+        try {
+            boolean rejected = rejectionReason != null;
+            String verb = rejected ? "rejected" : "approved";
+            String vulnName = findingName(vuln);
+            String message = "Your risk acceptance request for \"" + vulnName + "\" was " + verb
+                    + " by " + deciderName + (rejected ? ": " + rejectionReason : ".");
+            if (requester != null && !requester.isBlank()) {
+                notifyUser(requester, "Risk acceptance " + verb, message, vuln);
+            }
+            sendEvent(EmailNotificationEvent.RISK_ACCEPTANCE_DECIDED, assessment, vuln,
+                    "Risk acceptance " + verb + ": " + vulnName, "Risk acceptance " + verb,
+                    "The risk acceptance request for \"" + vulnName + "\" was " + verb + " by "
+                            + deciderName + ".",
+                    rejectionReason);
+        } catch (Exception e) {
+            log.warn("Could not send risk acceptance decision notifications for {}: {}",
+                    vuln.getId(), e.getMessage());
+        }
+    }
+
+    private void notifyUser(String username, String title, String message, Vulnerability vuln) {
+        try {
+            notificationService.send(username, title, message, NOTIFICATION_TYPE,
+                    "/vulnerabilities?vuln=" + vuln.getId());
+        } catch (Exception e) {
+            log.warn("Could not notify {} about risk acceptance on {}: {}",
+                    username, vuln.getId(), e.getMessage());
+        }
+    }
+
+    private void sendEvent(EmailNotificationEvent event, Assessment assessment, Vulnerability vuln,
+                           String subject, String title, String line, String reason) {
+        List<String[]> details = new ArrayList<>();
+        details.add(new String[]{"Finding", findingName(vuln)});
+        details.add(new String[]{"Assessment", assessment.getName()});
+        details.add(new String[]{"Expiry", describeExpiry(vuln)});
+        if (reason != null && !reason.isBlank()) {
+            details.add(new String[]{"Reason", reason});
+        }
+        eventEmailSender.send(EventNotificationEmailSender.Event.builder()
+                .key(event.key())
+                .event(event)
+                .assessment(assessment)
+                .vulnerability(vuln)
+                .subject(subject)
+                .title(title)
+                .lines(List.of(line))
+                .details(details)
+                .ctaLabel("View the finding")
+                .ctaLink("/vulnerabilities?vuln=" + vuln.getId())
+                // The owners were told directly above; the routing table is for everyone else.
+                .includeRemediationOwners(false)
+                .build());
+    }
+
+    /** The finding's remediation owner, or the organization's when it has none (live accounts only). */
+    private List<String> accountableUsernames(Assessment assessment, Vulnerability vuln) {
+        List<String> ids = new ArrayList<>();
+        if (vuln.getRemediationOwnerId() != null && !vuln.getRemediationOwnerId().isBlank()) {
+            ids.add(vuln.getRemediationOwnerId());
+        } else if (assessment.getApplicationId() != null) {
+            applicationRepository.findById(assessment.getApplicationId())
+                    .map(Application::getOrganizationId)
+                    .flatMap(orgId -> orgId == null ? Optional.empty() : organizationRepository.findById(orgId))
+                    .ifPresent(org -> {
+                        if (org.getRemediationOwnerIds() != null) ids.addAll(org.getRemediationOwnerIds());
+                    });
+        }
+        Set<String> usernames = new LinkedHashSet<>();
+        for (String id : ids) {
+            userRepository.findById(id)
+                    .filter(u -> u.getDeletedAt() == null && u.getDisabledAt() == null)
+                    .map(User::getUsername)
+                    .ifPresent(usernames::add);
+        }
+        return new ArrayList<>(usernames);
+    }
+
+    private static String findingName(Vulnerability vuln) {
+        return vuln.getName() != null && !vuln.getName().isBlank() ? vuln.getName() : "a finding";
     }
 
     // ── Shared rules ────────────────────────────────────────────────────────

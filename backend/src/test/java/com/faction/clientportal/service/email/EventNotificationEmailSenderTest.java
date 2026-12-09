@@ -19,6 +19,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,7 +51,7 @@ class EventNotificationEmailSenderTest {
         when(emailService.paragraph(anyString())).thenAnswer(i -> "<p>" + i.getArgument(0) + "</p>");
         when(emailService.renderShell(anyString(), anyString(), any(), any(), any()))
                 .thenAnswer(i -> "<html>" + i.getArgument(1) + "</html>");
-        when(recipientResolver.resolve(any(), any(), any(), any())).thenReturn(List.of(
+        when(recipientResolver.resolve(any(), any(), any(), any(), anyBoolean())).thenReturn(List.of(
                 new NotificationRecipientResolver.Recipient(
                         "sam@example.com", "Sam", EmailNotificationAudience.STAKEHOLDERS)));
     }
@@ -76,6 +78,15 @@ class EventNotificationEmailSenderTest {
     }
 
     @Test
+    void remediationOwnersAreIncludedByDefaultAndExcludedOnRequest() {
+        sender.send(event().build());
+        sender.send(event().includeRemediationOwners(false).build());
+
+        verify(recipientResolver).resolve(any(), any(), any(), any(), eq(true));
+        verify(recipientResolver).resolve(any(), any(), any(), any(), eq(false));
+    }
+
+    @Test
     void sendsNothingWhenTheEventIsSwitchedOff() {
         when(configService.isEnabled(anyString())).thenReturn(false);
 
@@ -95,7 +106,7 @@ class EventNotificationEmailSenderTest {
 
     @Test
     void sendsNothingWhenNobodyResolves() {
-        when(recipientResolver.resolve(any(), any(), any(), any())).thenReturn(List.of());
+        when(recipientResolver.resolve(any(), any(), any(), any(), anyBoolean())).thenReturn(List.of());
 
         sender.send(event().build());
 

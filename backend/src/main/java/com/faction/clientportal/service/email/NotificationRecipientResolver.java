@@ -57,6 +57,19 @@ public class NotificationRecipientResolver {
                                    EventSettings settings,
                                    Assessment assessment,
                                    Vulnerability vulnerability) {
+        return resolve(event, settings, assessment, vulnerability, true);
+    }
+
+    /**
+     * As above; with {@code includeRemediationOwners} false the finding's remediation owner and
+     * the organization's remediation owners are left out, for events whose caller has already
+     * notified them directly.
+     */
+    public List<Recipient> resolve(EmailNotificationEvent event,
+                                   EventSettings settings,
+                                   Assessment assessment,
+                                   Vulnerability vulnerability,
+                                   boolean includeRemediationOwners) {
 
         Map<String, Recipient> byEmail = new LinkedHashMap<>();
         Application application = loadApplication(assessment);
@@ -66,11 +79,13 @@ public class NotificationRecipientResolver {
         // Being assigned is the opt-in. First also means their label survives the first-wins
         // dedup when they are on another audience too — "remediation owner" is the reason
         // that matters.
-        addAll(byEmail, remediationOwnerRecipients(vulnerability));
-        // Likewise the organization's remediation owners: responsible for every finding under
-        // its applications, so they are copied on each finding's alerts without a switch.
-        if (vulnerability != null) {
-            addAll(byEmail, organizationRemediationOwnerRecipients(application));
+        if (includeRemediationOwners) {
+            addAll(byEmail, remediationOwnerRecipients(vulnerability));
+            // Likewise the organization's remediation owners: responsible for every finding under
+            // its applications, so they are copied on each finding's alerts without a switch.
+            if (vulnerability != null) {
+                addAll(byEmail, organizationRemediationOwnerRecipients(application));
+            }
         }
 
         if (enabled(event, settings, EmailNotificationAudience.ASSESSORS)) {
