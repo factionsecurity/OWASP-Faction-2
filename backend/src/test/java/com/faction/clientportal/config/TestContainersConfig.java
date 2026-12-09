@@ -32,7 +32,12 @@ public abstract class TestContainersConfig {
         postgresqlContainer = new PostgreSQLContainer<>(timescaleImage)
             .withUsername("admin")
             .withPassword("admin123")
-            .withDatabaseName("testdb");
+            .withDatabaseName("testdb")
+            // Every cached Spring context keeps its own Hikari pool (10 connections) open for the whole
+            // run, and each distinct @MockitoBean/property combination is another context. Postgres's
+            // default of 100 is exhausted around the tenth ("too many clients already" while the next
+            // context starts). The command replaces the container's default, so keep its fsync=off.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=500");
         postgresqlContainer.start();
 
         minioContainer = new MinIOContainer(minioImage);
