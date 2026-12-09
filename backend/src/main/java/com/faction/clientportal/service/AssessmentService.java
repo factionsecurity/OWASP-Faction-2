@@ -69,6 +69,7 @@ public class AssessmentService {
     private final WorkflowCatalogService workflowCatalogService;
     private final AssessmentWorkflowMoveService workflowMoveService;
     private final UnavailabilitySource unavailabilitySource;
+    private final ApplicationSurveyService applicationSurveyService;
 
     /**
      * Create a new assessment from a report template.
@@ -415,6 +416,9 @@ public class AssessmentService {
         }
 
         // Update application
+        String previousApplicationId = assessment.getApplicationId();
+        boolean applicationChanged = request.getApplicationId() != null
+                && !request.getApplicationId().equals(previousApplicationId);
         if (request.getApplicationId() != null
                 && !request.getApplicationId().equals(assessment.getApplicationId())) {
             Application newApp = applicationRepository.findById(request.getApplicationId())
@@ -652,6 +656,12 @@ public class AssessmentService {
 
         Assessment updatedAssessment = assessmentRepository.save(assessment);
         log.info("Updated assessment: {} (status: {})", updatedAssessment.getName(), updatedAssessment.getStatus());
+
+        // Surveys follow the assessment to its new application (runs after the move is persisted).
+        if (applicationChanged) {
+            applicationSurveyService.onAssessmentApplicationChanged(
+                    updatedAssessment.getId(), previousApplicationId, userId);
+        }
 
         if (moveToWorkflowId != null) {
             workflowMoveService.move(updatedAssessment.getId(), moveToWorkflowId, false, catalog);
@@ -1326,6 +1336,7 @@ public class AssessmentService {
 
         assessmentRepository.save(assessment);
         inlineImageService.deleteRefsForAssessment(id);
+        applicationSurveyService.onAssessmentDeleted(id);
         log.info("Soft deleted assessment: {}", assessment.getName());
     }
 

@@ -112,6 +112,9 @@ class AssessmentServiceTest {
     @Mock
     private com.faction.clientportal.service.UnavailabilitySource unavailabilitySource;
 
+    @Mock
+    private ApplicationSurveyService applicationSurveyService;
+
     @InjectMocks
     private AssessmentService assessmentService;
 
