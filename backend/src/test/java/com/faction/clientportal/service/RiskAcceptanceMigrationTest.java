@@ -7,6 +7,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +21,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The risk-acceptance migration adds four columns to vulnerabilities. The test profile's create-drop
  * schema already has them (the entity defines them), so this drops them first to recreate the state
  * of an upgraded database, then runs the migration SQL against a pre-existing row.
+ *
+ * <p>All of it happens in one transaction that is rolled back (Postgres DDL is transactional). The
+ * database is shared by every cached Spring context in the run; dropping and re-adding columns for
+ * real changes the table's row type, and the other contexts' pooled connections then fail their next
+ * query on it with "cached plan must not change result type" (seen as errors in whichever test
+ * happened to run next).
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -30,9 +38,22 @@ class RiskAcceptanceMigrationTest extends TestContainersConfig {
             "exception_requested_at", "exception_before_request");
 
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     @Test
-    void addsTheColumnsToExistingRowsAndIsIdempotent() throws IOException {
+    void addsTheColumnsToExistingRowsAndIsIdempotent() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            try {
+                migrateInsideTransaction();
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            } finally {
+                status.setRollbackOnly();
+            }
+        });
+    }
+
+    private void migrateInsideTransaction() throws IOException {
         jdbcTemplate.update("DELETE FROM vulnerabilities");
         for (String column : COLUMNS) {
             jdbcTemplate.execute("ALTER TABLE vulnerabilities DROP COLUMN IF EXISTS " + column);
@@ -57,7 +78,6 @@ class RiskAcceptanceMigrationTest extends TestContainersConfig {
             assertThat(row.get("exception_requested_at")).isNull();
             assertThat(row.get("exception_before_request")).isNull();
         }
-        jdbcTemplate.update("DELETE FROM vulnerabilities WHERE id = 'pre-existing'");
     }
 
     private void runMigration() throws IOException {
