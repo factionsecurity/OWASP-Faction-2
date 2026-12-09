@@ -23,4 +23,13 @@ public class SurveyResponse {
     private String answer;
     private String previousAnswer;
     private int order;
+
+    /** Whether the answer differs from the reopen baseline; blank and whitespace-only equal null. */
+    public boolean answerChanged() {
+        return !java.util.Objects.equals(blankToNull(answer), blankToNull(previousAnswer));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s;
+    }
 }

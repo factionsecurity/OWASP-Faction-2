@@ -19,15 +19,26 @@ public class SurveyResponseDto {
     private String fieldType;
     private List<String> dropdownOptions;
     private String answer;
+    /** The answer when the survey was last reopened (read-only; ignored on update). */
+    private String previousAnswer;
+    /** True when the answer differs from {@code previousAnswer} since a reopen. */
+    private boolean changed;
     private int order;
 
     public static SurveyResponseDto fromEntity(SurveyResponse entity) {
+        return fromEntity(entity, false);
+    }
+
+    /** @param baselineSet whether the owning survey has a reopen baseline to compare against */
+    public static SurveyResponseDto fromEntity(SurveyResponse entity, boolean baselineSet) {
         return SurveyResponseDto.builder()
                 .questionId(entity.getQuestionId())
                 .questionText(entity.getQuestionText())
                 .fieldType(entity.getFieldType() != null ? entity.getFieldType().name() : null)
                 .dropdownOptions(entity.getDropdownOptions())
                 .answer(entity.getAnswer())
+                .previousAnswer(entity.getPreviousAnswer())
+                .changed(baselineSet && entity.answerChanged())
                 .order(entity.getOrder())
                 .build();
     }
