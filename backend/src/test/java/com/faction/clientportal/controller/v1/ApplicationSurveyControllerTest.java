@@ -42,6 +42,11 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
     private String staffToken;
     private String unassignedStaffToken;
     private String noPermToken;
+    private String appEditToken;
+    private String readOwnedToken;
+    private String otherOwnerToken;
+    private String ownerReaderId;
+    private String otherOwnerId;
     private Application app;
     private Application otherApp;
     private Assessment assessment;
@@ -58,15 +63,23 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
         surveyTemplateRepository.deleteAll();
         userRepository.deleteAll();
 
-        User admin = saveUser("admin", true, List.of());
-        User owner = saveUser("owner", false, List.of());
-        User staff = saveUser("staff", true, List.of());
-        User unassigned = saveUser("unassigned", true, List.of());
+        User admin = saveUser("admin", true);
+        User owner = saveUser("owner", false);
+        User staff = saveUser("staff", true);
+        User unassigned = saveUser("unassigned", true);
         adminToken = token(admin, "super_admin");
         ownerToken = token(owner, "survey:complete");
         staffToken = token(staff, "assessments:edit:self", "assessments:read:self");
         unassignedStaffToken = token(unassigned, "assessments:edit:self", "assessments:read:self");
         noPermToken = token(admin, "assessments:read:team");
+        User editor = saveUser("editor", true);
+        appEditToken = token(editor, "applications:edit:all");
+        User ownerReader = saveUser("ownerreader", false);
+        readOwnedToken = token(ownerReader, "applications:read:owned");
+        User otherOwner = saveUser("otherowner", false);
+        otherOwnerToken = token(otherOwner, "survey:complete", "applications:read:owned");
+        ownerReaderId = ownerReader.getId();
+        otherOwnerId = otherOwner.getId();
 
         app = saveApp("App One");
         otherApp = saveApp("App Two");
@@ -166,10 +179,41 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
     }
 
     @Test
-    void deleteSurvey_withoutApplicationEdit_403() throws Exception {
+    void deleteSurvey_staffWithApplicationEdit_204() throws Exception {
+        mockMvc.perform(delete(surveyUrl(app, survey)).header("Authorization", "Bearer " + appEditToken))
+                .andExpect(status().isNoContent());
+        assertThat(applicationSurveyRepository.findById(survey.getId())).isEmpty();
+    }
+
+    @Test
+    void deleteSurvey_withoutApplicationEditPermission_403() throws Exception {
         mockMvc.perform(delete(surveyUrl(app, survey)).header("Authorization", "Bearer " + noPermToken))
                 .andExpect(status().isForbidden());
         assertThat(applicationSurveyRepository.findById(survey.getId())).isPresent();
+    }
+
+    @Test
+    void deleteSurvey_externalOwnerOfApplication_403() throws Exception {
+        assignOwner(app, ownerReaderId);
+        mockMvc.perform(delete(surveyUrl(app, survey)).header("Authorization", "Bearer " + readOwnedToken))
+                .andExpect(status().isForbidden());
+        assertThat(applicationSurveyRepository.findById(survey.getId())).isPresent();
+    }
+
+    @Test
+    void ownerCompleting_surveyOnApplicationTheyDoNotOwn_403() throws Exception {
+        assignOwner(otherApp, otherOwnerId);
+        mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + otherOwnerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
+                .andExpect(status().isForbidden());
+        assertThat(applicationSurveyRepository.findById(survey.getId()).orElseThrow().getStatus())
+                .isEqualTo(SurveyStatus.INCOMPLETE);
+    }
+
+    private void assignOwner(Application target, String userId) {
+        target.setAssignedUsers(List.of(AssignedUser.builder().userId(userId).displayName("o")
+                .email("o@test.com").accessLevel("READ").build()));
+        applicationRepository.save(target);
     }
 
     @Test
@@ -183,7 +227,7 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
                 .andExpect(status().isNotFound());
     }
 
-    private User saveUser(String username, boolean internal, List<String> assessorOf) {
+    private User saveUser(String username, boolean internal) {
         return userRepository.save(User.builder()
                 .username(username).email(username + "@test.com").password("n/a")
                 .firstName(username).lastName("User").loginOption(LoginOption.NATIVE)

@@ -40,6 +40,7 @@ class AssessmentSurveyControllerTest extends TestContainersConfig {
     private String adminToken;
     private String noPermToken;
     private String readToken;
+    private String unassignedStaffToken;
     private Application app;
     private Assessment assessment;
     private Assessment otherAssessment;
@@ -54,10 +55,11 @@ class AssessmentSurveyControllerTest extends TestContainersConfig {
         surveyTemplateRepository.deleteAll();
         userRepository.deleteAll();
 
-        User user = saveUser("admin", true, List.of());
+        User user = saveUser("admin", true);
         adminToken = token(user, "super_admin");
         noPermToken = token(user, "assessments:read:team");
         readToken = token(user, "assessments:read:all");
+        unassignedStaffToken = token(saveUser("unassigned", true), "assessments:edit:self");
 
         app = saveApp("App One");
         assessment = saveAssessment("Assessment One", app.getId(), List.of());
@@ -110,6 +112,26 @@ class AssessmentSurveyControllerTest extends TestContainersConfig {
                         .header("Authorization", "Bearer " + noPermToken)
                         .contentType(MediaType.APPLICATION_JSON).content(addBody()))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void addSurvey_staffNotAssignedToAssessment_403() throws Exception {
+        mockMvc.perform(post("/api/v1/assessments/" + assessment.getId() + "/surveys")
+                        .header("Authorization", "Bearer " + unassignedStaffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(addBody()))
+                .andExpect(status().isForbidden());
+        assertThat(requestRepository.count()).isZero();
+    }
+
+    @Test
+    void removeSurvey_staffNotAssignedToAssessment_403() throws Exception {
+        add(assessment);
+        AssessmentSurveyRequest request = requestRepository.findByAssessmentId(assessment.getId()).get(0);
+
+        mockMvc.perform(delete("/api/v1/assessments/" + assessment.getId() + "/surveys/" + request.getId())
+                        .header("Authorization", "Bearer " + unassignedStaffToken))
+                .andExpect(status().isForbidden());
+        assertThat(requestRepository.findById(request.getId())).isPresent();
     }
 
     @Test
@@ -169,7 +191,7 @@ class AssessmentSurveyControllerTest extends TestContainersConfig {
         assertThat(requestRepository.findById(request.getId())).isPresent();
     }
 
-    private User saveUser(String username, boolean internal, List<String> assessorOf) {
+    private User saveUser(String username, boolean internal) {
         return userRepository.save(User.builder()
                 .username(username).email(username + "@test.com").password("n/a")
                 .firstName(username).lastName("User").loginOption(LoginOption.NATIVE)

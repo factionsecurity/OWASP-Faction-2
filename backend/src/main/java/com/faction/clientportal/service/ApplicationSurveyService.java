@@ -219,6 +219,11 @@ public class ApplicationSurveyService {
 
     @Transactional
     public void delete(String applicationId, String surveyId, Authentication auth) {
+        // Deleting a survey is staff-only: application owners may answer surveys, never remove them.
+        if (auth != null && auth.getAuthorities().stream().noneMatch(a -> "super_admin".equals(a.getAuthority()))
+                && accessScopeService.currentUser(auth).map(u -> Boolean.FALSE.equals(u.getIsInternal())).orElse(false)) {
+            throw new AccessDeniedException("Access denied");
+        }
         findApplication(applicationId, auth);
         ApplicationSurvey survey = findSurvey(applicationId, surveyId);
         requestRepository.deleteByApplicationSurveyId(survey.getId());

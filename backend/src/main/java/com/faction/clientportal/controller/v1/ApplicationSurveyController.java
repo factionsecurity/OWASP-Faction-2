@@ -64,7 +64,7 @@ public class ApplicationSurveyController {
 
     @LogActivity(verb = "deleted")
     @DeleteMapping("/{surveyId}")
-    @RequiresPermission({Permission.APPLICATIONS_EDIT_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG, Permission.APPLICATIONS_EDIT_ORG})
+    @RequiresPermission({Permission.APPLICATIONS_EDIT_ALL, Permission.APPLICATIONS_EDIT_ORG})
     @Operation(summary = "Delete an application survey")
     public ResponseEntity<Void> delete(
             @PathVariable String applicationId,
