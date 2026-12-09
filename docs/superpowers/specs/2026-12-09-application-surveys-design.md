@@ -29,10 +29,14 @@ From now on, a survey belongs to the **application**:
 
 ## Goals
 
-1. One survey per application and template, holding a single set of answers.
+1. An application can have **many surveys**, one for each template it has been assigned, and each
+   survey holds a single set of answers. For example, a web app assessment might use a "Web App
+   Scoping" template and an automated scan assessment a "Scan Targets" template; the application
+   then has two surveys, each reopened only by the assessments that use its template.
 2. Assigning a template to an assessment automatically reopens the application's existing survey
    for that template, or creates one if the application has never had it.
-3. An assessment can have several surveys.
+3. An assessment can request several surveys (several templates) at once. Each one is reopened or
+   created on its own and tracks its own confirmation for that assessment.
 4. Each assessment shows, for each of its surveys, whether the owners have confirmed it **for this
    assessment** (who confirmed it, and when). The survey opens from there.
 5. Answers that changed since the last confirmation are marked.
@@ -119,7 +123,9 @@ From now on, a survey belongs to the **application**:
 | `reopenedAt` | when it was last reopened (null if it has never been reopened) |
 | `createdBy`, `lastUpdatedBy`, `createdAt`, `updatedAt` | |
 
-Unique constraint on `(applicationId, templateId)`.
+Unique constraint on `(applicationId, templateId)`. That limits one *survey per template* on an
+application, not one survey per application: an application has as many surveys as templates it
+has been assigned.
 
 **`AssessmentSurveyRequest`** (new table `assessment_survey_requests`): an assessment asking
 for a survey to be reviewed.
