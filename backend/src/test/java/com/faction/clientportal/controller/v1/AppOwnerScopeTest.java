@@ -313,10 +313,18 @@ class AppOwnerScopeTest extends TestContainersConfig {
     void surveyAccess_scopedToOwnedApplications() throws Exception {
         assignToApp(app1, "READ");
 
-        mockMvc.perform(get("/api/v1/assessments/" + assessment1.getId() + "/surveys")
+        mockMvc.perform(get("/api/v1/applications/" + app1.getId() + "/surveys")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk());
 
+        mockMvc.perform(get("/api/v1/applications/" + app3.getId() + "/surveys")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isForbidden());
+
+        // The assessment-side list stays scoped the same way.
+        mockMvc.perform(get("/api/v1/assessments/" + assessment1.getId() + "/surveys")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/assessments/" + assessment3.getId() + "/surveys")
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isForbidden());

@@ -5,7 +5,7 @@ import com.faction.clientportal.model.ApiKey;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.ApplicationConnection;
 import com.faction.clientportal.model.AssessmentChecklist;
-import com.faction.clientportal.model.AssessmentSurvey;
+import com.faction.clientportal.model.ApplicationSurvey;
 import com.faction.clientportal.model.AssessmentType;
 import com.faction.clientportal.model.Campaign;
 import com.faction.clientportal.model.ChecklistTemplate;
@@ -104,10 +104,10 @@ public class NamingActivityDescriptors {
     }
 
     @Bean
-    ActivityRecordDescriptor<AssessmentSurvey> assessmentSurveyActivity(ActivityNames names) {
-        return ActivityRecordDescriptor.of(AssessmentSurvey.class, "survey").namingOnly()
-                .name(AssessmentSurvey::getTemplateName)
-                .context(survey -> names.applicationAndAssessment(survey.getAssessmentId()))
+    ActivityRecordDescriptor<ApplicationSurvey> applicationSurveyActivity(ActivityNames names) {
+        return ActivityRecordDescriptor.of(ApplicationSurvey.class, "survey").namingOnly()
+                .name(ApplicationSurvey::getTemplateName)
+                .context(survey -> names.application(survey.getApplicationId()))
                 .build();
     }
 

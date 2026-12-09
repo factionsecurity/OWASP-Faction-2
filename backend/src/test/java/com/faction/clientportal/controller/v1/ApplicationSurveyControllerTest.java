@@ -1,0 +1,218 @@
+package com.faction.clientportal.controller.v1;
+
+import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.model.*;
+import com.faction.clientportal.repository.*;
+import com.faction.clientportal.service.JwtService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class ApplicationSurveyControllerTest extends TestContainersConfig {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private SurveyTemplateRepository surveyTemplateRepository;
+    @Autowired private ApplicationSurveyRepository applicationSurveyRepository;
+    @Autowired private AssessmentSurveyRequestRepository requestRepository;
+    @Autowired private ApplicationRepository applicationRepository;
+    @Autowired private AssessmentRepository assessmentRepository;
+    @Autowired private UserRepository userRepository;
+    @Autowired private JwtService jwtService;
+
+    private String adminToken;
+    private String ownerToken;
+    private String staffToken;
+    private String unassignedStaffToken;
+    private String noPermToken;
+    private Application app;
+    private Application otherApp;
+    private Assessment assessment;
+    private SurveyTemplate template;
+    private ApplicationSurvey survey;
+    private AssessmentSurveyRequest request;
+
+    @BeforeEach
+    void setUp() {
+        requestRepository.deleteAll();
+        applicationSurveyRepository.deleteAll();
+        assessmentRepository.deleteAll();
+        applicationRepository.deleteAll();
+        surveyTemplateRepository.deleteAll();
+        userRepository.deleteAll();
+
+        User admin = saveUser("admin", true, List.of());
+        User owner = saveUser("owner", false, List.of());
+        User staff = saveUser("staff", true, List.of());
+        User unassigned = saveUser("unassigned", true, List.of());
+        adminToken = token(admin, "super_admin");
+        ownerToken = token(owner, "survey:complete");
+        staffToken = token(staff, "assessments:edit:self", "assessments:read:self");
+        unassignedStaffToken = token(unassigned, "assessments:edit:self", "assessments:read:self");
+        noPermToken = token(admin, "assessments:read:team");
+
+        app = saveApp("App One");
+        otherApp = saveApp("App Two");
+        assessment = saveAssessment("Assessment One", app.getId(), List.of(staff.getId()));
+        template = saveTemplate("Security Survey");
+        survey = saveSurvey(app, template);
+        request = requestRepository.save(AssessmentSurveyRequest.builder()
+                .assessmentId(assessment.getId()).applicationSurveyId(survey.getId())
+                .requestedBy("admin").requestedAt(Instant.now()).build());
+    }
+
+    private ApplicationSurvey saveSurvey(Application application, SurveyTemplate t) {
+        return applicationSurveyRepository.save(ApplicationSurvey.builder()
+                .applicationId(application.getId()).templateId(t.getId()).templateName(t.getName())
+                .status(SurveyStatus.INCOMPLETE)
+                .responses(List.of(SurveyResponse.builder().questionId("q1").questionText("Do you use MFA?")
+                        .fieldType(SurveyFieldType.YES_NO).order(0).build()))
+                .createdBy("admin").lastUpdatedBy("admin")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+    }
+
+    private String surveyUrl(Application a, ApplicationSurvey s) {
+        return "/api/v1/applications/" + a.getId() + "/surveys/" + s.getId();
+    }
+
+    private static final String ANSWER_AND_COMPLETE =
+            "{\"responses\":[{\"questionId\":\"q1\",\"answer\":\"Yes\",\"order\":0}],\"complete\":true}";
+
+    @Test
+    void listForApplication_returnsEverySurvey() throws Exception {
+        saveSurvey(app, saveTemplate("Architecture Review"));
+
+        mockMvc.perform(get("/api/v1/applications/" + app.getId() + "/surveys")
+                        .header("Authorization", "Bearer " + noPermToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].responses").doesNotExist())
+                .andExpect(jsonPath("$.data[1].responses").doesNotExist());
+    }
+
+    @Test
+    void getSurvey_includesResponses() throws Exception {
+        mockMvc.perform(get(surveyUrl(app, survey)).header("Authorization", "Bearer " + noPermToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(survey.getId()))
+                .andExpect(jsonPath("$.data.responses", hasSize(1)));
+    }
+
+    @Test
+    void ownerCompletes_confirmsOpenRequest() throws Exception {
+        mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETE"))
+                .andExpect(jsonPath("$.data.completedBy").value("owner"))
+                .andExpect(jsonPath("$.data.responses[0].answer").value("Yes"));
+
+        AssessmentSurveyRequest confirmed = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(confirmed.getConfirmedBy()).isEqualTo("owner");
+        assertThat(confirmed.getConfirmedAt()).isNotNull();
+    }
+
+    @Test
+    void staffWithoutOpenRequest_canReadButNotEdit() throws Exception {
+        mockMvc.perform(get(surveyUrl(app, survey)).header("Authorization", "Bearer " + unassignedStaffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canEdit").value(false));
+
+        mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + unassignedStaffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void staffAssignedToRequestingAssessment_canEdit() throws Exception {
+        mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"responses\":[{\"questionId\":\"q1\",\"answer\":\"No\",\"order\":0}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.responses[0].answer").value("No"));
+    }
+
+    @Test
+    void updateSurvey_withoutPermission_403() throws Exception {
+        mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + noPermToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deleteSurvey_withApplicationEdit_removesSurveyAndRequests() throws Exception {
+        mockMvc.perform(delete(surveyUrl(app, survey)).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+
+        assertThat(applicationSurveyRepository.findById(survey.getId())).isEmpty();
+        assertThat(requestRepository.findById(request.getId())).isEmpty();
+    }
+
+    @Test
+    void deleteSurvey_withoutApplicationEdit_403() throws Exception {
+        mockMvc.perform(delete(surveyUrl(app, survey)).header("Authorization", "Bearer " + noPermToken))
+                .andExpect(status().isForbidden());
+        assertThat(applicationSurveyRepository.findById(survey.getId())).isPresent();
+    }
+
+    @Test
+    void surveyOfAnotherApplication_404() throws Exception {
+        mockMvc.perform(get(surveyUrl(otherApp, survey)).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put(surveyUrl(otherApp, survey)).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete(surveyUrl(otherApp, survey)).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+    }
+
+    private User saveUser(String username, boolean internal, List<String> assessorOf) {
+        return userRepository.save(User.builder()
+                .username(username).email(username + "@test.com").password("n/a")
+                .firstName(username).lastName("User").loginOption(LoginOption.NATIVE)
+                .isInternal(internal).createdAt(LocalDateTime.now()).failedLoginAttempts(0).build());
+    }
+
+    private String token(User user, String... authorities) {
+        return jwtService.generateToken(user.getUsername(),
+                java.util.Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList());
+    }
+
+    private SurveyTemplate saveTemplate(String name) {
+        return surveyTemplateRepository.save(SurveyTemplate.builder()
+                .name(name)
+                .questions(List.of(SurveyTemplateQuestion.builder().id("q1").text("Do you use MFA?")
+                        .fieldType(SurveyFieldType.YES_NO).order(0).build()))
+                .active(true).createdBy("admin").lastUpdatedBy("admin")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+    }
+
+    private Application saveApp(String name) {
+        return applicationRepository.save(Application.builder()
+                .name(name).description("test app")
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
+    }
+
+    private Assessment saveAssessment(String name, String appId, List<String> assessorIds) {
+        return assessmentRepository.save(Assessment.builder()
+                .name(name).applicationId(appId).assessmentTypeId("type-1").status("Testing")
+                .assessorIds(assessorIds).createdAt(LocalDateTime.now()).build());
+    }
+}

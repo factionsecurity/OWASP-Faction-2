@@ -8,7 +8,7 @@ import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.AssessmentChecklistRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
 import com.faction.clientportal.repository.AssessmentSearchCriteria;
-import com.faction.clientportal.repository.AssessmentSurveyRepository;
+import com.faction.clientportal.repository.AssessmentSurveyRequestRepository;
 import com.faction.clientportal.repository.AssessmentTypeRepository;
 import com.faction.clientportal.repository.CampaignRepository;
 import com.faction.clientportal.repository.ChecklistTemplateRepository;
@@ -54,7 +54,7 @@ public class AssessmentService {
     private final InlineImageService inlineImageService;
     private final VulnerabilityRepository vulnerabilityRepository;
     private final AssessmentChecklistRepository assessmentChecklistRepository;
-    private final AssessmentSurveyRepository assessmentSurveyRepository;
+    private final AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
     private final ChecklistTemplateRepository checklistTemplateRepository;
     private final NotebookService notebookService;
     private final NotificationService notificationService;
@@ -1094,7 +1094,7 @@ public class AssessmentService {
         // "Open surveys" lives in another table, so resolve it to assessment ids the query can
         // intersect with. An empty result means nothing matches — not "no filter".
         var openSurveyIds = Boolean.TRUE.equals(openSurveysOnly)
-                ? assessmentSurveyRepository.findAssessmentIdsWithStatusNot(SurveyStatus.COMPLETE)
+                ? assessmentSurveyRequestRepository.findAssessmentIdsWithOpenRequests()
                 : null;
 
         var criteria = AssessmentSearchCriteria.builder()

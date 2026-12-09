@@ -5,7 +5,8 @@ import com.faction.clientportal.dto.CreateAssessmentRequest;
 import com.faction.clientportal.dto.UpdateAssessmentRequest;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.Assessment;
-import com.faction.clientportal.model.AssessmentSurvey;
+import com.faction.clientportal.model.ApplicationSurvey;
+import com.faction.clientportal.model.AssessmentSurveyRequest;
 import com.faction.clientportal.model.AssessmentType;
 import com.faction.clientportal.model.SurveyStatus;
 import com.faction.clientportal.model.LoginOption;
@@ -52,7 +53,9 @@ class AssessmentControllerTest extends TestContainersConfig {
     private AssessmentRepository assessmentRepository;
 
     @Autowired
-    private com.faction.clientportal.repository.AssessmentSurveyRepository assessmentSurveyRepository;
+    private com.faction.clientportal.repository.AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
+    @Autowired
+    private com.faction.clientportal.repository.ApplicationSurveyRepository applicationSurveyRepository;
 
     @Autowired
     private ApplicationRepository applicationRepository;
@@ -88,7 +91,8 @@ class AssessmentControllerTest extends TestContainersConfig {
 
     @BeforeEach
     void setUp() {
-        assessmentSurveyRepository.deleteAll();
+        assessmentSurveyRequestRepository.deleteAll();
+        applicationSurveyRepository.deleteAll();
         assessmentRepository.deleteAll();
         reportTemplateRepository.deleteAll();
         assessmentTypeRepository.deleteAll();
@@ -817,21 +821,17 @@ class AssessmentControllerTest extends TestContainersConfig {
     }
 
     @Test
-    void testSearchAssessments_OpenSurveysOnly() throws Exception {
+    void openSurveysFilter_onlyAssessmentsWithUnconfirmedRequests() throws Exception {
         Assessment withOpen = createTestAssessment("Has Open Survey", "Testing");
         Assessment allDone = createTestAssessment("Surveys Finished", "Testing");
         createTestAssessment("No Surveys", "Testing");
 
-        assessmentSurveyRepository.save(AssessmentSurvey.builder()
-                .assessmentId(withOpen.getId()).templateName("Scoping")
-                .status(SurveyStatus.INCOMPLETE).build());
-        // A second, finished survey on the same assessment must not cancel the open one out.
-        assessmentSurveyRepository.save(AssessmentSurvey.builder()
-                .assessmentId(withOpen.getId()).templateName("Kickoff")
-                .status(SurveyStatus.COMPLETE).build());
-        assessmentSurveyRepository.save(AssessmentSurvey.builder()
-                .assessmentId(allDone.getId()).templateName("Scoping")
-                .status(SurveyStatus.COMPLETE).build());
+        ApplicationSurvey scoping = surveyFor("Scoping");
+        ApplicationSurvey kickoff = surveyFor("Kickoff");
+        request(withOpen, scoping, false);
+        // A second, confirmed request on the same assessment must not cancel the open one out.
+        request(withOpen, kickoff, true);
+        request(allDone, scoping, true);
 
         mockMvc.perform(get("/api/v1/assessments")
                         .header("Authorization", "Bearer " + jwtToken)
@@ -864,12 +864,9 @@ class AssessmentControllerTest extends TestContainersConfig {
     void testSearchAssessments_StatusAndOpenSurveyFiltersCombine() throws Exception {
         Assessment running = createTestAssessment("Running With Survey", "Testing");
         Assessment drafted = createTestAssessment("Draft With Survey", "New");
-        assessmentSurveyRepository.save(AssessmentSurvey.builder()
-                .assessmentId(running.getId()).templateName("Scoping")
-                .status(SurveyStatus.INCOMPLETE).build());
-        assessmentSurveyRepository.save(AssessmentSurvey.builder()
-                .assessmentId(drafted.getId()).templateName("Scoping")
-                .status(SurveyStatus.INCOMPLETE).build());
+        ApplicationSurvey scoping = surveyFor("Scoping");
+        request(running, scoping, false);
+        request(drafted, scoping, false);
 
         mockMvc.perform(get("/api/v1/assessments")
                         .header("Authorization", "Bearer " + jwtToken)
@@ -881,6 +878,19 @@ class AssessmentControllerTest extends TestContainersConfig {
     }
 
     // Helper methods
+    private ApplicationSurvey surveyFor(String templateName) {
+        return applicationSurveyRepository.findByApplicationIdAndTemplateId(testApplication.getId(), templateName)
+                .orElseGet(() -> applicationSurveyRepository.save(ApplicationSurvey.builder()
+                        .applicationId(testApplication.getId()).templateId(templateName).templateName(templateName)
+                        .status(SurveyStatus.INCOMPLETE).build()));
+    }
+
+    private void request(Assessment assessment, ApplicationSurvey survey, boolean confirmed) {
+        assessmentSurveyRequestRepository.save(AssessmentSurveyRequest.builder()
+                .assessmentId(assessment.getId()).applicationSurveyId(survey.getId())
+                .confirmedAt(confirmed ? java.time.Instant.now() : null).build());
+    }
+
     // ── Assessor availability ────────────────────────────────────────────────────
 
     /** A booked assessment across the given window, assigned to the given assessors. */
