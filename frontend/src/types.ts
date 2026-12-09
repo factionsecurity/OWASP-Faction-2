@@ -1451,6 +1451,15 @@ export interface Vulnerability {
   exceptionState?: string;
   exceptionExpiryDate?: string;
   exceptionJustification?: string;
+  /** Accepted with no expiry date; never combined with exceptionExpiryDate. */
+  exceptionNoExpiry?: boolean;
+  /** Username of the App Owner whose risk acceptance request is (or was last) recorded. */
+  exceptionRequestedBy?: string;
+  /** Requester's display name, falling back to the username. */
+  exceptionRequestedByName?: string;
+  exceptionRequestedAt?: string;
+  /** An App Owner's risk acceptance request awaits the security team's decision. */
+  riskAcceptancePending?: boolean;
   exceptionFiles?: AssessmentFile[];
   assessmentId: string;
   vulnerabilityCategoryId?: string;
@@ -1541,6 +1550,22 @@ export interface UpdateVulnerabilityExceptionRequest {
   exceptionState?: string;
   exceptionExpiryDate?: string;
   exceptionJustification?: string;
+  /** Accepted with no expiry date; cannot be combined with exceptionExpiryDate. */
+  exceptionNoExpiry?: boolean;
+}
+
+/** An App Owner's risk acceptance request: justification plus exactly one of expiryDate / noExpiry. */
+export interface RiskAcceptanceRequest {
+  justification: string;
+  expiryDate?: string | null;
+  noExpiry?: boolean;
+}
+
+/** Approve overrides (all optional) or a direct accept (justification and one expiry choice required). */
+export interface RiskAcceptanceDecisionRequest {
+  justification?: string;
+  expiryDate?: string | null;
+  noExpiry?: boolean;
 }
 
 // Checklist Types
@@ -1915,6 +1940,13 @@ export interface RemediationQueueRow {
   lastRetestStatus?: 'PASSED' | 'FAILED';
   /** Vuln rows: when that same last retest completed (its closed date, else its last update). */
   lastRetestDate?: string;
+  /** Vuln rows: an App Owner's risk acceptance request awaits a decision. */
+  riskAcceptancePending?: boolean;
+  exceptionRequestedBy?: string;
+  exceptionRequestedByName?: string;
+  exceptionRequestedAt?: string;
+  proposedExpiryDate?: string;
+  proposedNoExpiry?: boolean;
 }
 
 /**
@@ -1926,6 +1958,8 @@ export interface RemediationQueueSummary {
   total: number;
   pastDue: number;
   dueSoon: number;
+  /** Findings with a pending risk acceptance request, past due or not. */
+  riskAcceptanceRequested: number;
   retestRequested: number;
   retestScheduled: number;
   retestInProgress: number;

@@ -86,6 +86,8 @@ export default function AppOwnerDashboard() {
 
   const [selectedVuln, setSelectedVuln] = useState<Vulnerability | null>(null);
   const [selectedAssessment, setSelectedAssessment] = useState<Assessment | null>(null);
+  // Bumped when the drawer changes a finding (e.g. a risk acceptance request) so the table refetches.
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Fetched once: the next assessment (not a vulnerability aggregate, so the findings filters
   // below don't apply to it) and the status list the filter offers.
@@ -152,7 +154,7 @@ export default function AppOwnerDashboard() {
       .finally(() => { if (!cancelled) setTableLoading(false); });
     return () => { cancelled = true; };
   }, [pagination.page, pagination.pageSize, sort, search, filterSeverity, filterApplicationId,
-      filterStatuses]);
+      filterStatuses, reloadKey]);
 
   const searchApps = async (query: string) => {
     setAppLoading(true);
@@ -397,6 +399,7 @@ export default function AppOwnerDashboard() {
           assessment={selectedAssessment}
           onClose={() => { setSelectedVuln(null); setSelectedAssessment(null); }}
           showException
+          onVulnUpdate={updated => { setSelectedVuln(updated); setReloadKey(k => k + 1); }}
         />
       )}
     </Page>

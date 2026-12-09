@@ -140,6 +140,7 @@ export const permissions = {
       'vulnerabilities:read:team',
       'vulnerabilities:retest:org',
       'vulnerabilities:retest:owned',
+      'vulnerabilities:accept-risk:owned',
     ]),
 
   // Users
@@ -360,6 +361,11 @@ export const permissions = {
     && !hasAnyPermission(authorities, [
       'super_admin', 'vulnerabilities:create:all', 'vulnerabilities:create:team', 'vulnerabilities:create:assessment',
     ]),
+
+  // App Owners asking the security team to accept a finding's risk. The server additionally
+  // requires a WRITE assignment on the application and is the authority on that.
+  canRequestRiskAcceptance: (authorities: string[]): boolean =>
+    hasAnyPermission(authorities, ['vulnerabilities:accept-risk:owned']),
 };
 
 /**

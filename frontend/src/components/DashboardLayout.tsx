@@ -528,7 +528,8 @@ function DashboardChrome({ children }: DashboardLayoutProps) {
       case 'retest alerts':
         return authorities.some((auth: string) =>
           auth === 'vulnerabilities:read:all' || auth === 'vulnerabilities:read:team' ||
-          auth === 'vulnerabilities:retest:org' || auth === 'vulnerabilities:retest:owned'
+          auth === 'vulnerabilities:retest:org' || auth === 'vulnerabilities:retest:owned' ||
+          auth === 'vulnerabilities:accept-risk:owned'
         );
 
       // Matches canViewRetests (the route gate) and the queue-count fetcher above, so the item,

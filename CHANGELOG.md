@@ -13,6 +13,17 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 ## [Unreleased]
 
 ### Added
+- App Owners can ask the security team to accept the risk of a finding. From
+  the vulnerability panel they give a justification, an expiry date or No
+  expiry, and supporting files; the finding stays open, and its SLA keeps
+  running, until an internal editor approves (optionally adjusting the
+  justification and expiry) or rejects it with a reason. The requester can
+  withdraw a pending request. Internal editors can also accept a finding's risk
+  directly. Requests show under a new Risk Acceptance Requested badge on the
+  Remediation page, and exceptions can now be marked No expiry. App Owners can
+  only request on applications they have write access to. The feature is off
+  until an admin adds **Request risk acceptance on owned applications** to the
+  App Owner role.
 - The installer now starts Faction and, once the first start finishes, replaces
   the passwords of the built-in `admin` and `pentest` accounts with random ones,
   which it prints once. Installs no longer run with the published `admin123`.

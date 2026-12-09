@@ -37,13 +37,14 @@ export type RemediationAlertKind = 'VULNERABILITY' | 'RETEST';
 // Stat badges above the table, in display order. Each (except Total) toggles a server-side bucket;
 // `count` picks the matching figure out of the summary response.
 const EMPTY_SUMMARY: RemediationQueueSummary = {
-  total: 0, pastDue: 0, dueSoon: 0, retestRequested: 0, retestScheduled: 0, retestInProgress: 0,
+  total: 0, pastDue: 0, dueSoon: 0, riskAcceptanceRequested: 0, retestRequested: 0, retestScheduled: 0, retestInProgress: 0,
 };
 type BucketBadge = { bucket: string; label: string; color: string; count: keyof RemediationQueueSummary };
 const BUCKET_BADGES: Record<RemediationAlertKind, BucketBadge[]> = {
   VULNERABILITY: [
     { bucket: 'PAST_DUE', label: 'Past Due', color: '#ef4444', count: 'pastDue' },
     { bucket: 'DUE_SOON', label: 'Due Soon', color: '#f59e0b', count: 'dueSoon' },
+    { bucket: 'RISK_ACCEPTANCE_REQUESTED', label: 'Risk Acceptance Requested', color: '#14b8a6', count: 'riskAcceptanceRequested' },
   ],
   RETEST: [
     { bucket: 'RETEST_REQUESTED', label: 'Requested', color: '#8b5cf6', count: 'retestRequested' },
@@ -477,6 +478,14 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
           <span className="cell-truncate cell-truncate--wide" style={{ fontWeight: 500 }} title={displayName(r)}>{displayName(r)}</span>
           {isUrgent(r) && <span className="remediation-badge remediation-badge--urgent">URGENT</span>}
           {r.warning && !isUrgent(r) && <span className="remediation-badge remediation-badge--warning">WARNING</span>}
+          {r.type === 'VULNERABILITY' && r.riskAcceptancePending && (
+            <span className="remediation-badge remediation-badge--risk"
+              title={`Requested by ${r.exceptionRequestedByName || r.exceptionRequestedBy || 'an App Owner'}`
+                + (r.exceptionRequestedAt ? ` on ${fmt(r.exceptionRequestedAt)}` : '')
+                + `. Proposed expiry: ${r.proposedNoExpiry ? 'No expiry' : r.proposedExpiryDate ? fmt(r.proposedExpiryDate) : '—'}.`}>
+              Risk acceptance requested
+            </span>
+          )}
         </span>
       ),
     },

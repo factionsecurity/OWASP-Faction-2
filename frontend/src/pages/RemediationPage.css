@@ -49,6 +49,17 @@
   color: #c2410c;
 }
 
+.remediation-badge--risk {
+  background-color: rgba(20, 184, 166, 0.15);
+  color: #14b8a6;
+  border: 1px solid rgba(20, 184, 166, 0.3);
+}
+
+[data-theme="light"] .remediation-badge--risk {
+  background-color: rgba(20, 184, 166, 0.2);
+  color: #0f766e;
+}
+
 .remediation-actions {
   display: flex;
   gap: 0.35rem;
