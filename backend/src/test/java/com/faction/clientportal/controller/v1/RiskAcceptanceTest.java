@@ -243,6 +243,30 @@ class RiskAcceptanceTest extends TestContainersConfig {
     }
 
     @Test
+    void request_onExceptionStatusWithUnapprovedApproval_is400_andLeavesFieldsUnchanged() throws Exception {
+        assignToApp(app1, "WRITE");
+        Vulnerability v = reload(vuln1);
+        v.setStatus("Exception");
+        v.setExceptionApproval("Open");
+        v.setExceptionJustification("existing");
+        vulnerabilityRepository.save(v);
+
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("This finding is already an exception"));
+
+        Vulnerability after = reload(vuln1);
+        assertThat(after.getStatus()).isEqualTo("Exception");
+        assertThat(after.getExceptionApproval()).isEqualTo("Open");
+        assertThat(after.getExceptionJustification()).isEqualTo("existing");
+        assertThat(after.getExceptionNoExpiry()).isFalse();
+        assertThat(after.getExceptionRequestedBy()).isNull();
+        assertThat(after.getExceptionRequestedAt()).isNull();
+        assertThat(after.getExceptionBeforeRequest()).isNull();
+        assertThat(systemComments(after)).isEmpty();
+    }
+
+    @Test
     void request_onUnopenedOrClosedFinding_is400() throws Exception {
         assignToApp(app1, "WRITE");
         Vulnerability v = reload(vuln1);

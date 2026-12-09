@@ -51,6 +51,7 @@ public class RiskAcceptanceService {
     static final String ALREADY_APPROVED = "This finding already has an approved exception";
     static final String ALREADY_PENDING = "A risk acceptance request is already pending";
     static final String NOT_PENDING = "There is no pending risk acceptance request";
+    static final String ALREADY_EXCEPTION = "This finding is already an exception";
     static final String NOT_OPEN = "Risk acceptance can only be requested on an open finding";
     static final String NEED_WRITE = "You need write access to this application to request risk acceptance";
 
@@ -83,6 +84,11 @@ public class RiskAcceptanceService {
         }
         boolean noExpiry = requireOneExpiryChoice(req.getExpiryDate(), req.getNoExpiry());
         checkCanBeAccepted(vuln);
+        // Any Exception status, whatever the approval: the pending rule excludes Exception, so a
+        // request here would be invisible and could never be withdrawn or decided.
+        if (STATUS_EXCEPTION.equals(vuln.getStatus())) {
+            throw new IllegalArgumentException(ALREADY_EXCEPTION);
+        }
         if (RiskAcceptanceRules.riskAcceptancePending(vuln)) {
             throw new IllegalArgumentException(ALREADY_PENDING);
         }
