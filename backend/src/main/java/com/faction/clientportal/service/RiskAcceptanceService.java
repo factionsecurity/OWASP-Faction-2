@@ -238,20 +238,31 @@ public class RiskAcceptanceService {
      * @return whether a request was pending and has been ended
      */
     public boolean endPendingRequest(Vulnerability vuln, String username, String why) {
+        return endPendingRequest(vuln, username, why, true);
+    }
+
+    /**
+     * As {@link #endPendingRequest(Vulnerability, String, String)}; with {@code restorePrevious}
+     * false the finding's current exception values are kept and the snapshot is just discarded
+     * (used when an edit has already written the values that should win).
+     */
+    public boolean endPendingRequest(Vulnerability vuln, String username, String why, boolean restorePrevious) {
         if (!RiskAcceptanceRules.riskAcceptancePending(vuln)) {
             return false;
         }
-        ExceptionSnapshot before = vuln.getExceptionBeforeRequest();
-        if (before == null) {
-            before = new ExceptionSnapshot();
+        if (restorePrevious) {
+            ExceptionSnapshot before = vuln.getExceptionBeforeRequest();
+            if (before == null) {
+                before = new ExceptionSnapshot();
+            }
+            vuln.setExceptionNumber(before.getExceptionNumber());
+            vuln.setExceptionStartDate(before.getExceptionStartDate());
+            vuln.setExceptionApproval(before.getExceptionApproval());
+            vuln.setExceptionState(before.getExceptionState());
+            vuln.setExceptionExpiryDate(before.getExceptionExpiryDate());
+            vuln.setExceptionJustification(before.getExceptionJustification());
+            vuln.setExceptionNoExpiry(Boolean.TRUE.equals(before.getExceptionNoExpiry()));
         }
-        vuln.setExceptionNumber(before.getExceptionNumber());
-        vuln.setExceptionStartDate(before.getExceptionStartDate());
-        vuln.setExceptionApproval(before.getExceptionApproval());
-        vuln.setExceptionState(before.getExceptionState());
-        vuln.setExceptionExpiryDate(before.getExceptionExpiryDate());
-        vuln.setExceptionJustification(before.getExceptionJustification());
-        vuln.setExceptionNoExpiry(Boolean.TRUE.equals(before.getExceptionNoExpiry()));
         clearRequest(vuln);
         appendSystemComment(vuln, username, resolveDisplayName(username),
                 "**Risk acceptance request ended**: " + why);

@@ -518,6 +518,119 @@ class RiskAcceptanceTest extends TestContainersConfig {
         assertThat(v.getExceptionBeforeRequest()).isNull();
     }
 
+    // ── Request ends when the finding changes another way ───────────────────
+
+    private void requestAsOwner() throws Exception {
+        assignToApp(app1, "WRITE");
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(reload(vuln1))).isTrue();
+    }
+
+    private void assertRequestEnded(String reasonFragment) {
+        Vulnerability v = reload(vuln1);
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(v)).isFalse();
+        assertThat(v.getExceptionRequestedBy()).isNull();
+        assertThat(v.getExceptionBeforeRequest()).isNull();
+        assertThat(systemComments(v)).anySatisfy(c -> assertThat(c.getContent())
+                .contains("Risk acceptance request ended").contains(reasonFragment));
+    }
+
+    @Test
+    void closingFinding_endsPendingRequest() throws Exception {
+        requestAsOwner();
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"Closed\"}"))
+                .andExpect(status().isOk());
+        assertRequestEnded("closed by");
+
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"Open\"}"))
+                .andExpect(status().isOk());
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(reload(vuln1))).isFalse();
+    }
+
+    @Test
+    void passedRetest_endsPendingRequest() throws Exception {
+        requestAsOwner();
+        String created = mockMvc.perform(post("/api/v1/assessments/" + assessment1.getId() + "/retests")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vulnerabilityId\":\"" + vuln1.getId() + "\","
+                                + "\"scheduledStartDate\":\"2026-04-01T09:00:00\","
+                                + "\"scheduledEndDate\":\"2026-04-05T17:00:00\","
+                                + "\"assignedAssessorIds\":[\"" + userRepository.findByUsername("ra-admin")
+                                        .orElseThrow().getId() + "\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String retestId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(created).at("/data/id").asText();
+        // scheduling alone does not decide the request
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(reload(vuln1))).isTrue();
+
+        mockMvc.perform(post("/api/v1/retests/" + retestId + "/complete")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"result\":\"PASS\",\"comment\":\"fixed\"}"))
+                .andExpect(status().isOk());
+        assertRequestEnded("passed retest");
+    }
+
+    @Test
+    void staffPatchChangingApproval_endsRequest_patchValuesWin() throws Exception {
+        requestAsOwner();
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/exception")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"exceptionApproval\":\"Approved\",\"exceptionNumber\":\"EX-9\"}"))
+                .andExpect(status().isOk());
+        Vulnerability v = reload(vuln1);
+        assertThat(v.getExceptionNumber()).isEqualTo("EX-9");
+        assertThat(v.getExceptionApproval()).isEqualTo("Approved");
+        assertRequestEnded("edited by");
+    }
+
+    @Test
+    void staffPatchKeepingRequested_leavesRequestPending() throws Exception {
+        requestAsOwner();
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/exception")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"exceptionApproval\":\"Requested\",\"exceptionNumber\":\"EX-10\","
+                                + "\"exceptionNoExpiry\":true}"))
+                .andExpect(status().isOk());
+        Vulnerability v = reload(vuln1);
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(v)).isTrue();
+        assertThat(v.getExceptionBeforeRequest()).isNotNull();
+    }
+
+    @Test
+    void pastDueJob_keepsPendingRequest() throws Exception {
+        openedLongAgo(vuln1);
+        requestAsOwner();
+        Vulnerability due = reload(vuln1);
+        due.setDueAt(LocalDateTime.now().minusDays(1));
+        vulnerabilityRepository.save(due);
+
+        pastDueJob.markPastDueVulnerabilities();
+
+        Vulnerability after = reload(vuln1);
+        assertThat(after.getStatus()).isEqualTo("Past Due");
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(after)).isTrue();
+    }
+
+    @Test
+    void deletedFinding_requestCleared() throws Exception {
+        requestAsOwner();
+        mockMvc.perform(delete(base(assessment1, vuln1))
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().is2xxSuccessful());
+        Vulnerability v = reload(vuln1);
+        assertThat(v.getDeletedAt()).isNotNull();
+        assertThat(v.getExceptionRequestedBy()).isNull();
+    }
+
     // ── Exception files ─────────────────────────────────────────────────────
 
     @Test
