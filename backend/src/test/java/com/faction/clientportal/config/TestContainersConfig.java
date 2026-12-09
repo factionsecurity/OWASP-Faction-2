@@ -34,9 +34,11 @@ public abstract class TestContainersConfig {
             .withPassword("admin123")
             .withDatabaseName("testdb")
             // Every cached Spring context keeps its own Hikari pool (10 connections) open for the whole
-            // run, and each distinct @MockitoBean/property combination is another context. Postgres's
-            // default of 100 is exhausted around the tenth ("too many clients already" while the next
-            // context starts). The command replaces the container's default, so keep its fsync=off.
+            // run, and each distinct @MockBean/@AutoConfigureMockMvc combination is another context.
+            // The suite sits at about 94 of Postgres's 97 usable connections by default (11 contexts
+            // cached; measured with pg_stat_activity), so any new context variant starts to fail with
+            // "too many clients already" while it loads. The command replaces the container's default,
+            // so keep its fsync=off.
             .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=500");
         postgresqlContainer.start();
 
