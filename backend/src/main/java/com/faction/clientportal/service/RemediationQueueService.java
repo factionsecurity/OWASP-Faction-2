@@ -7,6 +7,7 @@ import com.faction.clientportal.model.Retest;
 import com.faction.clientportal.model.VulnerabilitySeverity;
 import com.faction.clientportal.repository.RemediationQueueCriteria;
 import com.faction.clientportal.repository.RetestRepository;
+import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.faction.clientportal.repository.VulnerabilityRepositoryCustom.RemediationDueRow;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +46,7 @@ public class RemediationQueueService {
     private final VulnerabilityRepository vulnerabilityRepository;
     private final RetestRepository retestRepository;
     private final VulnerabilityScopeResolver scopeResolver;
+    private final UserRepository userRepository;
 
     /**
      * The nav badge number for this caller: the rows of their queue, scoped exactly as {@link #list}
@@ -96,11 +98,12 @@ public class RemediationQueueService {
         java.util.Map<String, Long> counts = vulnerabilityRepository.countRemediationBuckets(criteria);
         long pastDue = counts.getOrDefault("PAST_DUE", 0L);
         long dueSoon = counts.getOrDefault("DUE_SOON", 0L);
+        long riskAcceptance = counts.getOrDefault("RISK_ACCEPTANCE_REQUESTED", 0L);
         long requested = counts.getOrDefault("RETEST_REQUESTED", 0L);
         long scheduled = counts.getOrDefault("RETEST_SCHEDULED", 0L);
         long inProgress = counts.getOrDefault("RETEST_IN_PROGRESS", 0L);
-        return new RemediationQueueSummaryDto(pastDue + dueSoon + requested + scheduled + inProgress,
-                pastDue, dueSoon, requested, scheduled, inProgress);
+        return new RemediationQueueSummaryDto(pastDue + dueSoon + riskAcceptance + requested + scheduled + inProgress,
+                pastDue, dueSoon, riskAcceptance, requested, scheduled, inProgress);
     }
 
     /**
@@ -186,7 +189,8 @@ public class RemediationQueueService {
         StringBuilder csv = new StringBuilder();
         csv.append("Type,Vulnerability,Severity,Status,Application,Organization,Due Date,")
            .append("Scheduled Start,Scheduled End,Retest Status,Last Retest,Last Retest Date,")
-           .append("Completed Date,Result,Completed By\n");
+           .append("Completed Date,Result,Completed By,")
+           .append("Risk Acceptance Requested By,Requested At,Proposed Expiry\n");
 
         for (RemediationRowDto row : rows) {
             Retest retest = "RETEST".equals(row.getType()) ? retestsById.get(row.getId()) : null;
@@ -204,7 +208,13 @@ public class RemediationQueueService {
             csv.append(escapeCsv(formatTimestamp(row.getLastRetestDate()))).append(",");
             csv.append(escapeCsv(retest != null ? formatTimestamp(retest.getClosedDate()) : "")).append(",");
             csv.append(escapeCsv(retest != null ? retest.getResult() : "")).append(",");
-            csv.append(escapeCsv(retest != null ? retest.getCompletedBy() : "")).append("\n");
+            csv.append(escapeCsv(retest != null ? retest.getCompletedBy() : "")).append(",");
+            csv.append(escapeCsv(row.isRiskAcceptancePending() ? row.getExceptionRequestedByName() : "")).append(",");
+            csv.append(escapeCsv(row.isRiskAcceptancePending() ? formatTimestamp(row.getExceptionRequestedAt()) : ""))
+               .append(",");
+            csv.append(escapeCsv(!row.isRiskAcceptancePending() ? ""
+                    : row.isProposedNoExpiry() ? "No expiry" : formatTimestamp(row.getProposedExpiryDate())))
+               .append("\n");
         }
         return csv.toString();
     }
@@ -281,7 +291,26 @@ public class RemediationQueueService {
         return cleaned.isEmpty() ? null : cleaned;
     }
 
+    /** Display names ("First Last", else the username) of the requesters on this page, in one lookup. */
+    private Map<String, String> requesterNames(List<RemediationDueRow> rows) {
+        Set<String> usernames = rows.stream()
+                .map(RemediationDueRow::exceptionRequestedBy)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+        if (usernames.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> names = new HashMap<>();
+        for (var u : userRepository.findByUsernameIn(usernames)) {
+            String name = ((u.getFirstName() != null ? u.getFirstName() : "") + " "
+                    + (u.getLastName() != null ? u.getLastName() : "")).trim();
+            names.put(u.getUsername(), name.isEmpty() ? u.getUsername() : name);
+        }
+        return names;
+    }
+
     private List<RemediationRowDto> toDtos(List<RemediationDueRow> rows) {
+        Map<String, String> requesterNames = requesterNames(rows);
         return rows.stream().map(r -> {
             boolean isVuln = "VULNERABILITY".equals(r.rowType());
             return RemediationRowDto.builder()
@@ -308,6 +337,14 @@ public class RemediationQueueService {
                     .retestStatus(isVuln ? null : r.retestStatus())
                     .lastRetestStatus(isVuln ? r.lastRetestStatus() : null)
                     .lastRetestDate(isVuln ? r.lastRetestDate() : null)
+                    // Requester details only describe a request that is still awaiting a decision.
+                    .riskAcceptancePending(r.riskAcceptancePending())
+                    .exceptionRequestedBy(r.riskAcceptancePending() ? r.exceptionRequestedBy() : null)
+                    .exceptionRequestedByName(!r.riskAcceptancePending() || r.exceptionRequestedBy() == null ? null
+                            : requesterNames.getOrDefault(r.exceptionRequestedBy(), r.exceptionRequestedBy()))
+                    .exceptionRequestedAt(r.riskAcceptancePending() ? r.exceptionRequestedAt() : null)
+                    .proposedExpiryDate(r.riskAcceptancePending() ? r.proposedExpiryDate() : null)
+                    .proposedNoExpiry(r.riskAcceptancePending() && r.proposedNoExpiry())
                     .build();
         }).toList();
     }

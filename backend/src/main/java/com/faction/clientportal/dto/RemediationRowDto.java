@@ -42,4 +42,10 @@ public class RemediationRowDto {
     private String retestStatus;        // retest rows only
     private String lastRetestStatus;    // vuln rows only: "PASSED" | "FAILED"
     private LocalDateTime lastRetestDate; // vuln rows only: when that last retest completed
+    private boolean riskAcceptancePending;   // vuln rows only: an app owner's request awaits a decision
+    private String exceptionRequestedBy;     // requester's username
+    private String exceptionRequestedByName; // requester's display name, falling back to the username
+    private LocalDateTime exceptionRequestedAt;
+    private LocalDateTime proposedExpiryDate;
+    private boolean proposedNoExpiry;
 }

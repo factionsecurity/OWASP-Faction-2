@@ -12,11 +12,13 @@ public record RemediationQueueSummaryDto(
         long pastDue,
         /** Findings inside the SLA warning window, not yet due. */
         long dueSoon,
+        /** Findings with a pending risk acceptance request, past due or not. */
+        long riskAcceptanceRequested,
         long retestRequested,
         long retestScheduled,
         long retestInProgress
 ) {
     public static RemediationQueueSummaryDto empty() {
-        return new RemediationQueueSummaryDto(0, 0, 0, 0, 0, 0);
+        return new RemediationQueueSummaryDto(0, 0, 0, 0, 0, 0, 0);
     }
 }

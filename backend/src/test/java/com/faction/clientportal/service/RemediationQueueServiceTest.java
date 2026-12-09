@@ -327,4 +327,89 @@ class RemediationQueueServiceTest extends TestContainersConfig {
                 .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now())
                 .build());
     }
+
+    // ── Risk acceptance requested bucket ───────────────────────────────────────
+
+    private org.springframework.security.core.Authentication superAdmin() {
+        return new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "super", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                        com.faction.clientportal.security.RequiresPermissionAuthorizationManager.SUPER_ADMIN)));
+    }
+
+    private Vulnerability riskVuln(String requestedBy, String approval, String status, boolean past) {
+        Vulnerability v = Vulnerability.builder()
+                .name("ra-" + System.nanoTime())
+                .severity(VulnerabilitySeverity.HIGH)
+                .assessmentId(liveAssessmentId)
+                .order(0)
+                .status(status)
+                .openedAt(LocalDateTime.now().minusDays(past ? 400 : 1))
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .exceptionApproval(approval)
+                .exceptionRequestedBy(requestedBy)
+                .exceptionRequestedAt(requestedBy == null ? null : LocalDateTime.now())
+                .exceptionNoExpiry(requestedBy != null)
+                .build();
+        slaService.refresh(v);
+        return vulnerabilityRepository.save(v);
+    }
+
+    private org.springframework.data.domain.Page<com.faction.clientportal.dto.RemediationRowDto> listBuckets(
+            String... buckets) {
+        return service.list(null, null, null, null, null, null, null, List.of(buckets), false,
+                org.springframework.data.domain.PageRequest.of(0, 50), superAdmin());
+    }
+
+    private com.faction.clientportal.dto.RemediationQueueSummaryDto summary() {
+        return service.summary(null, null, null, null, null, null, null, superAdmin());
+    }
+
+    @Test
+    void pendingRequest_notNearDue_appearsInRiskAcceptanceBucket() {
+        riskVuln("owner1", "Requested", "Open", false);
+
+        var s = summary();
+        assertThat(s.riskAcceptanceRequested()).isEqualTo(1);
+        assertThat(s.total()).isEqualTo(1);
+        var rows = listBuckets("RISK_ACCEPTANCE_REQUESTED").getContent();
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).isRiskAcceptancePending()).isTrue();
+        assertThat(rows.get(0).getExceptionRequestedBy()).isEqualTo("owner1");
+        assertThat(rows.get(0).isProposedNoExpiry()).isTrue();
+        assertThat(rows.get(0).isUrgent()).isFalse();
+    }
+
+    @Test
+    void pendingRequest_pastDue_countedOnce() {
+        riskVuln("owner1", "Requested", "Open", true);
+
+        var s = summary();
+        assertThat(s.pastDue()).isZero();
+        assertThat(s.riskAcceptanceRequested()).isEqualTo(1);
+        assertThat(s.total()).isEqualTo(1);
+        var rows = listBuckets("RISK_ACCEPTANCE_REQUESTED").getContent();
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).isUrgent()).isTrue();
+        assertThat(listBuckets("PAST_DUE").getContent()).isEmpty();
+    }
+
+    @Test
+    void handSetRequested_withoutRequester_notInBucket() {
+        riskVuln(null, "Requested", "Open", false);
+
+        var s = summary();
+        assertThat(s.riskAcceptanceRequested()).isZero();
+        assertThat(s.total()).isZero();
+        assertThat(listBuckets("RISK_ACCEPTANCE_REQUESTED").getContent()).isEmpty();
+    }
+
+    @Test
+    void approvedException_leavesQueue() {
+        riskVuln("owner1", "Approved", "Exception", false);
+
+        var s = summary();
+        assertThat(s.riskAcceptanceRequested()).isZero();
+        assertThat(s.total()).isZero();
+    }
 }

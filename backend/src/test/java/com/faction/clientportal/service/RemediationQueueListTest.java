@@ -332,7 +332,7 @@ class RemediationQueueListTest extends TestContainersConfig {
 
         assertThat(lines[0]).isEqualTo("Type,Vulnerability,Severity,Status,Application,Organization,"
                 + "Due Date,Scheduled Start,Scheduled End,Retest Status,Last Retest,Last Retest Date,"
-                + "Completed Date,Result,Completed By");
+                + "Completed Date,Result,Completed By,Risk Acceptance Requested By,Requested At,Proposed Expiry");
         assertThat(lines).hasSize(2);
         assertThat(lines[1]).contains("VULNERABILITY", "SQL Injection", "HIGH", "Payments API", "Acme");
     }
