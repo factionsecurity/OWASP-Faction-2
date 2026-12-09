@@ -180,6 +180,19 @@ class RiskAcceptanceTest extends TestContainersConfig {
     }
 
     @Test
+    void request_sanitizesJustificationHtml() throws Exception {
+        assignToApp(app1, "WRITE");
+
+        request(ownerToken, assessment1, vuln1,
+                "{\"justification\":\"<p>Ok</p><img src=x onerror=alert(1)><script>alert(2)</script>\",\"noExpiry\":true}")
+                .andExpect(status().isOk());
+
+        String stored = reload(vuln1).getExceptionJustification();
+        assertThat(stored).contains("<p>Ok</p>").contains("<img");
+        assertThat(stored).doesNotContain("onerror").doesNotContain("<script").doesNotContain("alert(2)");
+    }
+
+    @Test
     void readAssignee_isDenied() throws Exception {
         assignToApp(app1, "READ");
         request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isForbidden());

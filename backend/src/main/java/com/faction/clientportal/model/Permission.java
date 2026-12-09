@@ -167,7 +167,7 @@ public enum Permission {
     VULNERABILITIES_READ_OWNED("vulnerabilities:read:owned", "Read vulnerabilities of owned applications", PermissionResource.VULNERABILITIES),
     VULNERABILITIES_COMMENT_OWNED("vulnerabilities:comment:owned", "Comment on vulnerabilities of owned applications", PermissionResource.VULNERABILITIES),
     VULNERABILITIES_RETEST_OWNED("vulnerabilities:retest:owned", "Schedule retests for owned applications", PermissionResource.VULNERABILITIES),
-    VULNERABILITIES_ACCEPT_RISK_OWNED("vulnerabilities:accept-risk:owned", "Request risk acceptance for vulnerabilities of owned applications", PermissionResource.VULNERABILITIES),
+    VULNERABILITIES_ACCEPT_RISK_OWNED("vulnerabilities:accept-risk:owned", "Request risk acceptance on owned applications", PermissionResource.VULNERABILITIES),
 
     // Campaign Permissions. Campaigns are org-wide lookup tags (no team/owned scoping),
     // so only ":all" variants exist — same shape as the legacy Manager/Admin-only gate.

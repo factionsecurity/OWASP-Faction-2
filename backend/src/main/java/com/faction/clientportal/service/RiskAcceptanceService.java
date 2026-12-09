@@ -18,6 +18,7 @@ import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.faction.clientportal.service.email.EventNotificationEmailSender;
+import com.faction.clientportal.util.RichTextSanitizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
@@ -107,7 +108,7 @@ public class RiskAcceptanceService {
 
         String username = auth.getName();
         vuln.setExceptionBeforeRequest(snapshot(vuln));
-        vuln.setExceptionJustification(req.getJustification());
+        vuln.setExceptionJustification(RichTextSanitizer.sanitize(req.getJustification()));
         vuln.setExceptionExpiryDate(noExpiry ? null : req.getExpiryDate());
         vuln.setExceptionNoExpiry(noExpiry);
         vuln.setExceptionApproval(APPROVAL_REQUESTED);
@@ -158,7 +159,7 @@ public class RiskAcceptanceService {
             vuln.setExceptionNoExpiry(noExpiry);
         }
         if (overrides.getJustification() != null && !overrides.getJustification().isBlank()) {
-            vuln.setExceptionJustification(overrides.getJustification());
+            vuln.setExceptionJustification(RichTextSanitizer.sanitize(overrides.getJustification()));
         }
 
         String username = auth.getName();
@@ -213,7 +214,7 @@ public class RiskAcceptanceService {
         boolean noExpiry = requireOneExpiryChoice(req.getExpiryDate(), req.getNoExpiry());
         checkCanBeAccepted(vuln);
 
-        vuln.setExceptionJustification(req.getJustification());
+        vuln.setExceptionJustification(RichTextSanitizer.sanitize(req.getJustification()));
         vuln.setExceptionExpiryDate(noExpiry ? null : req.getExpiryDate());
         vuln.setExceptionNoExpiry(noExpiry);
 
