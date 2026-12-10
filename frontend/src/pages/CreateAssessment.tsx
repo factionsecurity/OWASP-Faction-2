@@ -1890,7 +1890,7 @@ export default function CreateAssessment() {
                     >
                       <option value="">Select survey…</option>
                       {availableSurveyTemplates
-                        .filter(t => !assessmentSurveys.some(s => s.templateName === t.name) && !pendingSurveyTemplateIds.includes(t.id))
+                        .filter(t => !assessmentSurveys.some(s => s.templateId === t.id) && !pendingSurveyTemplateIds.includes(t.id))
                         .map(t => (
                           <option key={t.id} value={t.id}>{t.name}</option>
                         ))}
@@ -1950,10 +1950,16 @@ export default function CreateAssessment() {
                         <div className="attachment-info">
                           <span className="attachment-name">{s.templateName}</span>
                           <span className="attachment-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <Badge variant={s.surveyStatus === 'COMPLETE' ? 'success' : 'warning'} size="sm">
-                              {s.surveyStatus === 'COMPLETE' ? 'Complete' : 'Incomplete'}
-                            </Badge>
-                            {s.confirmedBy && <span>{s.confirmedBy}</span>}
+                            {s.confirmedAt ? (
+                              <Badge variant="success" size="sm">
+                                Confirmed{s.confirmedBy ? ` by ${s.confirmedBy}` : ''} on {new Date(s.confirmedAt).toLocaleDateString()}
+                              </Badge>
+                            ) : (
+                              <Badge variant="warning" size="sm">Waiting on owner</Badge>
+                            )}
+                            {s.changedCount > 0 && (
+                              <Badge variant="info" size="sm">{s.changedCount} changed</Badge>
+                            )}
                           </span>
                         </div>
                         <div className="attachment-actions">
@@ -1961,7 +1967,7 @@ export default function CreateAssessment() {
                             type="button"
                             className="attachment-action-btn"
                             onClick={() => setViewSurveyId(s.id)}
-                            title="View answers"
+                            title="Open survey"
                           >
                             <Eye size={14} />
                           </button>

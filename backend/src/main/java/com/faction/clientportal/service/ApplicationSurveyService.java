@@ -523,6 +523,7 @@ public class ApplicationSurveyService {
                 .assessmentName(assessment != null ? assessment.getName() : null)
                 .applicationId(s.getApplicationId())
                 .applicationSurveyId(s.getId())
+                .templateId(s.getTemplateId())
                 .templateName(s.getTemplateName())
                 .surveyStatus(s.getStatus() != null ? s.getStatus().name() : null)
                 .changedCount(changedCount(s))

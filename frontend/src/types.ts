@@ -1677,6 +1677,7 @@ export interface AssessmentSurveyRequest {
   assessmentName: string;
   applicationId: string;
   applicationSurveyId: string;
+  templateId: string;
   templateName: string;
   surveyStatus: SurveyStatus;
   changedCount: number;

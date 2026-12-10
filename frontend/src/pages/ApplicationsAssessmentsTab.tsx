@@ -8,6 +8,7 @@ import { Badge, IconButton, ActionButtons } from '../components';
 import { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import ReportPreviewDrawer from '../components/ReportPreviewDrawer';
 import SurveyDrawer from '../components/SurveyDrawer';
+import SurveyRequestPicker from '../components/SurveyRequestPicker';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { colorFor, statusLabel, mergedStatusNames } from '../utils/workflowLookup';
 import '../components/SearchableSelect.css';
@@ -37,8 +38,10 @@ export default function ApplicationsAssessmentsTab() {
   const [appSearchLoading, setAppSearchLoading] = useState(false);
   const [selectedAppLabels, setSelectedAppLabels] = useState<Record<string, string>>({});
   const [previewAssessment, setPreviewAssessment] = useState<Assessment | null>(null);
-  const [surveyAssessment, setSurveyAssessment] = useState<Assessment | null>(null);
-  const [initialSurveyId, setInitialSurveyId] = useState<string | undefined>(undefined);
+  // The survey open in the drawer: which assessment it was opened from, and which application survey.
+  const [openSurvey, setOpenSurvey] = useState<{ assessment: Assessment; surveyId: string } | null>(null);
+  // Assessment whose request picker is open (assessments with several survey requests).
+  const [surveyPicker, setSurveyPicker] = useState<{ assessmentId: string; top: number; left: number } | null>(null);
   const [surveyMap, setSurveyMap] = useState<Record<string, AssessmentSurveyRequest[]>>({});
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -108,11 +111,17 @@ export default function ApplicationsAssessmentsTab() {
 
     const linkedAssessmentId = searchParams.get('assessment');
     if (linkedAssessmentId) {
-      assessmentsApi.getById(linkedAssessmentId).then(r => {
-        if (r.data) {
-          setInitialSurveyId(searchParams.get('survey') ?? undefined);
-          setSurveyAssessment(r.data);
-        }
+      const linkedSurveyId = searchParams.get('survey');
+      Promise.all([
+        assessmentsApi.getById(linkedAssessmentId),
+        assessmentSurveysApi.getByAssessment(linkedAssessmentId),
+      ]).then(([a, reqs]) => {
+        const requests = reqs.data ?? [];
+        // A survey id this assessment doesn't have is ignored; fall back to its first open request.
+        const target = requests.find(q => q.applicationSurveyId === linkedSurveyId)
+          ?? requests.find(q => !q.confirmedAt)
+          ?? requests[0];
+        if (a.data && target) setOpenSurvey({ assessment: a.data, surveyId: target.applicationSurveyId });
       }).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,20 +215,46 @@ export default function ApplicationsAssessmentsTab() {
       render: (a) => {
         const surveys = surveyMap[a.id] ?? [];
         if (surveys.length === 0) return null;
-        const incomplete = surveys.filter(s => s.surveyStatus !== 'COMPLETE').length;
+        const incomplete = surveys.filter(s => s.confirmedAt == null).length;
         const allDone = incomplete === 0;
+        const handleClick = () => {
+          if (surveys.length === 1) {
+            setOpenSurvey({ assessment: a, surveyId: surveys[0].applicationSurveyId });
+          } else if (surveyPicker?.assessmentId === a.id) {
+            setSurveyPicker(null);
+          } else {
+            const rect = document.getElementById(`survey-trigger-${a.id}`)?.getBoundingClientRect();
+            setSurveyPicker({ assessmentId: a.id, top: (rect?.bottom ?? 0) + 4, left: rect?.left ?? 0 });
+          }
+        };
         return (
-          <ActionButtons>
-            <IconButton
-              icon={ClipboardList}
-              onClick={() => { setInitialSurveyId(undefined); setSurveyAssessment(a); }}
-              title="Open Surveys"
-              variant={allDone ? 'success' : 'warning'}
-            />
-            <Badge variant={allDone ? 'success' : 'warning'} size="sm">
-              {allDone ? 'Complete' : `${incomplete} pending`}
-            </Badge>
-          </ActionButtons>
+          <>
+            <span id={`survey-trigger-${a.id}`} className="assessment-survey-trigger">
+              <ActionButtons>
+                <IconButton
+                  icon={ClipboardList}
+                  onClick={handleClick}
+                  title="Open Surveys"
+                  variant={allDone ? 'success' : 'warning'}
+                />
+                <Badge variant={allDone ? 'success' : 'warning'} size="sm">
+                  {allDone ? 'Complete' : `${incomplete} pending`}
+                </Badge>
+              </ActionButtons>
+            </span>
+            {surveyPicker?.assessmentId === a.id && (
+              <SurveyRequestPicker
+                requests={surveys}
+                anchor={surveyPicker}
+                triggerSelector=".assessment-survey-trigger"
+                onClose={() => setSurveyPicker(null)}
+                onPick={(r) => {
+                  setSurveyPicker(null);
+                  setOpenSurvey({ assessment: a, surveyId: r.applicationSurveyId });
+                }}
+              />
+            )}
+          </>
         );
       },
     },
@@ -310,12 +345,11 @@ export default function ApplicationsAssessmentsTab() {
       />
 
       <SurveyDrawer
-        applicationId={surveyAssessment?.applicationId ?? null}
-        surveyId={initialSurveyId ?? (surveyAssessment ? (surveyMap[surveyAssessment.id]?.[0]?.applicationSurveyId ?? null) : null)}
-        assessmentId={surveyAssessment?.id}
+        applicationId={openSurvey?.assessment.applicationId ?? null}
+        surveyId={openSurvey?.surveyId ?? null}
+        assessmentId={openSurvey?.assessment.id}
         onClose={() => {
-          setSurveyAssessment(null);
-          setInitialSurveyId(undefined);
+          setOpenSurvey(null);
           // Drop the deep-link params so the drawer doesn't reopen on reload/back
           if (searchParams.has('assessment') || searchParams.has('survey')) {
             const next = new URLSearchParams(searchParams);

@@ -88,6 +88,7 @@ class AssessmentSurveyControllerTest extends TestContainersConfig {
                 .andExpect(jsonPath("$.data.applicationSurveyId").isNotEmpty())
                 .andExpect(jsonPath("$.data.assessmentId").value(assessment.getId()))
                 .andExpect(jsonPath("$.data.templateName").value("Security Survey"))
+                .andExpect(jsonPath("$.data.templateId").value(template.getId()))
                 .andExpect(jsonPath("$.data.surveyStatus").value("INCOMPLETE"));
 
         assertThat(applicationSurveyRepository.findByApplicationIdOrderByCreatedAtAsc(app.getId())).hasSize(1);

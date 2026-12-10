@@ -18,6 +18,7 @@ public class AssessmentSurveyRequestDto {
     private String assessmentName;
     private String applicationId;
     private String applicationSurveyId;
+    private String templateId;
     private String templateName;
     private String surveyStatus;
     private int changedCount;
