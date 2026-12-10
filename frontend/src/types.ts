@@ -1046,6 +1046,11 @@ export interface Assessment {
   engagementUrls?: EngagementUrl[];
   stakeholders?: Stakeholder[];
   isPastDue?: boolean; // Computed field
+  /** Survey review state: WAITING (a request not yet confirmed by the owners), CONFIRMED, or null (none). */
+  surveyStatus?: 'WAITING' | 'CONFIRMED' | null;
+  surveyRequestCount?: number;
+  /** Requests not yet confirmed. */
+  surveyWaitingCount?: number;
   attachments?: AssessmentFile[];
   vulnerabilitySummary?: VulnerabilitySummary; // Vulnerability counts
   generatedReportFileId?: string;
@@ -1251,6 +1256,10 @@ export interface AssessmentMetrics {
   totalCount: number;
   pastDueCount: number;
   statusCounts?: Record<string, number>;
+  /** Assessments with at least one unconfirmed survey request. */
+  surveyWaitingCount?: number;
+  /** Assessments with survey requests, all confirmed. */
+  surveyConfirmedCount?: number;
 }
 
 export interface ConflictCheckRequest {

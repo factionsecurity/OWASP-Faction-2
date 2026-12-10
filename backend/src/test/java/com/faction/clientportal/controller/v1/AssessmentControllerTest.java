@@ -877,6 +877,149 @@ class AssessmentControllerTest extends TestContainersConfig {
                 .andExpect(jsonPath("$.data[0].name").value("Running With Survey"));
     }
 
+    // ── Survey status on the Scheduling page ─────────────────────────────────────
+
+    @Test
+    void searchAssessments_carriesSurveyStatusAndCounts() throws Exception {
+        Assessment none = createTestAssessment("Survey None", "Testing");
+        Assessment waiting = createTestAssessment("Survey Waiting", "Testing");
+        Assessment confirmed = createTestAssessment("Survey Confirmed", "Testing");
+        Assessment mixed = createTestAssessment("Survey Mixed", "Testing");
+        Assessment orphan = createTestAssessment("Survey Orphan", "Testing");
+
+        ApplicationSurvey scoping = surveyFor("Scoping");
+        ApplicationSurvey kickoff = surveyFor("Kickoff");
+        request(waiting, scoping, false);
+        request(confirmed, scoping, true);
+        request(mixed, scoping, true);
+        request(mixed, kickoff, false);
+        // A request whose survey has since been deleted is ignored.
+        assessmentSurveyRequestRepository.save(AssessmentSurveyRequest.builder()
+                .assessmentId(orphan.getId()).applicationSurveyId("gone-survey").build());
+
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(5)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey None')].surveyStatus").value(org.hamcrest.Matchers.contains((Object) null)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey None')].surveyRequestCount").value(org.hamcrest.Matchers.contains(0)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Waiting')].surveyStatus").value(org.hamcrest.Matchers.contains("WAITING")))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Waiting')].surveyRequestCount").value(org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Waiting')].surveyWaitingCount").value(org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Confirmed')].surveyStatus").value(org.hamcrest.Matchers.contains("CONFIRMED")))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Confirmed')].surveyRequestCount").value(org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Confirmed')].surveyWaitingCount").value(org.hamcrest.Matchers.contains(0)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Mixed')].surveyStatus").value(org.hamcrest.Matchers.contains("WAITING")))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Mixed')].surveyRequestCount").value(org.hamcrest.Matchers.contains(2)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Mixed')].surveyWaitingCount").value(org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Orphan')].surveyStatus").value(org.hamcrest.Matchers.contains((Object) null)))
+                .andExpect(jsonPath("$.data[?(@.name=='Survey Orphan')].surveyRequestCount").value(org.hamcrest.Matchers.contains(0)));
+    }
+
+    @Test
+    void searchAssessments_surveyStatusFilter() throws Exception {
+        Assessment waiting = createTestAssessment("Filter Waiting", "Testing");
+        Assessment confirmed = createTestAssessment("Filter Confirmed", "Testing");
+        Assessment mixed = createTestAssessment("Filter Mixed", "Testing");
+        createTestAssessment("Filter None", "Testing");
+        ApplicationSurvey scoping = surveyFor("Scoping");
+        ApplicationSurvey kickoff = surveyFor("Kickoff");
+        request(waiting, scoping, false);
+        request(confirmed, scoping, true);
+        request(mixed, scoping, true);
+        request(mixed, kickoff, false);
+
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("surveyStatus", "waiting"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[*].name", org.hamcrest.Matchers.containsInAnyOrder("Filter Waiting", "Filter Mixed")));
+
+        // Case-insensitive.
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("surveyStatus", "CONFIRMED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)))
+                .andExpect(jsonPath("$.data[0].name").value("Filter Confirmed"));
+
+        // openSurveys and surveyStatus intersect: waiting ∩ confirmed is nothing.
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("openSurveys", "true")
+                        .param("surveyStatus", "confirmed"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(0)))
+                .andExpect(jsonPath("$.pagination.totalElements").value(0));
+
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("openSurveys", "true")
+                        .param("surveyStatus", "waiting"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)));
+
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("surveyStatus", "bogus"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void metrics_countSurveyWaitingAndConfirmed() throws Exception {
+        Assessment waiting = createTestAssessment("Metric Waiting", "Testing");
+        Assessment confirmed = createTestAssessment("Metric Confirmed", "Testing");
+        Assessment mixed = createTestAssessment("Metric Mixed", "Testing");
+        Assessment deleted = createTestAssessment("Metric Deleted", "Testing");
+        createTestAssessment("Metric None", "Testing");
+        ApplicationSurvey scoping = surveyFor("Scoping");
+        ApplicationSurvey kickoff = surveyFor("Kickoff");
+        request(waiting, scoping, false);
+        request(confirmed, scoping, true);
+        request(mixed, scoping, true);
+        request(mixed, kickoff, false);
+        request(deleted, scoping, false);
+        deleted.setDeletedAt(LocalDateTime.now());
+        assessmentRepository.save(deleted);
+
+        mockMvc.perform(get("/api/v1/assessments/metrics")
+                        .header("Authorization", "Bearer " + jwtToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.surveyWaitingCount").value(2))
+                .andExpect(jsonPath("$.data.surveyConfirmedCount").value(1));
+
+        // The type filter narrows the survey counts like every other pill.
+        AssessmentType mobile = assessmentTypeRepository.save(AssessmentType.builder()
+                .name("Mobile").createdAt(LocalDateTime.now()).build());
+        confirmed.setAssessmentTypeId(mobile.getId());
+        assessmentRepository.save(confirmed);
+        mockMvc.perform(get("/api/v1/assessments/metrics")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("assessmentTypeIds", mobile.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.surveyWaitingCount").value(0))
+                .andExpect(jsonPath("$.data.surveyConfirmedCount").value(1));
+    }
+
+    @Test
+    void calendar_carriesSurveyStatus() throws Exception {
+        LocalDateTime start = LocalDateTime.now();
+        Assessment waiting = createTestAssessmentWithDates("Cal Waiting", start.plusDays(1), start.plusDays(3));
+        createTestAssessmentWithDates("Cal None", start.plusDays(4), start.plusDays(6));
+        request(waiting, surveyFor("Scoping"), false);
+
+        mockMvc.perform(get("/api/v1/assessments/calendar")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("startDate", start.toString())
+                        .param("endDate", start.plusDays(30).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.name=='Cal Waiting')].surveyStatus").value(org.hamcrest.Matchers.contains("WAITING")))
+                .andExpect(jsonPath("$.data[?(@.name=='Cal Waiting')].surveyWaitingCount").value(org.hamcrest.Matchers.contains(1)))
+                .andExpect(jsonPath("$.data[?(@.name=='Cal None')].surveyStatus").value(org.hamcrest.Matchers.contains((Object) null)));
+    }
+
     // Helper methods
     private ApplicationSurvey surveyFor(String templateName) {
         return applicationSurveyRepository.findByApplicationIdAndTemplateId(testApplication.getId(), templateName)

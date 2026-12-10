@@ -1150,6 +1150,8 @@ export const assessmentsApi = {
     statuses?: string[];
     /** Only assessments carrying at least one unfinished survey. */
     openSurveys?: boolean;
+    /** Survey review state: waiting (any request unconfirmed) or confirmed (all confirmed). */
+    surveyStatus?: 'waiting' | 'confirmed';
     applicationId?: string;
     applicationIds?: string[];
     assessmentTypeId?: string;
@@ -1179,6 +1181,7 @@ export const assessmentsApi = {
     // Comma-joined so Spring binds it to List<String> statuses.
     if (filters.statuses?.length) params.statuses = filters.statuses.join(',');
     if (filters.openSurveys) params.openSurveys = true;
+    if (filters.surveyStatus) params.surveyStatus = filters.surveyStatus;
     if (filters.applicationId) params.applicationId = filters.applicationId;
     // Comma-joined so Spring binds it to List<String> applicationIds.
     if (filters.applicationIds?.length) params.applicationIds = filters.applicationIds.join(',');

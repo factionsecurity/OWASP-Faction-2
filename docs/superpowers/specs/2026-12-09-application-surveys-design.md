@@ -363,3 +363,26 @@ guarded by `IF EXISTS (assessment_surveys)` and timestamp-versioned
 - Exact DTO shapes and field names, and whether to rename `AssessmentSurveyService`.
 - Snippet extraction details, and whether to cap per-group query cost beyond the existing limits.
 - Visual details of the Surveys table and the drawer's "Changed" marker, within existing styles.
+
+## Scheduling page survey status
+
+Schedulers see on the Scheduling page (`/scheduling`) which assessments are still waiting on
+application owners to confirm a survey, and can filter to them.
+
+- **Status per assessment**, from its `AssessmentSurveyRequest` rows (requests whose survey no
+  longer exists are ignored): `WAITING` when at least one request is unconfirmed, `CONFIRMED`
+  when it has requests and all are confirmed, `null` when it has none. `AssessmentDto` carries
+  `surveyStatus`, `surveyRequestCount` and `surveyWaitingCount`. The paged list, the calendar
+  endpoint and the single-assessment read fill them with one grouped query per list.
+- **Filter:** `GET /api/v1/assessments?surveyStatus=waiting|confirmed` (case-insensitive; any
+  other value is a 400). `waiting` is the same set as `openSurveys=true`, which still works.
+  Given both, they intersect.
+- **Counts:** `GET /api/v1/assessments/metrics` returns `surveyWaitingCount` and
+  `surveyConfirmedCount`, scoped like `pastDueCount` (caller's scope, organization and type
+  filter; deleted assessments excluded).
+- **UI:** "Survey waiting" and "Survey confirmed" pills sit beside "Past Due". They toggle like
+  Past Due and exclude each other; "Total" clears them. They apply to all three views: the list
+  sends `surveyStatus`, and the Calendar and By User views filter on `surveyStatus` client-side.
+  The list has a "Survey" column after "Status": an amber "Waiting on owner" badge (with
+  "· N of M" when there is more than one request), a green "Confirmed" badge, or a muted "—".
+  The badge links to `/scheduling/edit/:id#surveys`, which scrolls to the form's Surveys section.

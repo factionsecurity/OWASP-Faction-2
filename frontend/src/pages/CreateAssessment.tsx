@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { X, Calendar, Plus, Trash2, Paperclip, UploadCloud, FileText, Download, Copy, Eye, Eraser } from 'lucide-react';
 import {
   assessmentsApi,
@@ -230,6 +230,16 @@ export default function CreateAssessment() {
   const [assessmentSurveys, setAssessmentSurveys] = useState<AssessmentSurveyRequest[]>([]);
   const [surveyToAdd, setSurveyToAdd] = useState('');
   const [addingSurvey, setAddingSurvey] = useState(false);
+
+  // Arriving from the Scheduling list's survey badge (/scheduling/edit/:id#surveys): bring the
+  // Surveys section into view once the assessment's surveys have loaded, then leave scrolling alone.
+  const location = useLocation();
+  const scrolledToSurveys = useRef(false);
+  useEffect(() => {
+    if (location.hash !== '#surveys' || scrolledToSurveys.current || assessmentSurveys.length === 0) return;
+    scrolledToSurveys.current = true;
+    requestAnimationFrame(() => document.getElementById('surveys')?.scrollIntoView({ block: 'start' }));
+  }, [location.hash, assessmentSurveys]);
   const [pendingSurveyTemplateIds, setPendingSurveyTemplateIds] = useState<string[]>([]);
   const [removingSurveyId, setRemovingSurveyId] = useState<string | null>(null);
   const [viewSurveyId, setViewSurveyId] = useState<string | null>(null);
@@ -1884,8 +1894,9 @@ export default function CreateAssessment() {
             </div>
 
             {/* Surveys — in create mode, selections are queued locally and
-                attached right after the assessment is created */}
-            <div className="form-section">
+                attached right after the assessment is created. #surveys is the
+                Scheduling list's survey badge target. */}
+            <div className="form-section" id="surveys">
               <div className="attachments-header">
                 <h5 className="section-title mb-0" style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
                   Surveys

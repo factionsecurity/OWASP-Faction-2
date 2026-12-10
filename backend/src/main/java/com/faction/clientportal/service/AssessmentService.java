@@ -751,7 +751,9 @@ public class AssessmentService {
         syncFieldDefinitionsIfNeeded(assessment);
         WorkflowCatalog catalog = workflowCatalogService.load();
         applyDateTransitionIfNeeded(assessment, catalog.forAssessment(assessment));
-        return migrateAndConvertToDto(assessment, catalog);
+        AssessmentDto dto = migrateAndConvertToDto(assessment, catalog);
+        applySurveyStatus(List.of(dto));
+        return dto;
     }
 
     /**
@@ -1009,7 +1011,47 @@ public class AssessmentService {
         Authentication authentication
     ) {
         return searchAssessmentsAdvanced(search, applicationId, applicationIds, organizationId,
-                assessmentTypeId, assessmentTypeIds, assessorId, status, statuses, openSurveysOnly,
+                assessmentTypeId, assessmentTypeIds, assessorId, status, statuses, openSurveysOnly, null,
+                startDateFrom, startDateTo, endDateFrom, endDateTo, completedDateFrom, completedDateTo,
+                null, null, pastDue, showCompleted, onlyCompleted, assignedToMe, currentUserId,
+                teamId, campaignId, severities, pageable, authentication);
+    }
+
+    /**
+     * As above, plus the survey status filter ("waiting" | "confirmed", case-insensitive) the
+     * Scheduling page's survey pills send.
+     */
+    public Page<AssessmentDto> searchAssessmentsAdvanced(
+        String search,
+        String applicationId,
+        Collection<String> applicationIds,
+        String organizationId,
+        String assessmentTypeId,
+        Collection<String> assessmentTypeIds,
+        String assessorId,
+        String status,
+        Collection<String> statuses,
+        Boolean openSurveysOnly,
+        String surveyStatus,
+        LocalDateTime startDateFrom,
+        LocalDateTime startDateTo,
+        LocalDateTime endDateFrom,
+        LocalDateTime endDateTo,
+        LocalDateTime completedDateFrom,
+        LocalDateTime completedDateTo,
+        Boolean pastDue,
+        Boolean showCompleted,
+        Boolean onlyCompleted,
+        Boolean assignedToMe,
+        String currentUserId,
+        String teamId,
+        String campaignId,
+        List<VulnerabilitySeverity> severities,
+        Pageable pageable,
+        Authentication authentication
+    ) {
+        return searchAssessmentsAdvanced(search, applicationId, applicationIds, organizationId,
+                assessmentTypeId, assessmentTypeIds, assessorId, status, statuses, openSurveysOnly, surveyStatus,
                 startDateFrom, startDateTo, endDateFrom, endDateTo, completedDateFrom, completedDateTo,
                 null, null, pastDue, showCompleted, onlyCompleted, assignedToMe, currentUserId,
                 teamId, campaignId, severities, pageable, authentication);
@@ -1032,6 +1074,45 @@ public class AssessmentService {
         String status,
         Collection<String> statuses,
         Boolean openSurveysOnly,
+        LocalDateTime startDateFrom,
+        LocalDateTime startDateTo,
+        LocalDateTime endDateFrom,
+        LocalDateTime endDateTo,
+        LocalDateTime completedDateFrom,
+        LocalDateTime completedDateTo,
+        LocalDateTime activityFrom,
+        LocalDateTime activityTo,
+        Boolean pastDue,
+        Boolean showCompleted,
+        Boolean onlyCompleted,
+        Boolean assignedToMe,
+        String currentUserId,
+        String teamId,
+        String campaignId,
+        List<VulnerabilitySeverity> severities,
+        Pageable pageable,
+        Authentication authentication
+    ) {
+        return searchAssessmentsAdvanced(search, applicationId, applicationIds, organizationId,
+                assessmentTypeId, assessmentTypeIds, assessorId, status, statuses, openSurveysOnly, null,
+                startDateFrom, startDateTo, endDateFrom, endDateTo, completedDateFrom, completedDateTo,
+                activityFrom, activityTo, pastDue, showCompleted, onlyCompleted, assignedToMe, currentUserId,
+                teamId, campaignId, severities, pageable, authentication);
+    }
+
+    /** The full search: every filter above, plus the survey status filter. */
+    public Page<AssessmentDto> searchAssessmentsAdvanced(
+        String search,
+        String applicationId,
+        Collection<String> applicationIds,
+        String organizationId,
+        String assessmentTypeId,
+        Collection<String> assessmentTypeIds,
+        String assessorId,
+        String status,
+        Collection<String> statuses,
+        Boolean openSurveysOnly,
+        String surveyStatus,
         LocalDateTime startDateFrom,
         LocalDateTime startDateTo,
         LocalDateTime endDateFrom,
@@ -1105,9 +1186,7 @@ public class AssessmentService {
                         .map(st -> st.trim().toLowerCase()).distinct().toList();
         // "Open surveys" lives in another table, so resolve it to assessment ids the query can
         // intersect with. An empty result means nothing matches — not "no filter".
-        var openSurveyIds = Boolean.TRUE.equals(openSurveysOnly)
-                ? assessmentSurveyRequestRepository.findAssessmentIdsWithOpenRequests()
-                : null;
+        var openSurveyIds = resolveSurveyRestriction(openSurveysOnly, surveyStatus);
 
         var criteria = AssessmentSearchCriteria.builder()
                 .search(search)
@@ -1150,8 +1229,58 @@ public class AssessmentService {
         List<AssessmentDto> dtos = page.getContent().stream()
                 .map(a -> migrateAndConvertToDto(a, catalog))
                 .collect(Collectors.toList());
+        applySurveyStatus(dtos);
 
         return new PageImpl<>(dtos, pageable, page.getTotalElements());
+    }
+
+    /**
+     * Resolves the survey filters to the assessment ids the search may return, or null for no
+     * restriction. {@code openSurveys=true} and {@code surveyStatus=waiting} are the same set;
+     * given both filters, the sets intersect. An empty set means nothing matches.
+     */
+    private java.util.Set<String> resolveSurveyRestriction(Boolean openSurveysOnly, String surveyStatus) {
+        java.util.Set<String> ids = null;
+        if (Boolean.TRUE.equals(openSurveysOnly)) {
+            ids = new java.util.HashSet<>(assessmentSurveyRequestRepository.findAssessmentIdsWithOpenRequests());
+        }
+        if (surveyStatus != null && !surveyStatus.isBlank()) {
+            List<String> byStatus = switch (surveyStatus.trim().toLowerCase()) {
+                case "waiting" -> assessmentSurveyRequestRepository.findAssessmentIdsWithOpenRequests();
+                case "confirmed" -> assessmentSurveyRequestRepository.findAssessmentIdsWithAllRequestsConfirmed();
+                default -> throw new IllegalArgumentException(
+                        "Invalid surveyStatus '" + surveyStatus + "': expected 'waiting' or 'confirmed'");
+            };
+            if (ids == null) {
+                ids = new java.util.HashSet<>(byStatus);
+            } else {
+                ids.retainAll(byStatus);
+            }
+        }
+        return ids;
+    }
+
+    /** Fills each DTO's survey status and counts with one grouped query for the whole list. */
+    private void applySurveyStatus(List<AssessmentDto> dtos) {
+        if (dtos.isEmpty()) return;
+        List<String> ids = dtos.stream().map(AssessmentDto::getId).filter(Objects::nonNull).toList();
+        if (ids.isEmpty()) return;
+        Map<String, AssessmentSurveyRequestRepository.SurveyRequestCounts> counts =
+                assessmentSurveyRequestRepository.countByAssessmentIds(ids).stream()
+                        .collect(Collectors.toMap(
+                                AssessmentSurveyRequestRepository.SurveyRequestCounts::getAssessmentId, c -> c));
+        for (AssessmentDto dto : dtos) {
+            var c = counts.get(dto.getId());
+            if (c == null || c.getTotal() == 0) {
+                dto.setSurveyStatus(null);
+                dto.setSurveyRequestCount(0);
+                dto.setSurveyWaitingCount(0);
+            } else {
+                dto.setSurveyRequestCount((int) c.getTotal());
+                dto.setSurveyWaitingCount((int) c.getWaiting());
+                dto.setSurveyStatus(c.getWaiting() > 0 ? "WAITING" : "CONFIRMED");
+            }
+        }
     }
 
     /**
@@ -1495,10 +1624,22 @@ public class AssessmentService {
             .filter(a -> !AssessmentWorkflows.isCompleted(catalog.forAssessment(a), a.getStatus()))
             .count();
 
+        // Survey pills: the same rows, split by their survey requests (one grouped query).
+        Set<String> rowIds = all.stream().map(Assessment::getId).collect(Collectors.toSet());
+        long surveyWaitingCount = 0;
+        long surveyConfirmedCount = 0;
+        for (var c : assessmentSurveyRequestRepository.countAllByAssessment()) {
+            if (c.getTotal() == 0 || !rowIds.contains(c.getAssessmentId())) continue;
+            if (c.getWaiting() > 0) surveyWaitingCount++;
+            else surveyConfirmedCount++;
+        }
+
         return AssessmentMetricsDto.builder()
             .totalCount(totalCount)
             .pastDueCount(pastDueCount)
             .statusCounts(statusCounts)
+            .surveyWaitingCount(surveyWaitingCount)
+            .surveyConfirmedCount(surveyConfirmedCount)
             .build();
     }
 
@@ -1551,12 +1692,16 @@ public class AssessmentService {
             List<Assessment> filtered = assessments.getContent().stream()
                     .filter(scope::permits)
                     .collect(Collectors.toList());
-            return new PageImpl<>(
-                    filtered.stream().map(a -> migrateAndConvertToDto(a, catalog)).collect(Collectors.toList()),
-                    pageable, filtered.size());
+            List<AssessmentDto> dtos = filtered.stream()
+                    .map(a -> migrateAndConvertToDto(a, catalog)).collect(Collectors.toList());
+            applySurveyStatus(dtos);
+            return new PageImpl<>(dtos, pageable, filtered.size());
         }
         Page<Assessment> assessments = assessmentRepository.findByDateRange(startDate, endDate, pageable);
-        return assessments.map(a -> migrateAndConvertToDto(a, catalog));
+        List<AssessmentDto> dtos = assessments.getContent().stream()
+                .map(a -> migrateAndConvertToDto(a, catalog)).collect(Collectors.toList());
+        applySurveyStatus(dtos);
+        return new PageImpl<>(dtos, pageable, assessments.getTotalElements());
     }
 
     /**

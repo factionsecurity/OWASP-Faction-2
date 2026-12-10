@@ -43,6 +43,10 @@ class AssessmentServiceTest {
     @Mock
     private AssessmentRepository assessmentRepository;
 
+    // Unstubbed: every assessment reads as having no survey requests.
+    @Mock
+    private AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
+
     @Mock
     private ApplicationRepository applicationRepository;
 
