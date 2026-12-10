@@ -96,6 +96,23 @@ public interface ApplicationRepository extends JpaRepository<Application, String
                                              java.util.Collection<String> subOrganizationIds,
                                              java.util.Collection<ApplicationStatus> statuses,
                                              Pageable pageable) {
+        return searchFiltered(searchTerm, organizationIds, subOrganizationIds, statuses, null, pageable);
+    }
+
+    /**
+     * {@link #searchFiltered(String, java.util.Collection, java.util.Collection, java.util.Collection, Pageable)}
+     * restricted to the given application ids, e.g. those whose survey answers matched. A null
+     * {@code ids} is no restriction; an empty one matches nothing.
+     */
+    default Page<Application> searchFiltered(String searchTerm, java.util.Collection<String> organizationIds,
+                                             java.util.Collection<String> subOrganizationIds,
+                                             java.util.Collection<ApplicationStatus> statuses,
+                                             java.util.Collection<String> ids,
+                                             Pageable pageable) {
+        if (ids != null && ids.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        boolean byIds = ids != null;
         String term = (searchTerm == null || searchTerm.isBlank()) ? null : searchTerm.trim().toLowerCase();
         String pattern = term == null ? null : "%" + LikeEscaper.escape(term) + "%";
         // Status is stored as an ordinal and technologies / the owner object as jsonb, none of which
@@ -111,6 +128,7 @@ public interface ApplicationRepository extends JpaRepository<Application, String
                 byOrg, byOrg ? organizationIds : java.util.List.of(""),
                 bySub, bySub ? subOrganizationIds : java.util.List.of(""),
                 byStatus, byStatus ? statuses : java.util.List.of(ApplicationStatus.values()[0]),
+                byIds, byIds ? ids : java.util.List.of(""),
                 pageable);
     }
 
@@ -155,6 +173,7 @@ public interface ApplicationRepository extends JpaRepository<Application, String
               AND (:byOrg = FALSE OR a.organizationId IN :organizationIds)
               AND (:bySub = FALSE OR a.subOrganizationId IN :subOrganizationIds)
               AND (:byStatus = FALSE OR a.status IN :statuses)
+              AND (:byIds = FALSE OR a.id IN :ids)
             """)
     Page<Application> searchFilteredInternal(String pattern,
                                              boolean byStatusText, java.util.Collection<ApplicationStatus> statusMatches,
@@ -162,6 +181,7 @@ public interface ApplicationRepository extends JpaRepository<Application, String
                                              boolean byOrg, java.util.Collection<String> organizationIds,
                                              boolean bySub, java.util.Collection<String> subOrganizationIds,
                                              boolean byStatus, java.util.Collection<ApplicationStatus> statuses,
+                                             boolean byIds, java.util.Collection<String> ids,
                                              Pageable pageable);
 
     @Query(value = "SELECT * FROM applications WHERE assigned_users @> CAST(CONCAT('[{\"userId\":\"', ?1, '\"}]') AS jsonb) AND deleted_at IS NULL", nativeQuery = true)

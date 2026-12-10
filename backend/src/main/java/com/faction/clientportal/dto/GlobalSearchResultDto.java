@@ -29,8 +29,8 @@ public class GlobalSearchResultDto {
     @Value
     @Builder
     public static class Group {
-        /** {@code vulnerabilities}, {@code assessments}, {@code applications}, {@code users} or
-         *  {@code assessmentTypes}. */
+        /** {@code vulnerabilities}, {@code assessments}, {@code applications}, {@code surveys}
+         *  (applications by survey answer), {@code users} or {@code assessmentTypes}. */
         String type;
         /** Everything that matched; more than {@code items} holds when the group was cut short. */
         long total;

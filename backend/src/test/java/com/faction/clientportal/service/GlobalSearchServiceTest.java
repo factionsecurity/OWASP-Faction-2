@@ -59,6 +59,7 @@ class GlobalSearchServiceTest {
     @Mock private ApplicationService applicationService;
     @Mock private UserService userService;
     @Mock private AssessmentTypeService assessmentTypeService;
+    @Mock private ApplicationSurveyService applicationSurveyService;
 
     @InjectMocks private GlobalSearchService service;
 
@@ -77,6 +78,9 @@ class GlobalSearchServiceTest {
                         .assessmentTypeName("Web Application Pentest").applicationName("Payments API").build()));
         when(applicationService.searchApplications(anyString(), any(Pageable.class), any()))
                 .thenReturn(page(ApplicationDto.builder().id("app1").name("Payments API").appId("APP-1").build()));
+        when(applicationSurveyService.searchByAnswer(anyString(), anyInt(), any()))
+                .thenReturn(page(GlobalSearchResultDto.Item.builder().id("app1").title("Payments API")
+                        .subtitle("Tech Survey · Tech stack: Struts 2.5").build()));
         when(userService.searchUsersPaginated(anyString(), any(Pageable.class), any()))
                 .thenReturn(page(UserDto.builder().id("u1").firstName("Dana").lastName("Smith")
                         .username("dsmith").email("dana@example.com").build()));
@@ -115,7 +119,7 @@ class GlobalSearchServiceTest {
     @Test
     void eachGroupFollowsTheListPagesPermissions() {
         assertThat(GlobalSearchService.searchableGroups(Set.of(SUPER_ADMIN))).containsExactly(
-                "vulnerabilities", "assessments", "applications", "users", "assessmentTypes");
+                "vulnerabilities", "assessments", "applications", "surveys", "users", "assessmentTypes");
         assertThat(GlobalSearchService.searchableGroups(Set.of())).containsExactly("assessmentTypes");
         // The global vulnerabilities list does not admit the per-assessment permission.
         assertThat(GlobalSearchService.searchableGroups(
@@ -125,7 +129,34 @@ class GlobalSearchServiceTest {
         assertThat(GlobalSearchService.searchableGroups(Set.of(Permission.USERS_READ_TEAM.getPermission())))
                 .containsExactly("users", "assessmentTypes");
         assertThat(GlobalSearchService.searchableGroups(Set.of(Permission.APPLICATIONS_READ_OWNED.getPermission())))
-                .containsExactly("applications", "assessmentTypes");
+                .containsExactly("applications", "surveys", "assessmentTypes");
+    }
+
+    @Test
+    void surveysGroupFollowsApplicationReadPermission() {
+        GlobalSearchResultDto result = service.search("struts", null,
+                auth(Permission.VULNERABILITIES_READ_TEAM.getPermission()));
+
+        assertThat(result.getGroups()).extracting(GlobalSearchResultDto.Group::getType).doesNotContain("surveys");
+        verify(applicationSurveyService, never()).searchByAnswer(anyString(), anyInt(), any());
+
+        Authentication owned = auth(Permission.APPLICATIONS_READ_OWNED.getPermission());
+        GlobalSearchResultDto scoped = service.search("struts", 3, owned);
+        assertThat(scoped.getGroups()).extracting(GlobalSearchResultDto.Group::getType).contains("surveys");
+        verify(applicationSurveyService).searchByAnswer("struts", 3, owned);
+        assertThat(GlobalSearchService.searchableGroups(Set.of(Permission.APPLICATIONS_READ_OWNED.getPermission())))
+                .containsExactly("applications", "surveys", "assessmentTypes");
+    }
+
+    @Test
+    void surveysGroupComesAfterApplications() {
+        GlobalSearchResultDto result = service.search("pay", null, auth(SUPER_ADMIN));
+
+        assertThat(result.getGroups()).extracting(GlobalSearchResultDto.Group::getType).containsExactly(
+                "vulnerabilities", "assessments", "applications", "surveys", "users", "assessmentTypes");
+        var survey = group(result, "surveys").getItems().get(0);
+        assertThat(survey.getId()).isEqualTo("app1");
+        assertThat(survey.getSubtitle()).isEqualTo("Tech Survey · Tech stack: Struts 2.5");
     }
 
     @Test

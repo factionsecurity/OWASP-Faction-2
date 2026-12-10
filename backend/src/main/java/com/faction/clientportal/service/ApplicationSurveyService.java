@@ -1,7 +1,9 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.dto.ApplicationDto;
 import com.faction.clientportal.dto.ApplicationSurveyDto;
 import com.faction.clientportal.dto.AssessmentSurveyRequestDto;
+import com.faction.clientportal.dto.GlobalSearchResultDto;
 import com.faction.clientportal.dto.SurveyResponseDto;
 import com.faction.clientportal.dto.UpdateApplicationSurveyRequest;
 import com.faction.clientportal.exception.ResourceNotFoundException;
@@ -19,6 +21,10 @@ import com.faction.clientportal.repository.AssessmentRepository;
 import com.faction.clientportal.repository.AssessmentSurveyRequestRepository;
 import com.faction.clientportal.repository.SurveyTemplateRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -228,6 +234,83 @@ public class ApplicationSurveyService {
         ApplicationSurvey survey = findSurvey(applicationId, surveyId);
         requestRepository.deleteByApplicationSurveyId(survey.getId());
         surveyRepository.delete(survey);
+    }
+
+    // ---------- search ----------
+
+    /** How much answer text a global search item shows around the match. */
+    static final int SNIPPET_LENGTH = 80;
+
+    /**
+     * Global search's surveys group: applications with a survey answer containing {@code query},
+     * scoped exactly like the Applications list (it is that list's {@code surveyText} filter), one
+     * item per application. The item shows the first matching answer, taken from the
+     * most recently updated matching survey, and is badged "Retired" when that survey's template
+     * has been deactivated or deleted.
+     */
+    public Page<GlobalSearchResultDto.Item> searchByAnswer(String query, int size, Authentication auth) {
+        Page<ApplicationDto> applications = applicationService.searchApplications(
+                null, null, null, null, query, PageRequest.of(0, size, Sort.by("name")), auth);
+        if (applications.getContent().isEmpty()) {
+            return new PageImpl<>(List.of(), applications.getPageable(), applications.getTotalElements());
+        }
+        List<String> pageIds = applications.getContent().stream().map(ApplicationDto::getId).toList();
+        Map<String, List<ApplicationSurvey>> byApplication = surveyRepository.findByApplicationIdIn(pageIds).stream()
+                .sorted(Comparator.comparing(ApplicationSurvey::getUpdatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .collect(Collectors.groupingBy(ApplicationSurvey::getApplicationId));
+        Set<String> templateIds = byApplication.values().stream().flatMap(List::stream)
+                .map(ApplicationSurvey::getTemplateId).filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<String, SurveyTemplate> templates = templateRepository.findAllById(templateIds).stream()
+                .collect(Collectors.toMap(SurveyTemplate::getId, Function.identity()));
+
+        String lower = query == null ? "" : query.trim().toLowerCase();
+        List<GlobalSearchResultDto.Item> items = new ArrayList<>();
+        for (ApplicationDto app : applications.getContent()) {
+            GlobalSearchResultDto.Item.ItemBuilder item = GlobalSearchResultDto.Item.builder()
+                    .id(app.getId()).title(app.getName());
+            firstMatch(byApplication.getOrDefault(app.getId(), List.of()), lower).ifPresent(match -> {
+                SurveyTemplate template = templates.get(match.survey().getTemplateId());
+                item.subtitle(match.survey().getTemplateName() + " · " + match.response().getQuestionText()
+                        + ": " + snippet(match.response().getAnswer(), lower));
+                item.badge(template == null || !template.isActive() ? "Retired" : null);
+            });
+            items.add(item.build());
+        }
+        return new PageImpl<>(items, applications.getPageable(), applications.getTotalElements());
+    }
+
+    private record AnswerMatch(ApplicationSurvey survey, SurveyResponse response) {}
+
+    /** The first answer containing {@code lower}, surveys in the order given, questions in survey order. */
+    private static Optional<AnswerMatch> firstMatch(List<ApplicationSurvey> surveys, String lower) {
+        for (ApplicationSurvey survey : surveys) {
+            if (survey.getResponses() == null) continue;
+            Optional<SurveyResponse> response = survey.getResponses().stream()
+                    .sorted(Comparator.comparingInt(SurveyResponse::getOrder))
+                    .filter(r -> r.getAnswer() != null && r.getAnswer().toLowerCase().contains(lower))
+                    .findFirst();
+            if (response.isPresent()) return Optional.of(new AnswerMatch(survey, response.get()));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * About {@value #SNIPPET_LENGTH} characters of an answer centred on the first case-insensitive
+     * match of {@code query}, HTML tags stripped and whitespace collapsed, with "…" at a cut end.
+     * When the match is not in the plain text (it was inside markup) the snippet starts at the top.
+     */
+    static String snippet(String answer, String query) {
+        if (answer == null) return "";
+        String text = answer.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+        if (text.length() <= SNIPPET_LENGTH) return text;
+        String q = query == null ? "" : query.trim().toLowerCase();
+        int at = q.isEmpty() ? -1 : text.toLowerCase().indexOf(q);
+        int start = at < 0 ? 0 : at + q.length() / 2 - SNIPPET_LENGTH / 2;
+        start = Math.max(0, Math.min(start, text.length() - SNIPPET_LENGTH));
+        int end = start + SNIPPET_LENGTH;
+        return (start > 0 ? "…" : "") + text.substring(start, end).trim() + (end < text.length() ? "…" : "");
     }
 
     // ---------- rules ----------
