@@ -366,6 +366,7 @@ export default function ApplicationEdit() {
   }, [searchParams]);
 
   // Same-page chat links navigate client-side so the URL effect above reacts without a reload.
+  // Runs in the capture phase so in-app links navigate in place instead of the editor's new-tab handler.
   const handleChatLinkClick = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest('a');
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -383,6 +384,7 @@ export default function ApplicationEdit() {
     }
     if (url.origin !== window.location.origin || url.pathname.startsWith('/api/')) return;
     e.preventDefault();
+    e.stopPropagation();
     navigate(url.pathname + url.search + url.hash);
   };
 
@@ -1706,7 +1708,7 @@ export default function ApplicationEdit() {
                           </button>
                         )}
                       </div>
-                      <div className="app-chat-body" onClick={handleChatLinkClick}>
+                      <div className="app-chat-body" onClickCapture={handleChatLinkClick}>
                         <RichTextEditor value={c.systemGenerated ? marked.parse(c.content) as string : c.content} disabled />
                       </div>
                     </div>
