@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import type { MentionableUser, AssessorAvailability, RetestCompletionLog, RetestActivitySummary, LoginRequest, LoginResponse, User, Role, ResourcePermissions, ApiResponse, PagedApiResponse, CreateUserRequest, UpdateUserRequest, Team, CreateTeamRequest, UpdateTeamRequest, CreateRoleRequest, UpdateRoleRequest, ApiKey, CreateApiKeyRequest, CreateApiKeyResponse, AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, Organization, CreateOrganizationRequest, UpdateOrganizationRequest, Application, ApplicationStatus, ApplicationComment, ApplicationImportResult, CreateApplicationRequest, UpdateApplicationRequest, ApplicationConnection, CreateApplicationConnectionRequest, UpdateApplicationConnectionRequest, ReportTemplate, ReportTemplateSummary, CreateReportTemplateRequest, UpdateReportTemplateRequest, Assessment, CreateAssessmentRequest, UpdateAssessmentRequest, AssessmentMetrics, VulnerabilityCategory, CreateVulnerabilityCategoryRequest, UpdateVulnerabilityCategoryRequest, DefaultVulnerability, CreateDefaultVulnerabilityRequest, UpdateDefaultVulnerabilityRequest, DefaultVulnerabilityImportResult, UserDefinedField, Vulnerability, VulnerabilityListItem, VulnerabilityComment, CreateVulnerabilityRequest, UpdateVulnerabilityRequest, UpdateRemediationPlanRequest, UpdateVulnerabilityExceptionRequest, AssessmentFile, EntityFieldConfig, FieldScope, PeerReview, UpdatePeerReviewRequest, AcceptPeerReviewRequest, AssessmentWorkflowConfig, ChecklistTemplate, CreateChecklistTemplateRequest, UpdateChecklistTemplateRequest, AssessmentChecklist, AddAssessmentChecklistRequest, UpdateAssessmentChecklistRequest, AssignedUser, AssignUserRequest, UserApplicationAssignment, SsoConfig, SsoStatus, AzureDirectoryUser, NotebookNode, NotebookSearchResult, CreateNotebookNodeRequest, UpdateNotebookNodeRequest, MoveNotebookNodeRequest, NotebookAttachment, Retest, CreateRetestRequest, UpdateRetestRequest, CompleteRetestRequest, RetestReportReady, EmailConfig, UpdateEmailConfigRequest, TestEmailRequest, TestEmailResponse, InboundEmailConfig, UpdateInboundEmailConfigRequest, Branding, BrandingAssetSlot, UpdateBrandingSizesRequest, EmailNotificationConfig, UpdateEmailNotificationConfigRequest, NotificationPreference, UpdateNotificationPreferencesRequest, AiProviderConfig, DelegatedAiKind, SaveAiProviderConfigRequest, TestAiProviderRequest, TestAiProviderResponse, AiPromptTemplate, SaveAiPromptTemplateRequest, AiPromptSummary, AiPromptScope, ExecuteAiPromptRequest, AskAiRequest, AiGenerationResponse, SuggestAiTitleRequest, WebSearchConfig, UpdateWebSearchConfigRequest, AiAnonymizationConfig, UpdateAiAnonymizationConfigRequest, AiLogConfig, UpdateAiLogConfigRequest, AiRequestLog, AiTokenUsageDay, UserAccessLog, UserActivityLog, LogRetention, McpServerConfig, McpStatus, McpToolCallLog, Notification, NotificationTargetType, SurveyTemplate, CreateSurveyTemplateRequest, UpdateSurveyTemplateRequest, AssessmentSurvey, AddAssessmentSurveyRequest, UpdateAssessmentSurveyRequest, ApplicationIdConfig, ReportDocuments, Campaign, CreateCampaignRequest, UpdateCampaignRequest, AssessmentImportPreview, AssessmentImportResult, ManagerDashboardSummary, OrganizationDashboard, OrganizationDashboardFilters, ManagerDashboardStats, ManagerDashboardAssessment, ManagerDashboardVulnerability, ManagerDashboardVulnerabilityDetail, ManagerDashboardFilters, VulnerabilityTrendSummary, RemediationQueueRow, RemediationQueueSummary, AssignableUser, SubOrganization, SubOrganizationRequest, VulnerabilityStageCompletion, Extension, ExtensionLog, UpdateExtensionRequest, ExternalApplication, EditionStatus, UpgradeRequired, ContentTemplate, ContentTemplateScope, UserFieldValues, GlobalSearchResult, SaveContentTemplateRequest,
+import type { MentionableUser, AssessorAvailability, RetestCompletionLog, RetestActivitySummary, LoginRequest, LoginResponse, User, Role, ResourcePermissions, ApiResponse, PagedApiResponse, CreateUserRequest, UpdateUserRequest, Team, CreateTeamRequest, UpdateTeamRequest, CreateRoleRequest, UpdateRoleRequest, ApiKey, CreateApiKeyRequest, CreateApiKeyResponse, AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, Organization, CreateOrganizationRequest, UpdateOrganizationRequest, Application, ApplicationStatus, ApplicationComment, ApplicationImportResult, CreateApplicationRequest, UpdateApplicationRequest, ApplicationConnection, CreateApplicationConnectionRequest, UpdateApplicationConnectionRequest, ReportTemplate, ReportTemplateSummary, CreateReportTemplateRequest, UpdateReportTemplateRequest, Assessment, CreateAssessmentRequest, UpdateAssessmentRequest, AssessmentMetrics, VulnerabilityCategory, CreateVulnerabilityCategoryRequest, UpdateVulnerabilityCategoryRequest, DefaultVulnerability, CreateDefaultVulnerabilityRequest, UpdateDefaultVulnerabilityRequest, DefaultVulnerabilityImportResult, UserDefinedField, Vulnerability, VulnerabilityListItem, VulnerabilityComment, CreateVulnerabilityRequest, UpdateVulnerabilityRequest, UpdateRemediationPlanRequest, UpdateVulnerabilityExceptionRequest, AssessmentFile, EntityFieldConfig, FieldScope, PeerReview, UpdatePeerReviewRequest, AcceptPeerReviewRequest, AssessmentWorkflowConfig, ChecklistTemplate, CreateChecklistTemplateRequest, UpdateChecklistTemplateRequest, AssessmentChecklist, AddAssessmentChecklistRequest, UpdateAssessmentChecklistRequest, AssignedUser, AssignUserRequest, UserApplicationAssignment, SsoConfig, SsoStatus, AzureDirectoryUser, NotebookNode, NotebookSearchResult, CreateNotebookNodeRequest, UpdateNotebookNodeRequest, MoveNotebookNodeRequest, NotebookAttachment, Retest, CreateRetestRequest, UpdateRetestRequest, CompleteRetestRequest, RetestReportReady, EmailConfig, UpdateEmailConfigRequest, TestEmailRequest, TestEmailResponse, InboundEmailConfig, UpdateInboundEmailConfigRequest, Branding, BrandingAssetSlot, UpdateBrandingSizesRequest, EmailNotificationConfig, UpdateEmailNotificationConfigRequest, NotificationPreference, UpdateNotificationPreferencesRequest, AiProviderConfig, DelegatedAiKind, SaveAiProviderConfigRequest, TestAiProviderRequest, TestAiProviderResponse, AiPromptTemplate, SaveAiPromptTemplateRequest, AiPromptSummary, AiPromptScope, ExecuteAiPromptRequest, AskAiRequest, AiGenerationResponse, SuggestAiTitleRequest, WebSearchConfig, UpdateWebSearchConfigRequest, AiAnonymizationConfig, UpdateAiAnonymizationConfigRequest, AiLogConfig, UpdateAiLogConfigRequest, AiRequestLog, AiTokenUsageDay, UserAccessLog, UserActivityLog, LogRetention, McpServerConfig, McpStatus, McpToolCallLog, Notification, NotificationTargetType, SurveyTemplate, CreateSurveyTemplateRequest, UpdateSurveyTemplateRequest, ApplicationSurvey, AssessmentSurveyRequest, AddAssessmentSurveyRequest, UpdateApplicationSurveyRequest, ApplicationIdConfig, ReportDocuments, Campaign, CreateCampaignRequest, UpdateCampaignRequest, AssessmentImportPreview, AssessmentImportResult, ManagerDashboardSummary, OrganizationDashboard, OrganizationDashboardFilters, ManagerDashboardStats, ManagerDashboardAssessment, ManagerDashboardVulnerability, ManagerDashboardVulnerabilityDetail, ManagerDashboardFilters, VulnerabilityTrendSummary, RemediationQueueRow, RemediationQueueSummary, AssignableUser, SubOrganization, SubOrganizationRequest, VulnerabilityStageCompletion, Extension, ExtensionLog, UpdateExtensionRequest, ExternalApplication, EditionStatus, UpgradeRequired, ContentTemplate, ContentTemplateScope, UserFieldValues, GlobalSearchResult, SaveContentTemplateRequest,
   PasswordPolicy,
   TerminologyConfig,
   Workflow,
@@ -716,6 +716,8 @@ export const applicationsApi = {
       organizationIds?: string[];
       subOrganizationIds?: string[];
       statuses?: ApplicationStatus[];
+      /** Only applications whose survey answers contain this text. */
+      surveyText?: string;
     } = {},
   ): Promise<PagedApiResponse<Application[]>> => {
     const params: Record<string, string | number> = { page, size };
@@ -1901,35 +1903,55 @@ export const surveyTemplatesApi = {
 };
 
 export const assessmentSurveysApi = {
-  getByAssessment: async (assessmentId: string): Promise<ApiResponse<AssessmentSurvey[]>> => {
-    const response = await api.get<ApiResponse<AssessmentSurvey[]>>(
+  getByAssessment: async (assessmentId: string): Promise<ApiResponse<AssessmentSurveyRequest[]>> => {
+    const response = await api.get<ApiResponse<AssessmentSurveyRequest[]>>(
       `/assessments/${assessmentId}/surveys`
     );
     return response.data;
   },
 
-  add: async (assessmentId: string, data: AddAssessmentSurveyRequest): Promise<ApiResponse<AssessmentSurvey>> => {
-    const response = await api.post<ApiResponse<AssessmentSurvey>>(
+  add: async (assessmentId: string, data: AddAssessmentSurveyRequest): Promise<ApiResponse<AssessmentSurveyRequest>> => {
+    const response = await api.post<ApiResponse<AssessmentSurveyRequest>>(
       `/assessments/${assessmentId}/surveys`,
       data
     );
     return response.data;
   },
 
+  remove: async (assessmentId: string, requestId: string): Promise<void> => {
+    await api.delete(`/assessments/${assessmentId}/surveys/${requestId}`);
+  },
+};
+
+export const applicationSurveysApi = {
+  list: async (applicationId: string): Promise<ApiResponse<ApplicationSurvey[]>> => {
+    const response = await api.get<ApiResponse<ApplicationSurvey[]>>(
+      `/applications/${applicationId}/surveys`
+    );
+    return response.data;
+  },
+
+  get: async (applicationId: string, surveyId: string): Promise<ApiResponse<ApplicationSurvey>> => {
+    const response = await api.get<ApiResponse<ApplicationSurvey>>(
+      `/applications/${applicationId}/surveys/${surveyId}`
+    );
+    return response.data;
+  },
+
   update: async (
-    assessmentId: string,
+    applicationId: string,
     surveyId: string,
-    data: UpdateAssessmentSurveyRequest
-  ): Promise<ApiResponse<AssessmentSurvey>> => {
-    const response = await api.put<ApiResponse<AssessmentSurvey>>(
-      `/assessments/${assessmentId}/surveys/${surveyId}`,
+    data: UpdateApplicationSurveyRequest
+  ): Promise<ApiResponse<ApplicationSurvey>> => {
+    const response = await api.put<ApiResponse<ApplicationSurvey>>(
+      `/applications/${applicationId}/surveys/${surveyId}`,
       data
     );
     return response.data;
   },
 
-  remove: async (assessmentId: string, surveyId: string): Promise<void> => {
-    await api.delete(`/assessments/${assessmentId}/surveys/${surveyId}`);
+  remove: async (applicationId: string, surveyId: string): Promise<void> => {
+    await api.delete(`/applications/${applicationId}/surveys/${surveyId}`);
   },
 };
 

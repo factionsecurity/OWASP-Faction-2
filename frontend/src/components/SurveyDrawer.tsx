@@ -1,14 +1,16 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
-import { X, ArrowLeft, CheckCircle2, Clock } from 'lucide-react';
-import { assessmentSurveysApi } from '../api';
-import type { Assessment, AssessmentSurvey, SurveyResponse } from '../types';
+import { useEffect, useState, useRef } from 'react';
+import { X } from 'lucide-react';
+import { applicationSurveysApi } from '../api';
+import type { ApplicationSurvey, SurveyResponse } from '../types';
 import './SurveyDrawer.css';
 
 interface Props {
-  assessment: Assessment | null;
+  applicationId: string | null;
+  surveyId: string | null;
+  /** When given, the header shows this assessment's request state. */
+  assessmentId?: string;
   onClose: () => void;
-  readOnly?: boolean;
-  initialSurveyId?: string;
+  onSaved?: (s: ApplicationSurvey) => void;
 }
 
 function isAnswered(r: SurveyResponse): boolean {
@@ -22,121 +24,98 @@ function calcPct(responses: SurveyResponse[]): number {
   return Math.round((responses.filter(isAnswered).length / responses.length) * 100);
 }
 
-export default function SurveyDrawer({ assessment, onClose, readOnly = false, initialSurveyId }: Props) {
-  const [surveys, setSurveys] = useState<AssessmentSurvey[]>([]);
+export default function SurveyDrawer({ applicationId, surveyId, assessmentId, onClose, onSaved }: Props) {
+  const [survey, setSurvey] = useState<ApplicationSurvey | null>(null);
   const [loading, setLoading] = useState(false);
-  const [activeSurveyId, setActiveSurveyId] = useState<string | null>(null);
-  const [localAnswers, setLocalAnswers] = useState<Record<string, Record<string, string>>>({});
+  const [localAnswers, setLocalAnswers] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const debounceTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const isOpen = !!assessment;
+  const isOpen = !!applicationId && !!surveyId;
+  const readOnly = !survey?.canEdit;
 
   useEffect(() => {
-    if (!assessment) {
-      setSurveys([]);
-      setActiveSurveyId(null);
-      setLocalAnswers({});
-      return;
-    }
+    clearTimeout(debounceTimer.current);
+    setSurvey(null);
+    setLocalAnswers({});
+    if (!applicationId || !surveyId) return;
+    let cancelled = false;
     setLoading(true);
-    setActiveSurveyId(initialSurveyId ?? null);
-    assessmentSurveysApi.getByAssessment(assessment.id)
+    applicationSurveysApi.get(applicationId, surveyId)
       .then(res => {
-        const loaded = res.data ?? [];
-        setSurveys(loaded);
-        const map: Record<string, Record<string, string>> = {};
-        loaded.forEach(s => {
-          map[s.id] = {};
-          (s.responses ?? []).forEach(r => { map[s.id][r.questionId] = r.answer ?? ''; });
-        });
+        if (cancelled || !res.data) return;
+        setSurvey(res.data);
+        const map: Record<string, string> = {};
+        (res.data.responses ?? []).forEach(r => { map[r.questionId] = r.answer ?? ''; });
         setLocalAnswers(map);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [assessment?.id, initialSurveyId]);
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; clearTimeout(debounceTimer.current); };
+  }, [applicationId, surveyId]);
 
-  const activeSurvey = surveys.find(s => s.id === activeSurveyId) ?? null;
-
-  // Build live responses for active survey (merge stored responses with local answers)
-  const liveResponses = activeSurvey
-    ? (activeSurvey.responses ?? []).map(r => ({
-        ...r,
-        answer: localAnswers[activeSurvey.id]?.[r.questionId] ?? r.answer ?? '',
-      }))
-    : [];
-
-  const livePct = activeSurvey ? calcPct(liveResponses) : 0;
+  // Stored responses merged with local edits.
+  const liveResponses: SurveyResponse[] = (survey?.responses ?? []).map(r => ({
+    ...r,
+    answer: localAnswers[r.questionId] ?? r.answer ?? '',
+  }));
+  const livePct = calcPct(liveResponses);
   const allAnswered = liveResponses.length > 0 && liveResponses.every(isAnswered);
 
-  const saveAnswers = useCallback(async (surveyId: string, answers: Record<string, string>) => {
-    if (!assessment) return;
-    const survey = surveys.find(s => s.id === surveyId);
-    if (!survey) return;
+  const persist = async (answers: Record<string, string>, complete?: boolean) => {
+    if (!applicationId || !survey) return null;
     const responses: SurveyResponse[] = (survey.responses ?? []).map(r => ({
       ...r,
       answer: answers[r.questionId] ?? r.answer ?? '',
     }));
-    try {
-      const res = await assessmentSurveysApi.update(assessment.id, surveyId, { responses });
-      if (res.data) {
-        setSurveys(prev => prev.map(s => s.id === surveyId ? res.data! : s));
-      }
-    } catch { /* silently fail */ }
-  }, [assessment, surveys]);
+    const res = await applicationSurveysApi.update(
+      applicationId, survey.id, complete ? { responses, complete: true } : { responses });
+    if (res.data) {
+      setSurvey(res.data);
+      onSaved?.(res.data);
+    }
+    return res.data ?? null;
+  };
 
   const handleAnswerChange = (questionId: string, answer: string) => {
-    if (!activeSurveyId) return;
-    setLocalAnswers(prev => {
-      const updated = { ...prev[activeSurveyId], [questionId]: answer };
-      clearTimeout(debounceTimers.current[activeSurveyId]);
-      debounceTimers.current[activeSurveyId] = setTimeout(() => saveAnswers(activeSurveyId, updated), 600);
-      return { ...prev, [activeSurveyId]: updated };
-    });
+    if (readOnly) return;
+    const updated = { ...localAnswers, [questionId]: answer };
+    setLocalAnswers(updated);
+    clearTimeout(debounceTimer.current);
+    debounceTimer.current = setTimeout(() => { persist(updated).catch(() => {}); }, 600);
   };
 
-  const handleSubmit = async () => {
-    if (!assessment || !activeSurveyId || !allAnswered) return;
+  const handleSave = async () => {
+    clearTimeout(debounceTimer.current);
+    setSaving(true);
+    try { await persist(localAnswers); } catch { /* silently fail */ } finally { setSaving(false); }
+  };
+
+  const handleComplete = async () => {
+    if (!allAnswered) return;
+    clearTimeout(debounceTimer.current);
     setSubmitting(true);
-    try {
-      // Save answers first, then mark complete
-      const answers = localAnswers[activeSurveyId] ?? {};
-      const survey = surveys.find(s => s.id === activeSurveyId)!;
-      const responses: SurveyResponse[] = (survey.responses ?? []).map(r => ({
-        ...r,
-        answer: answers[r.questionId] ?? r.answer ?? '',
-      }));
-      const res = await assessmentSurveysApi.update(assessment.id, activeSurveyId, { responses, complete: true });
-      if (res.data) {
-        setSurveys(prev => prev.map(s => s.id === activeSurveyId ? res.data! : s));
-        setActiveSurveyId(null); // go back to table
-      }
-    } catch { /* silently fail */ } finally {
-      setSubmitting(false);
-    }
+    try { await persist(localAnswers, true); } catch { /* silently fail */ } finally { setSubmitting(false); }
   };
 
-  const surveyPct = (s: AssessmentSurvey) => {
-    const answers = localAnswers[s.id] ?? {};
-    const responses = (s.responses ?? []).map(r => ({ ...r, answer: answers[r.questionId] ?? r.answer ?? '' }));
-    return calcPct(responses);
-  };
+  const request = assessmentId ? survey?.requests?.find(r => r.assessmentId === assessmentId) : undefined;
 
   return (
     <>
       {isOpen && <div className="drawer-overlay" onClick={onClose} />}
       <div className={`survey-drawer${isOpen ? ' open' : ''}`}>
         <div className="survey-drawer-header">
-          {activeSurveyId ? (
-            <button className="survey-drawer-back" onClick={() => setActiveSurveyId(null)} title="Back to surveys">
-              <ArrowLeft size={16} />
-            </button>
-          ) : null}
           <div className="survey-drawer-title">
-            <span>{assessment?.name ?? ''}</span>
-            <span className="survey-drawer-subtitle">
-              {activeSurvey ? activeSurvey.templateName : 'Surveys'}
-            </span>
+            <span>{survey?.templateName ?? ''}</span>
+            {request && (
+              <span className="survey-drawer-subtitle">
+                Requested for {request.assessmentName} ·{' '}
+                {request.confirmedAt
+                  ? `Confirmed by ${request.confirmedBy ?? 'unknown'} on ${new Date(request.confirmedAt).toLocaleDateString()}`
+                  : 'Waiting on owner'}
+              </span>
+            )}
           </div>
           <button className="survey-drawer-close" onClick={onClose} title="Close">
             <X size={18} />
@@ -145,11 +124,10 @@ export default function SurveyDrawer({ assessment, onClose, readOnly = false, in
 
         <div className="survey-drawer-body">
           {loading ? (
-            <p className="survey-drawer-empty">Loading surveys…</p>
-          ) : surveys.length === 0 ? (
-            <p className="survey-drawer-empty">No surveys attached to this assessment.</p>
-          ) : activeSurvey ? (
-            /* ── Question view ── */
+            <p className="survey-drawer-empty">Loading survey…</p>
+          ) : !survey ? (
+            <p className="survey-drawer-empty">Survey not found.</p>
+          ) : (
             <div className="survey-questions-view">
               <div className="survey-progress-bar-wrap">
                 <div className="survey-progress-bar">
@@ -164,14 +142,14 @@ export default function SurveyDrawer({ assessment, onClose, readOnly = false, in
                     <label className="survey-q-label">
                       {r.questionText}
                       {!isAnswered(r) && <span className="survey-q-required">*</span>}
+                      {r.changed && <span className="survey-changed-pill">Changed</span>}
                     </label>
-
                     {r.fieldType === 'TEXTAREA' && (
                       <textarea
                         className="form-input survey-q-textarea"
                         rows={3}
                         value={r.answer ?? ''}
-                        onChange={e => !readOnly && handleAnswerChange(r.questionId, e.target.value)}
+                        onChange={e => handleAnswerChange(r.questionId, e.target.value)}
                         placeholder={readOnly ? '—' : 'Enter your answer…'}
                         readOnly={readOnly}
                       />
@@ -184,7 +162,7 @@ export default function SurveyDrawer({ assessment, onClose, readOnly = false, in
                             key={opt}
                             type="button"
                             className={`survey-yn-btn${r.answer === opt ? ' selected' : ''}`}
-                            onClick={() => !readOnly && handleAnswerChange(r.questionId, opt)}
+                            onClick={() => handleAnswerChange(r.questionId, opt)}
                             disabled={readOnly}
                           >
                             {opt}
@@ -197,7 +175,7 @@ export default function SurveyDrawer({ assessment, onClose, readOnly = false, in
                       <select
                         className="form-input"
                         value={r.answer ?? ''}
-                        onChange={e => !readOnly && handleAnswerChange(r.questionId, e.target.value)}
+                        onChange={e => handleAnswerChange(r.questionId, e.target.value)}
                         disabled={readOnly}
                       >
                         <option value="">Select an option…</option>
@@ -206,6 +184,11 @@ export default function SurveyDrawer({ assessment, onClose, readOnly = false, in
                         ))}
                       </select>
                     )}
+                    {r.changed && (
+                      <p className="survey-q-previous">
+                        Previously: {r.previousAnswer?.trim() ? r.previousAnswer : 'blank'}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -213,67 +196,27 @@ export default function SurveyDrawer({ assessment, onClose, readOnly = false, in
               {!readOnly && (
                 <div className="survey-submit-row">
                   {!allAnswered && (
-                    <p className="survey-submit-hint">Answer all questions to submit.</p>
+                    <p className="survey-submit-hint">Answer all questions to complete.</p>
                   )}
+                  <div className="survey-submit-actions">
+                  <button
+                    className={`btn btn-secondary btn-md${saving ? ' btn-disabled' : ''}`}
+                    onClick={handleSave}
+                    disabled={saving || submitting}
+                  >
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
                   <button
                     className={`btn btn-primary btn-md${!allAnswered || submitting ? ' btn-disabled' : ''}`}
-                    onClick={handleSubmit}
-                    disabled={!allAnswered || submitting}
+                    onClick={handleComplete}
+                    disabled={!allAnswered || submitting || saving}
                   >
-                    {submitting ? 'Submitting…' : 'Submit Survey'}
+                    {submitting ? 'Completing…' : 'Complete'}
                   </button>
+                  </div>
                 </div>
               )}
             </div>
-          ) : (
-            /* ── Survey table ── */
-            <table className="survey-list-table">
-              <thead>
-                <tr>
-                  <th>Survey</th>
-                  <th>Status</th>
-                  <th>Complete</th>
-                  <th>Completed</th>
-                </tr>
-              </thead>
-              <tbody>
-                {surveys.map(s => {
-                  const pct = surveyPct(s);
-                  const isDone = s.status === 'COMPLETE';
-                  return (
-                    <tr
-                      key={s.id}
-                      className="survey-list-row"
-                      onClick={() => setActiveSurveyId(s.id)}
-                    >
-                      <td className="survey-list-name">{s.templateName}</td>
-                      <td>
-                        {isDone ? (
-                          <span className="survey-status-chip complete">
-                            <CheckCircle2 size={13} /> Complete
-                          </span>
-                        ) : (
-                          <span className="survey-status-chip pending">
-                            <Clock size={13} /> Needs Attention
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="survey-list-pct-wrap">
-                          <div className="survey-list-pct-bar">
-                            <div className="survey-list-pct-fill" style={{ width: `${pct}%` }} />
-                          </div>
-                          <span className="survey-list-pct-label">{pct}%</span>
-                        </div>
-                      </td>
-                      <td className="survey-list-date">
-                        {s.completedAt ? new Date(s.completedAt).toLocaleDateString() : '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
           )}
         </div>
       </div>

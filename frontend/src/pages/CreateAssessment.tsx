@@ -23,7 +23,7 @@ import type {
   Team,
   User,
   SurveyTemplate,
-  AssessmentSurvey,
+  AssessmentSurveyRequest,
   UserDefinedField,
   Application,
   AssessmentPrefill,
@@ -227,7 +227,7 @@ export default function CreateAssessment() {
 
   // Surveys
   const [availableSurveyTemplates, setAvailableSurveyTemplates] = useState<SurveyTemplate[]>([]);
-  const [assessmentSurveys, setAssessmentSurveys] = useState<AssessmentSurvey[]>([]);
+  const [assessmentSurveys, setAssessmentSurveys] = useState<AssessmentSurveyRequest[]>([]);
   const [surveyToAdd, setSurveyToAdd] = useState('');
   const [addingSurvey, setAddingSurvey] = useState(false);
   const [pendingSurveyTemplateIds, setPendingSurveyTemplateIds] = useState<string[]>([]);
@@ -1890,7 +1890,7 @@ export default function CreateAssessment() {
                     >
                       <option value="">Select survey…</option>
                       {availableSurveyTemplates
-                        .filter(t => !assessmentSurveys.some(s => s.templateId === t.id) && !pendingSurveyTemplateIds.includes(t.id))
+                        .filter(t => !assessmentSurveys.some(s => s.templateName === t.name) && !pendingSurveyTemplateIds.includes(t.id))
                         .map(t => (
                           <option key={t.id} value={t.id}>{t.name}</option>
                         ))}
@@ -1950,10 +1950,10 @@ export default function CreateAssessment() {
                         <div className="attachment-info">
                           <span className="attachment-name">{s.templateName}</span>
                           <span className="attachment-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <Badge variant={s.status === 'COMPLETE' ? 'success' : 'warning'} size="sm">
-                              {s.status === 'COMPLETE' ? 'Complete' : 'Incomplete'}
+                            <Badge variant={s.surveyStatus === 'COMPLETE' ? 'success' : 'warning'} size="sm">
+                              {s.surveyStatus === 'COMPLETE' ? 'Complete' : 'Incomplete'}
                             </Badge>
-                            {s.completedBy && <span>{s.completedBy}</span>}
+                            {s.confirmedBy && <span>{s.confirmedBy}</span>}
                           </span>
                         </div>
                         <div className="attachment-actions">
@@ -2231,10 +2231,10 @@ export default function CreateAssessment() {
 
       {viewSurveyId && id && (
         <SurveyDrawer
-          assessment={{ id, name: formData.name } as any}
+          applicationId={formData.applicationId || null}
+          surveyId={assessmentSurveys.find(r => r.id === viewSurveyId)?.applicationSurveyId ?? null}
+          assessmentId={id}
           onClose={() => setViewSurveyId(null)}
-          readOnly={true}
-          initialSurveyId={viewSurveyId}
         />
       )}
     </Page>

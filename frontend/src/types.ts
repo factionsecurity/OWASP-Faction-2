@@ -1368,7 +1368,7 @@ export interface VulnerabilityComment {
  * organization has been loaded.
  */
 /** One kind of record in a global search answer. */
-export type GlobalSearchGroupType = 'vulnerabilities' | 'assessments' | 'applications' | 'users' | 'assessmentTypes';
+export type GlobalSearchGroupType = 'vulnerabilities' | 'assessments' | 'applications' | 'users' | 'assessmentTypes' | 'surveys';
 
 export interface GlobalSearchItem {
   id: string;
@@ -1642,27 +1642,55 @@ export interface SurveyResponse {
   fieldType: SurveyFieldType;
   dropdownOptions?: string[];
   answer: string | null;
+  /** The answer when the survey was last reopened; null when blank or never reopened. */
+  previousAnswer: string | null;
+  /** True when the answer differs from previousAnswer since a reopen. */
+  changed: boolean;
   order: number;
 }
 
-export interface AssessmentSurvey {
+/** An application's living survey (one per application + template). `responses` is null in list views. */
+export interface ApplicationSurvey {
   id: string;
-  assessmentId: string;
+  applicationId: string;
   templateId: string;
   templateName: string;
+  templateActive: boolean;
   status: SurveyStatus;
-  responses: SurveyResponse[];
+  responses: SurveyResponse[] | null;
+  changedCount: number;
   completedBy: string | null;
   completedAt: string | null;
+  reopenedAt: string | null;
+  lastRequestedAssessmentId: string | null;
+  lastRequestedAssessmentName: string | null;
+  requests: AssessmentSurveyRequest[];
+  canEdit: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** An assessment's request on an application survey, joined to the survey's current state. */
+export interface AssessmentSurveyRequest {
+  id: string;
+  assessmentId: string;
+  assessmentName: string;
+  applicationId: string;
+  applicationSurveyId: string;
+  templateName: string;
+  surveyStatus: SurveyStatus;
+  changedCount: number;
+  requestedBy: string | null;
+  requestedAt: string;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
 }
 
 export interface AddAssessmentSurveyRequest {
   templateId: string;
 }
 
-export interface UpdateAssessmentSurveyRequest {
+export interface UpdateApplicationSurveyRequest {
   responses?: SurveyResponse[];
   complete?: boolean;
 }

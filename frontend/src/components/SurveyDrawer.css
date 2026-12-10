@@ -271,6 +271,35 @@
   margin-left: 0.2rem;
 }
 
+.survey-changed-pill {
+  display: inline-block;
+  margin-left: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.1rem 0.5rem;
+  border-radius: 9999px;
+  background: rgba(236, 153, 75, 0.12);
+  color: var(--warning-color, #ec993b);
+}
+
+[data-theme="light"] .survey-changed-pill {
+  font-weight: 700;
+  background: rgba(236, 153, 75, 0.18);
+  color: #b45309;
+}
+
+.survey-q-previous {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+.survey-submit-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .survey-q-textarea {
   width: 100%;
   resize: vertical;

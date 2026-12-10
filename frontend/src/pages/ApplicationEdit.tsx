@@ -21,7 +21,7 @@ import type {
   UserDefinedField,
   ApplicationComment,
   Assessment,
-  AssessmentSurvey,
+  AssessmentSurveyRequest,
   Vulnerability,
 } from '../types';
 import RichTextEditor, { type RichTextEditorRef } from '../components/RichTextEditor';
@@ -255,7 +255,7 @@ export default function ApplicationEdit() {
   const [assessmentSearch, setAssessmentSearch] = useState('');
   const [assessmentPage, setAssessmentPage] = useState(0);
   const [assessmentSort, setAssessmentSort] = useState<SortState | null>(null);
-  const [assessmentSurveyMap, setAssessmentSurveyMap] = useState<Record<string, AssessmentSurvey[]>>({});
+  const [assessmentSurveyMap, setAssessmentSurveyMap] = useState<Record<string, AssessmentSurveyRequest[]>>({});
   const [surveyAssessment, setSurveyAssessment] = useState<Assessment | null>(null);
   const [previewAssessment, setPreviewAssessment] = useState<Assessment | null>(null);
 
@@ -420,13 +420,13 @@ export default function ApplicationEdit() {
           Promise.all(appAssessments.map((a) =>
             assessmentSurveysApi.getByAssessment(a.id)
               .then((r) => ({ id: a.id, surveys: r.data || [] }))
-              .catch(() => ({ id: a.id, surveys: [] as AssessmentSurvey[] }))
+              .catch(() => ({ id: a.id, surveys: [] as AssessmentSurveyRequest[] }))
           )),
         ]);
         if (!cancelled) {
           setVulnAssessmentMap(map);
           setAppVulnerabilities(vulnResults.flat());
-          const surveyMap: Record<string, AssessmentSurvey[]> = {};
+          const surveyMap: Record<string, AssessmentSurveyRequest[]> = {};
           surveyResults.forEach(({ id: aid, surveys }) => { surveyMap[aid] = surveys; });
           setAssessmentSurveyMap(surveyMap);
         }
@@ -764,7 +764,7 @@ export default function ApplicationEdit() {
       render: (a) => {
         const surveys = assessmentSurveyMap[a.id] ?? [];
         if (surveys.length === 0) return null;
-        const incomplete = surveys.filter((s) => s.status !== 'COMPLETE').length;
+        const incomplete = surveys.filter((s) => s.surveyStatus !== 'COMPLETE').length;
         const allDone = incomplete === 0;
         return (
           <ActionButtons>
@@ -1525,7 +1525,9 @@ export default function ApplicationEdit() {
       />
 
       <SurveyDrawer
-        assessment={surveyAssessment}
+        applicationId={surveyAssessment?.applicationId ?? null}
+        surveyId={surveyAssessment ? (assessmentSurveyMap[surveyAssessment.id]?.[0]?.applicationSurveyId ?? null) : null}
+        assessmentId={surveyAssessment?.id}
         onClose={() => setSurveyAssessment(null)}
       />
 

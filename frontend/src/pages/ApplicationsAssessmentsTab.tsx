@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, ClipboardList } from 'lucide-react';
 import { assessmentsApi, assessmentSurveysApi, applicationsApi } from '../api';
-import type { Assessment, AssessmentSurvey } from '../types';
+import type { Assessment, AssessmentSurveyRequest } from '../types';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
 import { Badge, IconButton, ActionButtons } from '../components';
 import { MultiSelect, SelectOption } from '../components/SearchableSelect';
@@ -39,7 +39,7 @@ export default function ApplicationsAssessmentsTab() {
   const [previewAssessment, setPreviewAssessment] = useState<Assessment | null>(null);
   const [surveyAssessment, setSurveyAssessment] = useState<Assessment | null>(null);
   const [initialSurveyId, setInitialSurveyId] = useState<string | undefined>(undefined);
-  const [surveyMap, setSurveyMap] = useState<Record<string, AssessmentSurvey[]>>({});
+  const [surveyMap, setSurveyMap] = useState<Record<string, AssessmentSurveyRequest[]>>({});
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Request-sequence guards so a slow earlier response can't overwrite a newer one.
@@ -84,10 +84,10 @@ export default function ApplicationsAssessmentsTab() {
       const surveyResults = await Promise.all(rows.map(a =>
         assessmentSurveysApi.getByAssessment(a.id)
           .then(r => ({ id: a.id, surveys: r.data || [] }))
-          .catch(() => ({ id: a.id, surveys: [] as AssessmentSurvey[] }))
+          .catch(() => ({ id: a.id, surveys: [] as AssessmentSurveyRequest[] }))
       ));
       if (reqId !== loadPageReq.current) return; // a newer load started during the survey fetch
-      const map: Record<string, AssessmentSurvey[]> = {};
+      const map: Record<string, AssessmentSurveyRequest[]> = {};
       surveyResults.forEach(({ id, surveys }) => { map[id] = surveys; });
       setSurveyMap(map);
     } finally {
@@ -206,7 +206,7 @@ export default function ApplicationsAssessmentsTab() {
       render: (a) => {
         const surveys = surveyMap[a.id] ?? [];
         if (surveys.length === 0) return null;
-        const incomplete = surveys.filter(s => s.status !== 'COMPLETE').length;
+        const incomplete = surveys.filter(s => s.surveyStatus !== 'COMPLETE').length;
         const allDone = incomplete === 0;
         return (
           <ActionButtons>
@@ -310,8 +310,9 @@ export default function ApplicationsAssessmentsTab() {
       />
 
       <SurveyDrawer
-        assessment={surveyAssessment}
-        initialSurveyId={initialSurveyId}
+        applicationId={surveyAssessment?.applicationId ?? null}
+        surveyId={initialSurveyId ?? (surveyAssessment ? (surveyMap[surveyAssessment.id]?.[0]?.applicationSurveyId ?? null) : null)}
+        assessmentId={surveyAssessment?.id}
         onClose={() => {
           setSurveyAssessment(null);
           setInitialSurveyId(undefined);
