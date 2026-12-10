@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { ApplicationExtraSections } from '@enterprise';
 import UserAvatar from '../components/UserAvatar';
 import {
@@ -254,10 +254,11 @@ export default function ApplicationEdit() {
 
   // Assessments tab in the same panel
   const [searchParams, setSearchParams] = useSearchParams();
-  const [detailTab, setDetailTab] = useState<'vulnerabilities' | 'assessments' | 'surveys'>(() => {
+  const tabFromUrl = (): 'vulnerabilities' | 'assessments' | 'surveys' => {
     const t = searchParams.get('tab');
     return t === 'surveys' || t === 'assessments' ? t : 'vulnerabilities';
-  });
+  };
+  const [detailTab, setDetailTab] = useState<'vulnerabilities' | 'assessments' | 'surveys'>(tabFromUrl);
   const [assessmentSearch, setAssessmentSearch] = useState('');
   const [assessmentPage, setAssessmentPage] = useState(0);
   const [assessmentSort, setAssessmentSort] = useState<SortState | null>(null);
@@ -269,7 +270,9 @@ export default function ApplicationEdit() {
     return sid ? { surveyId: sid } : null;
   });
   // Assessment whose request picker is open (assessments with several open survey requests)
-  const [surveyPickerFor, setSurveyPickerFor] = useState<string | null>(null);
+  const [surveyPicker, setSurveyPicker] = useState<{ assessmentId: string; top: number; left: number } | null>(null);
+  const surveyPickerFor = surveyPicker?.assessmentId ?? null;
+  const navigate = useNavigate();
   const [appSurveys, setAppSurveys] = useState<ApplicationSurvey[]>([]);
   const [surveysLoading, setSurveysLoading] = useState(false);
   const [confirmDeleteSurveyId, setConfirmDeleteSurveyId] = useState<string | null>(null);
@@ -351,6 +354,47 @@ export default function ApplicationEdit() {
 
   useEffect(() => { loadSurveys(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
 
+  // Follow later URL changes too (e.g. a chat link to ?tab=surveys&survey=<id> on this page).
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    setDetailTab(t === 'surveys' || t === 'assessments' ? t : 'vulnerabilities');
+    const sid = searchParams.get('survey');
+    if (sid) {
+      setOpenSurvey((cur) => (cur?.surveyId === sid ? cur : { surveyId: sid }));
+    }
+  }, [searchParams]);
+
+  // Dismiss the assessment survey picker on outside click, Escape, scroll or resize.
+  useEffect(() => {
+    if (!surveyPicker) return;
+    const close = () => setSurveyPicker(null);
+    const onDown = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el?.closest('.app-survey-picker, .app-survey-trigger')) close();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [surveyPicker]);
+
+  // Same-page chat links navigate client-side so the URL effect above reacts without a reload.
+  const handleChatLinkClick = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest('a');
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    const href = a.getAttribute('href');
+    if (!href || !href.startsWith('/')) return;
+    e.preventDefault();
+    navigate(href);
+  };
+
   const closeSurveyDrawer = () => {
     setOpenSurvey(null);
     if (searchParams.has('survey')) {
@@ -365,10 +409,12 @@ export default function ApplicationEdit() {
     setDeletingSurvey(true);
     try {
       await applicationSurveysApi.remove(id, confirmDeleteSurveyId);
+      if (openSurvey?.surveyId === confirmDeleteSurveyId) closeSurveyDrawer();
       setConfirmDeleteSurveyId(null);
       await Promise.all([loadSurveys(), loadAssessmentSurveys(Object.keys(assessmentSurveyMap))]);
-    } catch {
+    } catch (err: any) {
       setConfirmDeleteSurveyId(null);
+      setError(err?.response?.data?.message || 'Failed to delete survey');
     } finally {
       setDeletingSurvey(false);
     }
@@ -899,11 +945,14 @@ export default function ApplicationEdit() {
           if (surveys.length === 1) {
             setOpenSurvey({ surveyId: surveys[0].applicationSurveyId, assessmentId: a.id });
           } else {
-            setSurveyPickerFor(surveyPickerFor === a.id ? null : a.id);
+            if (surveyPickerFor === a.id) { setSurveyPicker(null); return; }
+            const rect = document.getElementById(`survey-trigger-${a.id}`)?.getBoundingClientRect();
+            setSurveyPicker({ assessmentId: a.id, top: (rect?.bottom ?? 0) + 4, left: rect?.left ?? 0 });
           }
         };
         return (
           <div className="app-survey-cell">
+            <span id={`survey-trigger-${a.id}`} className="app-survey-trigger">
             <ActionButtons>
               <IconButton
                 icon={ClipboardList}
@@ -915,15 +964,16 @@ export default function ApplicationEdit() {
                 {allDone ? 'Complete' : `${open.length} pending`}
               </Badge>
             </ActionButtons>
-            {surveyPickerFor === a.id && (
-              <div className="app-survey-picker">
+            </span>
+            {surveyPicker && surveyPicker.assessmentId === a.id && (
+              <div className="app-survey-picker" style={{ top: surveyPicker.top, left: surveyPicker.left }}>
                 {surveys.map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     className="app-survey-picker-item"
                     onClick={() => {
-                      setSurveyPickerFor(null);
+                      setSurveyPicker(null);
                       setOpenSurvey({ surveyId: s.applicationSurveyId, assessmentId: a.id });
                     }}
                   >
@@ -1673,7 +1723,7 @@ export default function ApplicationEdit() {
                           </button>
                         )}
                       </div>
-                      <div className="app-chat-body">
+                      <div className="app-chat-body" onClick={handleChatLinkClick}>
                         <RichTextEditor value={c.systemGenerated ? marked.parse(c.content) as string : c.content} disabled />
                       </div>
                     </div>

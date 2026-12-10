@@ -484,12 +484,9 @@
 
 .app-survey-cell { position: relative; }
 .app-survey-picker {
-  position: absolute;
-  z-index: 20;
-  top: 100%;
-  left: 0;
+  position: fixed;
+  z-index: 1000;
   min-width: 220px;
-  margin-top: 4px;
   padding: 4px;
   background: var(--card-bg, var(--bg-secondary, #fff));
   border: 1px solid var(--border-color);
