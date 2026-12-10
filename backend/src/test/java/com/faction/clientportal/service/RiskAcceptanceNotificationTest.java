@@ -49,6 +49,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -184,6 +185,19 @@ class RiskAcceptanceNotificationTest extends TestContainersConfig {
     void approve_notifiesRequester() throws Exception {
         request().andExpect(status().isOk());
         decide("/approve", "{}").andExpect(status().isOk());
+
+        verify(notificationService).send(eq("app-owner"), eq("Risk acceptance approved"), anyString(),
+                eq("RISK_ACCEPTANCE"), eq("/vulnerabilities?vuln=" + vuln.getId()));
+    }
+
+    @Test
+    void statusSetToException_approvesAndNotifiesRequester() throws Exception {
+        request().andExpect(status().isOk());
+
+        mockMvc.perform(patch(base() + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"Exception\"}"))
+                .andExpect(status().isOk());
 
         verify(notificationService).send(eq("app-owner"), eq("Risk acceptance approved"), anyString(),
                 eq("RISK_ACCEPTANCE"), eq("/vulnerabilities?vuln=" + vuln.getId()));

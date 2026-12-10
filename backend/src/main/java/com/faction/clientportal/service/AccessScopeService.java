@@ -438,6 +438,48 @@ public class AccessScopeService {
     }
 
     /**
+     * The assessments whose findings a caller may <em>edit</em>, from their vulnerability edit tier
+     * rather than their (often wider) read grant: {@code vulnerabilities:edit:all} everywhere,
+     * {@code :team} their teams' assessments, {@code :assessment} the assessments they are assigned
+     * to. Separate from {@link #resolveAssessmentEditScope} because the Remediation roles edit
+     * findings without any {@code assessments:edit:*} grant.
+     */
+    public AssessmentScope resolveVulnerabilityEditScope(Authentication authentication) {
+        if (authentication == null) {
+            return AssessmentScope.unrestrictedScope();
+        }
+        Set<String> authorities = authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .collect(Collectors.toSet());
+        if (authorities.contains(SUPER_ADMIN)
+                || authorities.contains(Permission.VULNERABILITIES_EDIT_ALL.getPermission())) {
+            return AssessmentScope.unrestrictedScope();
+        }
+        if (authorities.contains(Permission.VULNERABILITIES_EDIT_TEAM.getPermission())) {
+            return currentUser(authentication)
+                    .map(u -> AssessmentScope.team(u.getTeamIds() == null ? Set.<String>of() : Set.copyOf(u.getTeamIds())))
+                    .orElseGet(AssessmentScope::deny);
+        }
+        if (authorities.contains(Permission.VULNERABILITIES_EDIT_ASSESSMENT.getPermission())) {
+            return currentUser(authentication)
+                    .map(AccessScopeService::assignedScope)
+                    .orElseGet(AssessmentScope::deny);
+        }
+        return AssessmentScope.deny();
+    }
+
+    /**
+     * Guard for decisions on a finding (risk acceptance approve / reject / accept): the caller must
+     * reach the assessment and be allowed to edit its findings.
+     */
+    public void checkVulnerabilityEditAccess(Authentication authentication, Assessment assessment) {
+        checkAssessmentAccess(authentication, assessment);
+        if (!resolveVulnerabilityEditScope(authentication).permits(assessment)) {
+            throw new AccessDeniedException("Access denied");
+        }
+    }
+
+    /**
      * Overload for callers holding only an assessment id. A missing assessment is denied rather
      * than reported as absent, so the endpoint cannot be used to probe which ids exist.
      */

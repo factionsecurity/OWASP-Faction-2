@@ -35,13 +35,18 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -408,17 +413,18 @@ class RiskAcceptanceTest extends TestContainersConfig {
         openedLongAgo(vuln1);
         request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
 
-        LocalDateTime yesterday = LocalDateTime.now().minusDays(1).truncatedTo(ChronoUnit.SECONDS);
-        decide(adminToken, "/approve", "{\"expiryDate\":\"" + yesterday + "\",\"justification\":\"edited\"}")
+        // today is the earliest expiry allowed; midnight today is already past
+        LocalDateTime today = LocalDate.now().atStartOfDay();
+        decide(adminToken, "/approve", "{\"expiryDate\":\"" + today + ":00\",\"justification\":\"edited\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("Exception"))
                 .andExpect(jsonPath("$.data.exceptionNoExpiry").value(false));
 
         Vulnerability v = reload(vuln1);
-        assertThat(v.getExceptionExpiryDate()).isEqualTo(yesterday);
+        assertThat(v.getExceptionExpiryDate()).isEqualTo(today);
         assertThat(v.getExceptionJustification()).isEqualTo("edited");
         assertThat(systemComments(v)).anySatisfy(c -> assertThat(c.getContent())
-                .isEqualTo("**Risk acceptance approved** by Ada Admin. Expiry: " + yesterday.toLocalDate()));
+                .isEqualTo("**Risk acceptance approved** by Ada Admin. Expiry: " + today.toLocalDate()));
 
         pastDueJob.markPastDueVulnerabilities();
         assertThat(reload(vuln1).getStatus()).isEqualTo("Past Due");
@@ -693,7 +699,320 @@ class RiskAcceptanceTest extends TestContainersConfig {
                 .andExpect(status().isForbidden());
     }
 
+
+    // ── Final-review fixes ──────────────────────────────────────────────────
+
+    @Test
+    void organizationReadRole_cannotRequest() throws Exception {
+        List<String> orgRead = List.of("organizations:read:org", "applications:read:org",
+                "vulnerabilities:read:org", "assessments:read:org");
+        Role role = roleRepository.save(Role.builder()
+                .name("Organization Read").permissions(orgRead).externalRole(true).build());
+        User reader = userRepository.save(User.builder()
+                .username("org-reader").email("reader@client.com")
+                .password("n/a").loginOption(LoginOption.NATIVE)
+                .roleIds(List.of(role.getId()))
+                .isInternal(false).organizationId(orgA.getId())
+                .createdAt(LocalDateTime.now()).failedLoginAttempts(0)
+                .build());
+        request(token(reader.getUsername(), orgRead), assessment1, vuln1, NO_EXPIRY)
+                .andExpect(status().isForbidden());
+        assertThat(reload(vuln1).getExceptionRequestedBy()).isNull();
+    }
+
+    @Test
+    void markupOnlyJustification_is400_onRequestApproveAndAccept() throws Exception {
+        assignToApp(app1, "WRITE");
+        String scriptOnly = "{\"justification\":\"<script>x</script>\",\"noExpiry\":true}";
+        request(ownerToken, assessment1, vuln1, scriptOnly)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("A justification is required"));
+        request(ownerToken, assessment1, vuln1, "{\"justification\":\"<p> &nbsp;</p>\",\"noExpiry\":true}")
+                .andExpect(status().isBadRequest());
+        assertThat(reload(vuln1).getExceptionRequestedBy()).isNull();
+
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+        decide(adminToken, "/approve", "{\"justification\":\"<script>x</script>\"}")
+                .andExpect(status().isBadRequest());
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(reload(vuln1))).isTrue();
+
+        accept(adminToken, scriptOnly).andExpect(status().isBadRequest());
+        // an image alone is content
+        accept(adminToken, "{\"justification\":\"<img src=\\\"https://example.com/a.png\\\">\",\"noExpiry\":true}")
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void pastExpiry_is400_onRequestApproveAndAccept_todayAllowed() throws Exception {
+        assignToApp(app1, "WRITE");
+        String yesterday = LocalDate.now().minusDays(1).atStartOfDay() + ":00";
+        String today = LocalDate.now().atStartOfDay() + ":00";
+        String past = "{\"justification\":\"j\",\"expiryDate\":\"" + yesterday + "\"}";
+
+        request(ownerToken, assessment1, vuln1, past)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("The expiry date can't be in the past"));
+        accept(adminToken, past).andExpect(status().isBadRequest());
+
+        request(ownerToken, assessment1, vuln1, "{\"justification\":\"j\",\"expiryDate\":\"" + today + "\"}")
+                .andExpect(status().isOk());
+        decide(adminToken, "/approve", "{\"expiryDate\":\"" + yesterday + "\"}")
+                .andExpect(status().isBadRequest());
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(reload(vuln1))).isTrue();
+    }
+
+    @Test
+    void decisions_needEditScopeOnTheFindings_notJustReadScope() throws Exception {
+        assignToApp(app1, "WRITE");
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+
+        // edits findings only on assessments it is assigned to, but reads every assessment
+        List<String> readAllEditAssigned = List.of(
+                Permission.ASSESSMENTS_READ_ALL.getPermission(),
+                Permission.VULNERABILITIES_READ_ALL.getPermission(),
+                Permission.VULNERABILITIES_EDIT_ASSESSMENT.getPermission());
+        User pentester = internalUser("scoped-pentester");
+        String scoped = token(pentester.getUsername(), readAllEditAssigned);
+        decide(scoped, "/approve", "{}").andExpect(status().isForbidden());
+        decide(scoped, "/reject", "{\"reason\":\"no\"}").andExpect(status().isForbidden());
+        decide(scoped, "/accept", "{\"justification\":\"j\",\"noExpiry\":true}").andExpect(status().isForbidden());
+        assertThat(RiskAcceptanceRules.riskAcceptancePending(reload(vuln1))).isTrue();
+
+        // the Remediation-All shape (findings edit on everything, no assessments:edit) may decide
+        User remediator = internalUser("remediator");
+        String remediation = token(remediator.getUsername(), List.of(
+                Permission.ASSESSMENTS_READ_ALL.getPermission(),
+                Permission.VULNERABILITIES_READ_ALL.getPermission(),
+                Permission.VULNERABILITIES_EDIT_ALL.getPermission()));
+        decide(remediation, "/approve", "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.exceptionApproval").value("Approved"));
+    }
+
+    @Test
+    void statusSetToException_approvesTheProposal() throws Exception {
+        assignToApp(app1, "WRITE");
+        LocalDateTime oldStart = LocalDateTime.of(2020, 1, 2, 3, 4, 5);
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/exception")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"exceptionApproval\":\"Open\",\"exceptionStartDate\":\"" + oldStart + "\"}"))
+                .andExpect(status().isOk());
+        LocalDateTime expiry = LocalDate.now().plusDays(90).atStartOfDay();
+        request(ownerToken, assessment1, vuln1,
+                "{\"justification\":\"<p>Behind the VPN</p>\",\"expiryDate\":\"" + expiry + ":00\"}")
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"Exception\"}"))
+                .andExpect(status().isOk());
+
+        Vulnerability v = reload(vuln1);
+        assertThat(v.getStatus()).isEqualTo("Exception");
+        assertThat(v.getExceptionApproval()).isEqualTo("Approved");
+        assertThat(v.getExceptionJustification()).isEqualTo("<p>Behind the VPN</p>");
+        assertThat(v.getExceptionExpiryDate()).isEqualTo(expiry);
+        assertThat(v.getExceptionNoExpiry()).isFalse();
+        assertThat(v.getExceptionRequestedBy()).isNull();
+        assertThat(v.getExceptionRequestedAt()).isNull();
+        assertThat(v.getExceptionBeforeRequest()).isNull();
+        // a new exception starts on approval, not on the earlier one's start date
+        assertThat(v.getExceptionStartDate().toLocalDate()).isEqualTo(LocalDate.now());
+        assertThat(v.getDueAt()).isEqualTo(expiry);
+        assertThat(systemComments(v)).anySatisfy(c -> assertThat(c.getContent())
+                .isEqualTo("**Risk acceptance approved** by Ada Admin (status set to Exception). Expiry: "
+                        + expiry.toLocalDate()));
+    }
+
+    @Test
+    void approve_startsTheExceptionOnTheApprovalDate() throws Exception {
+        assignToApp(app1, "WRITE");
+        mockMvc.perform(patch(base(assessment1, vuln1) + "/exception")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"exceptionApproval\":\"Open\",\"exceptionStartDate\":\"2020-01-02T03:04:05\"}"))
+                .andExpect(status().isOk());
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+        decide(adminToken, "/approve", "{}").andExpect(status().isOk());
+        assertThat(reload(vuln1).getExceptionStartDate().toLocalDate()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void owner_cannotOverwriteAStaffFile() throws Exception {
+        assignToApp(app1, "WRITE");
+        confirmFile(adminToken, "staff-1", "approval.pdf").andExpect(status().isOk());
+
+        mockMvc.perform(put(base(assessment1, vuln1) + "/exception-files/staff-1/content")
+                        .param("fileName", "approval.pdf")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM).content(new byte[]{6, 6, 6}))
+                .andExpect(status().isForbidden());
+        confirmFile(ownerToken, "staff-1", "approval.pdf").andExpect(status().isForbidden());
+
+        verify(storageService, never()).uploadStream(
+                eq(assessment1.getId() + "/exceptions/" + vuln1.getId() + "/staff-1/approval.pdf"),
+                any(), anyLong(), any());
+        Vulnerability v = reload(vuln1);
+        assertThat(v.getExceptionFiles()).hasSize(1);
+        assertThat(v.getExceptionFiles().get(0).getUploadedBy()).isEqualTo("ra-admin");
+        assertThat(v.getExceptionFiles().get(0).getFileSize()).isEqualTo(10L);
+
+        // a fresh id is still fine while composing
+        mockMvc.perform(put(base(assessment1, vuln1) + "/exception-files/own-1/content")
+                        .param("fileName", "mine.pdf")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM).content(new byte[]{1}))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void fileNamesWithPathParts_areRefused_forEveryone() throws Exception {
+        assignToApp(app1, "WRITE");
+        for (String bad : List.of("../x.pdf", "a/b.pdf", "a\\\\b.pdf", "..")) {
+            for (String t : List.of(ownerToken, adminToken)) {
+                mockMvc.perform(post(base(assessment1, vuln1) + "/exception-files/prepare")
+                                .header("Authorization", "Bearer " + t)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"fileName\":\"" + bad + "\",\"contentType\":\"application/pdf\",\"fileSize\":10}"))
+                        .andExpect(status().isBadRequest());
+                confirmFile(t, "f-bad", bad).andExpect(status().isBadRequest());
+            }
+        }
+        mockMvc.perform(put(base(assessment1, vuln1) + "/exception-files/f-bad/content")
+                        .param("fileName", "../../other/evil.pdf")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM).content(new byte[]{1}))
+                .andExpect(status().isBadRequest());
+        assertThat(reload(vuln1).getExceptionFiles()).isNullOrEmpty();
+    }
+
+    @Test
+    void owner_cannotUploadOnAnApprovedException() throws Exception {
+        assignToApp(app1, "WRITE");
+        accept(adminToken, "{\"justification\":\"j\",\"noExpiry\":true}").andExpect(status().isOk());
+
+        mockMvc.perform(post(base(assessment1, vuln1) + "/exception-files/prepare")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fileName\":\"e.pdf\",\"contentType\":\"application/pdf\",\"fileSize\":10}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(base(assessment1, vuln1) + "/exception-files/new-1/content")
+                        .param("fileName", "e.pdf")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM).content(new byte[]{1}))
+                .andExpect(status().isBadRequest());
+        confirmFile(ownerToken, "new-1", "e.pdf").andExpect(status().isBadRequest());
+        assertThat(reload(vuln1).getExceptionFiles()).isNullOrEmpty();
+
+        // staff still can
+        confirmFile(adminToken, "staff-2", "signed.pdf").andExpect(status().isOk());
+    }
+
+    @Test
+    void owner_deletesOwnFile_butNotAStaffFile() throws Exception {
+        assignToApp(app1, "WRITE");
+        confirmFile(adminToken, "staff-1", "approval.pdf").andExpect(status().isOk());
+        confirmFile(ownerToken, "own-1", "mine.pdf").andExpect(status().isOk());
+
+        mockMvc.perform(delete(base(assessment1, vuln1) + "/exception-files/staff-1")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete(base(assessment1, vuln1) + "/exception-files/own-1")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+
+        verify(storageService).deleteObject(assessment1.getId() + "/exceptions/" + vuln1.getId() + "/own-1/mine.pdf");
+        verify(storageService, never()).deleteObject(
+                assessment1.getId() + "/exceptions/" + vuln1.getId() + "/staff-1/approval.pdf");
+        assertThat(reload(vuln1).getExceptionFiles()).extracting(f -> f.getId()).containsExactly("staff-1");
+    }
+
+    @Test
+    void owner_cannotDeleteOwnFile_onceTheExceptionIsApproved() throws Exception {
+        assignToApp(app1, "WRITE");
+        confirmFile(ownerToken, "own-1", "mine.pdf").andExpect(status().isOk());
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+        decide(adminToken, "/approve", "{}").andExpect(status().isOk());
+
+        mockMvc.perform(delete(base(assessment1, vuln1) + "/exception-files/own-1")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isBadRequest());
+        assertThat(reload(vuln1).getExceptionFiles()).hasSize(1);
+    }
+
+    @Test
+    void withdraw_removesTheFilesAttachedForTheRequest() throws Exception {
+        assignToApp(app1, "WRITE");
+        confirmFile(adminToken, "staff-1", "approval.pdf").andExpect(status().isOk());
+
+        // an earlier, rejected request's evidence stays as its record
+        confirmFile(ownerToken, "old-1", "old.pdf").andExpect(status().isOk());
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+        decide(adminToken, "/reject", "{\"reason\":\"no\"}").andExpect(status().isOk());
+
+        // composed with a file, then another added while pending
+        confirmFile(ownerToken, "new-1", "new.pdf").andExpect(status().isOk());
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+        confirmFile(ownerToken, "new-2", "more.pdf").andExpect(status().isOk());
+
+        mockMvc.perform(delete(base(assessment1, vuln1) + "/risk-acceptance")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+
+        Vulnerability v = reload(vuln1);
+        assertThat(v.getExceptionFiles()).extracting(f -> f.getId()).containsExactlyInAnyOrder("staff-1", "old-1");
+        String prefix = assessment1.getId() + "/exceptions/" + vuln1.getId() + "/";
+        verify(storageService).deleteObject(prefix + "new-1/new.pdf");
+        verify(storageService).deleteObject(prefix + "new-2/more.pdf");
+        verify(storageService, never()).deleteObject(prefix + "old-1/old.pdf");
+        verify(storageService, never()).deleteObject(prefix + "staff-1/approval.pdf");
+        assertThat(systemComments(v)).anySatisfy(c -> assertThat(c.getContent())
+                .startsWith("**Risk acceptance request ended**: withdrawn by Olive Owner")
+                .contains("new.pdf").contains("more.pdf"));
+    }
+
+    @Test
+    void anotherOwner_cannotUploadWhileSomeoneElsesRequestIsPending() throws Exception {
+        assignToApp(app1, "WRITE");
+        request(ownerToken, assessment1, vuln1, NO_EXPIRY).andExpect(status().isOk());
+
+        Role role = roleRepository.findAll().stream().filter(r -> "App Owner".equals(r.getName())).findFirst().orElseThrow();
+        User other = userRepository.save(User.builder()
+                .username("other-owner").email("other@client.com")
+                .password("n/a").loginOption(LoginOption.NATIVE)
+                .roleIds(List.of(role.getId()))
+                .isInternal(false).organizationId(orgA.getId())
+                .createdAt(LocalDateTime.now()).failedLoginAttempts(0)
+                .build());
+        app1.setAssignedUsers(List.of(
+                AssignedUser.builder().userId(owner.getId()).displayName("Owner").email(owner.getEmail())
+                        .accessLevel("WRITE").build(),
+                AssignedUser.builder().userId(other.getId()).displayName("Other").email(other.getEmail())
+                        .accessLevel("WRITE").build()));
+        applicationRepository.save(app1);
+
+        confirmFile(token(other.getUsername(), OWNER_PERMS), "x-1", "x.pdf").andExpect(status().isForbidden());
+        confirmFile(ownerToken, "mine-1", "mine.pdf").andExpect(status().isOk());
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
+
+    private ResultActions confirmFile(String token, String fileId, String fileName) throws Exception {
+        return mockMvc.perform(post(base(assessment1, vuln1) + "/exception-files")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fileId\":\"" + fileId + "\",\"fileName\":\"" + fileName + "\","
+                        + "\"contentType\":\"application/pdf\",\"fileSize\":10}"));
+    }
+
+    private User internalUser(String username) {
+        return userRepository.save(User.builder()
+                .username(username).firstName(username).lastName("X").email(username + "@faction.local")
+                .password("n/a").loginOption(LoginOption.NATIVE).isInternal(true)
+                .createdAt(LocalDateTime.now()).failedLoginAttempts(0)
+                .build());
+    }
 
     private String token(String username, List<String> perms) {
         return jwtService.generateToken(username, perms.stream().map(SimpleGrantedAuthority::new).toList());

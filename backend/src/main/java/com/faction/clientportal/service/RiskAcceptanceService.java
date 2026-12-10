@@ -6,6 +6,7 @@ import com.faction.clientportal.dto.RiskAcceptanceRequest;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.Assessment;
+import com.faction.clientportal.model.AssessmentFile;
 import com.faction.clientportal.model.EmailNotificationEvent;
 import com.faction.clientportal.model.ExceptionSnapshot;
 import com.faction.clientportal.model.Permission;
@@ -26,6 +27,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -62,6 +64,9 @@ public class RiskAcceptanceService {
     static final String ALREADY_EXCEPTION = "This finding is already an exception";
     static final String NOT_OPEN = "Risk acceptance can only be requested on an open finding";
     static final String NEED_WRITE = "You need write access to this application to request risk acceptance";
+    static final String JUSTIFICATION_REQUIRED = "A justification is required";
+    static final String EXPIRY_IN_PAST = "The expiry date can't be in the past";
+    static final String NOT_REQUESTER = "Another user's risk acceptance request is pending on this finding";
 
     private static final Set<String> EDIT_AUTHORITIES = Set.of(
             "super_admin",
@@ -81,6 +86,7 @@ public class RiskAcceptanceService {
     private final OrganizationRepository organizationRepository;
     private final NotificationService notificationService;
     private final EventNotificationEmailSender eventEmailSender;
+    private final StorageService storageService;
 
     static final String NOTIFICATION_TYPE = "RISK_ACCEPTANCE";
 
@@ -92,9 +98,7 @@ public class RiskAcceptanceService {
         checkMayRequest(assessment, auth);
         Vulnerability vuln = getVulnOrThrow(assessmentId, vulnId);
 
-        if (req.getJustification() == null || req.getJustification().isBlank()) {
-            throw new IllegalArgumentException("A justification is required");
-        }
+        String justification = requireJustification(req.getJustification());
         boolean noExpiry = requireOneExpiryChoice(req.getExpiryDate(), req.getNoExpiry());
         checkCanBeAccepted(vuln);
         // Any Exception status, whatever the approval: the pending rule excludes Exception, so a
@@ -108,7 +112,7 @@ public class RiskAcceptanceService {
 
         String username = auth.getName();
         vuln.setExceptionBeforeRequest(snapshot(vuln));
-        vuln.setExceptionJustification(RichTextSanitizer.sanitize(req.getJustification()));
+        vuln.setExceptionJustification(justification);
         vuln.setExceptionExpiryDate(noExpiry ? null : req.getExpiryDate());
         vuln.setExceptionNoExpiry(noExpiry);
         vuln.setExceptionApproval(APPROVAL_REQUESTED);
@@ -145,7 +149,7 @@ public class RiskAcceptanceService {
                                  Authentication auth) {
         Assessment assessment = getAssessmentOrThrow(assessmentId);
         denyExternalUser(auth, "approve risk acceptance");
-        accessScopeService.checkAssessmentAccess(auth, assessment);
+        accessScopeService.checkVulnerabilityEditAccess(auth, assessment);
         Vulnerability vuln = getVulnOrThrow(assessmentId, vulnId);
         if (!RiskAcceptanceRules.riskAcceptancePending(vuln)) {
             throw new IllegalArgumentException(NOT_PENDING);
@@ -159,26 +163,50 @@ public class RiskAcceptanceService {
             vuln.setExceptionNoExpiry(noExpiry);
         }
         if (overrides.getJustification() != null && !overrides.getJustification().isBlank()) {
-            vuln.setExceptionJustification(RichTextSanitizer.sanitize(overrides.getJustification()));
+            vuln.setExceptionJustification(requireJustification(overrides.getJustification()));
         }
 
         String username = auth.getName();
+        String requester = approvePending(vuln, assessment, username, "");
+        Vulnerability saved = save(vuln, assessmentId, username);
+        notifyApproved(assessment, saved, requester, username);
+        return saved;
+    }
+
+    /**
+     * Staff set a finding with a pending request to Exception through the status dropdown: that is
+     * an approval of the proposal as it stands (justification, expiry, No expiry). Approves in
+     * place and returns the requester to pass to {@link #notifyApproved} once the finding is saved,
+     * or null when no request was pending (nothing changed). Does not save.
+     */
+    public String approvePendingOnStatusChange(Vulnerability vuln, Assessment assessment, String username) {
+        if (!RiskAcceptanceRules.riskAcceptancePending(vuln)) {
+            return null;
+        }
+        return approvePending(vuln, assessment, username, " (status set to Exception)");
+    }
+
+    /** Tells the requester, and the routing audiences, that the request was approved. Never throws. */
+    public void notifyApproved(Assessment assessment, Vulnerability vuln, String requester, String username) {
+        notifyDecided(assessment, vuln, requester, resolveDisplayName(username), null);
+    }
+
+    /** Consumes the pending request as approved and records it; returns the requester. */
+    private String approvePending(Vulnerability vuln, Assessment assessment, String username, String how) {
         // markAccepted clears the request, so keep who made it for the notification.
         String requester = vuln.getExceptionRequestedBy();
         markAccepted(vuln, assessment);
         String name = resolveDisplayName(username);
         appendSystemComment(vuln, username, name,
-                "**Risk acceptance approved** by " + name + ". Expiry: " + describeExpiry(vuln));
-        Vulnerability saved = save(vuln, assessmentId, username);
-        notifyDecided(assessment, saved, requester, name, null);
-        return saved;
+                "**Risk acceptance approved** by " + name + how + ". Expiry: " + describeExpiry(vuln));
+        return requester;
     }
 
     public Vulnerability reject(String assessmentId, String vulnId, RiskAcceptanceRejectRequest req,
                                 Authentication auth) {
         Assessment assessment = getAssessmentOrThrow(assessmentId);
         denyExternalUser(auth, "reject risk acceptance");
-        accessScopeService.checkAssessmentAccess(auth, assessment);
+        accessScopeService.checkVulnerabilityEditAccess(auth, assessment);
         Vulnerability vuln = getVulnOrThrow(assessmentId, vulnId);
         if (req == null || req.getReason() == null || req.getReason().isBlank()) {
             throw new IllegalArgumentException("A reason is required");
@@ -205,16 +233,14 @@ public class RiskAcceptanceService {
                                 Authentication auth) {
         Assessment assessment = getAssessmentOrThrow(assessmentId);
         denyExternalUser(auth, "accept risk");
-        accessScopeService.checkAssessmentAccess(auth, assessment);
+        accessScopeService.checkVulnerabilityEditAccess(auth, assessment);
         Vulnerability vuln = getVulnOrThrow(assessmentId, vulnId);
 
-        if (req == null || req.getJustification() == null || req.getJustification().isBlank()) {
-            throw new IllegalArgumentException("A justification is required");
-        }
+        String justification = requireJustification(req == null ? null : req.getJustification());
         boolean noExpiry = requireOneExpiryChoice(req.getExpiryDate(), req.getNoExpiry());
         checkCanBeAccepted(vuln);
 
-        vuln.setExceptionJustification(RichTextSanitizer.sanitize(req.getJustification()));
+        vuln.setExceptionJustification(justification);
         vuln.setExceptionExpiryDate(noExpiry ? null : req.getExpiryDate());
         vuln.setExceptionNoExpiry(noExpiry);
 
@@ -362,8 +388,26 @@ public class RiskAcceptanceService {
     }
 
     /**
-     * Ends a pending request: restores the exception values it replaced, clears the requester and
-     * the snapshot, and appends {@code "**Risk acceptance request ended**: " + why}. Does not save.
+     * Whether a caller who is not an exception editor (an App Owner) may add or remove justification
+     * files on this finding right now: only where they could request risk acceptance (an open
+     * finding that is not already an exception), and, while a request is pending, only if it is
+     * their own. Staff evidence on a live or approved exception is therefore out of their reach.
+     */
+    public void checkMayChangeEvidence(Vulnerability vuln, String username) {
+        checkCanBeAccepted(vuln);
+        if (STATUS_EXCEPTION.equals(vuln.getStatus())) {
+            throw new IllegalArgumentException(ALREADY_EXCEPTION);
+        }
+        if (RiskAcceptanceRules.riskAcceptancePending(vuln)
+                && (username == null || !username.equals(vuln.getExceptionRequestedBy()))) {
+            throw new AccessDeniedException(NOT_REQUESTER);
+        }
+    }
+
+    /**
+     * Ends a pending request: restores the exception values it replaced, removes the justification
+     * files the requester attached for it, clears the requester and the snapshot, and appends
+     * {@code "**Risk acceptance request ended**: " + why}. Does not save.
      *
      * @return whether a request was pending and has been ended
      */
@@ -392,6 +436,10 @@ public class RiskAcceptanceService {
             vuln.setExceptionExpiryDate(before.getExceptionExpiryDate());
             vuln.setExceptionJustification(before.getExceptionJustification());
             vuln.setExceptionNoExpiry(Boolean.TRUE.equals(before.getExceptionNoExpiry()));
+            List<String> removed = removeRequestFiles(vuln);
+            if (!removed.isEmpty()) {
+                why = why + ". Removed the justification files attached for it: " + String.join(", ", removed);
+            }
         }
         clearRequest(vuln);
         appendSystemComment(vuln, username, resolveDisplayName(username),
@@ -399,13 +447,82 @@ public class RiskAcceptanceService {
         return true;
     }
 
-    /** Exactly one of an expiry date or No expiry; returns whether it is No expiry. */
+    /**
+     * Deletes the justification files the requester attached for the pending request: their own
+     * uploads since the previous risk acceptance decision on the finding (which covers the files
+     * attached while composing the request, before it was submitted). An internal requester with
+     * no earlier decision only loses what they uploaded after submitting, so staff evidence that
+     * predates the flow is never touched. Returns the removed file names.
+     */
+    private List<String> removeRequestFiles(Vulnerability vuln) {
+        String requester = vuln.getExceptionRequestedBy();
+        LocalDateTime requestedAt = vuln.getExceptionRequestedAt();
+        if (requester == null || requestedAt == null || vuln.getExceptionFiles() == null
+                || vuln.getExceptionFiles().isEmpty()) {
+            return List.of();
+        }
+        LocalDateTime since = previousRiskDecisionAt(vuln, requestedAt);
+        if (since == null && !isExternal(requester)) {
+            since = requestedAt;
+        }
+        List<String> removed = new ArrayList<>();
+        List<AssessmentFile> keep = new ArrayList<>();
+        for (AssessmentFile file : vuln.getExceptionFiles()) {
+            boolean attachedForRequest = requester.equals(file.getUploadedBy())
+                    && (since == null || (file.getUploadedAt() != null && !file.getUploadedAt().isBefore(since)));
+            if (!attachedForRequest) {
+                keep.add(file);
+                continue;
+            }
+            try {
+                if (file.getStorageKey() != null) {
+                    storageService.deleteObject(file.getStorageKey());
+                }
+            } catch (Exception e) {
+                log.warn("Could not delete justification file {} of {}: {}",
+                        file.getId(), vuln.getId(), e.getMessage());
+            }
+            removed.add(file.getFileName());
+        }
+        vuln.setExceptionFiles(keep);
+        return removed;
+    }
+
+    /** When the last risk acceptance system comment before {@code before} was written, or null. */
+    private static LocalDateTime previousRiskDecisionAt(Vulnerability vuln, LocalDateTime before) {
+        if (vuln.getComments() == null) {
+            return null;
+        }
+        LocalDateTime latest = null;
+        for (VulnerabilityComment c : vuln.getComments()) {
+            if (c.isSystemGenerated() && c.getContent() != null && c.getContent().startsWith("**Risk accept")
+                    && c.getCreatedAt() != null && c.getCreatedAt().isBefore(before)
+                    && (latest == null || c.getCreatedAt().isAfter(latest))) {
+                latest = c.getCreatedAt();
+            }
+        }
+        return latest;
+    }
+
+    /** Exactly one of an expiry date (today or later) or No expiry; returns whether it is No expiry. */
     private static boolean requireOneExpiryChoice(LocalDateTime expiryDate, Boolean noExpiry) {
         boolean none = Boolean.TRUE.equals(noExpiry);
         if (none == (expiryDate != null)) {
             throw new IllegalArgumentException(CHOOSE_EXPIRY);
         }
+        if (expiryDate != null && expiryDate.toLocalDate().isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException(EXPIRY_IN_PAST);
+        }
         return none;
+    }
+
+    /** The sanitized justification; refused when nothing visible is left (markup alone isn't one). */
+    private static String requireJustification(String html) {
+        String sanitized = RichTextSanitizer.sanitize(html);
+        if (!RichTextSanitizer.hasVisibleContent(sanitized)) {
+            throw new IllegalArgumentException(JUSTIFICATION_REQUIRED);
+        }
+        return sanitized;
     }
 
     private static void checkCanBeAccepted(Vulnerability vuln) {
@@ -417,13 +534,14 @@ public class RiskAcceptanceService {
         }
     }
 
-    /** Status Exception, approval Approved, start date if unset, request consumed, SLA refreshed. */
+    /**
+     * Status Exception, approval Approved, start date now (a new exception, so an earlier lapsed
+     * one's start date doesn't carry over), request consumed, SLA refreshed.
+     */
     private void markAccepted(Vulnerability vuln, Assessment assessment) {
         vuln.setStatus(STATUS_EXCEPTION);
         vuln.setExceptionApproval(APPROVAL_APPROVED);
-        if (vuln.getExceptionStartDate() == null) {
-            vuln.setExceptionStartDate(LocalDateTime.now());
-        }
+        vuln.setExceptionStartDate(LocalDateTime.now());
         clearRequest(vuln);
         slaService.refresh(vuln, workflowCatalogService.forAssessment(assessment));
     }
