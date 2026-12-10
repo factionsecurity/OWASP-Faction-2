@@ -1188,6 +1188,9 @@ export default function CreateAssessment() {
           setSavedTemplateId(updated.data.reportTemplateId || '');
           setVariableValues(savedVariables);
           setInitialVariableValues(savedVariables);
+          // Changing the application moves the survey requests onto the new application's surveys;
+          // re-read them so the list and drawer point at the right application.
+          refreshAssessmentSurveys();
           // The move ran after the update was saved. Staying on the form, re-read only what the move
           // changed: the workflow the statuses come from, and the status mapped onto it.
           if (moveTargetId) {
@@ -2245,7 +2248,7 @@ export default function CreateAssessment() {
 
       {viewSurveyId && id && (
         <SurveyDrawer
-          applicationId={formData.applicationId || null}
+          applicationId={assessmentSurveys.find(r => r.id === viewSurveyId)?.applicationId ?? null}
           surveyId={assessmentSurveys.find(r => r.id === viewSurveyId)?.applicationSurveyId ?? null}
           assessmentId={id}
           onSaved={refreshAssessmentSurveys}

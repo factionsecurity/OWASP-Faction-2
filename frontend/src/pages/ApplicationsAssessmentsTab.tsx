@@ -126,8 +126,11 @@ export default function ApplicationsAssessmentsTab() {
         assessmentSurveysApi.getByAssessment(linkedAssessmentId),
       ]).then(([a, reqs]) => {
         const requests = reqs.data ?? [];
-        // A survey id this assessment doesn't have is ignored; fall back to its first open request.
-        const target = requests.find(q => q.applicationSurveyId === linkedSurveyId)
+        // Legacy links carry the old assessment-survey id, which the migration kept as the request
+        // id; newer links carry the application survey id. A survey id this assessment doesn't
+        // have is ignored; fall back to its first open request.
+        const target = (linkedSurveyId ? requests.find(q => q.id === linkedSurveyId) : undefined)
+          ?? (linkedSurveyId ? requests.find(q => q.applicationSurveyId === linkedSurveyId) : undefined)
           ?? requests.find(q => !q.confirmedAt)
           ?? requests[0];
         if (a.data && target) setOpenSurvey({ assessment: a.data, surveyId: target.applicationSurveyId });

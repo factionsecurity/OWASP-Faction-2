@@ -368,11 +368,22 @@ export default function ApplicationEdit() {
   // Same-page chat links navigate client-side so the URL effect above reacts without a reload.
   const handleChatLinkClick = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest('a');
-    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    // Only same-tab, same-origin app routes go through the router; everything else (new tabs,
+    // downloads, external links, API/file URLs) is left to the browser.
+    if (a.target && a.target !== '_self') return;
+    if (a.hasAttribute('download')) return;
     const href = a.getAttribute('href');
-    if (!href || !href.startsWith('/')) return;
+    if (!href) return;
+    let url: URL;
+    try {
+      url = new URL(href, window.location.href);
+    } catch {
+      return;
+    }
+    if (url.origin !== window.location.origin || url.pathname.startsWith('/api/')) return;
     e.preventDefault();
-    navigate(href);
+    navigate(url.pathname + url.search + url.hash);
   };
 
   const closeSurveyDrawer = () => {

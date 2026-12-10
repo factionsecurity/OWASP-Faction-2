@@ -27,7 +27,7 @@ function pathFor(type: GlobalSearchGroupType, item: GlobalSearchItem): string {
   switch (type) {
     case 'vulnerabilities': return `/vulnerabilities?vuln=${encodeURIComponent(item.id)}`;
     case 'assessments': return `/assessments/${encodeURIComponent(item.id)}`;
-    case 'applications': return `/applications/${encodeURIComponent(item.id)}/edit?tab=surveys`;
+    case 'applications': return `/applications/${encodeURIComponent(item.id)}/edit`;
     // The users list has no page per user; it opens filtered down to this one.
     case 'users': return `/users?search=${encodeURIComponent(item.subtitle?.split(' · ')[0] || item.title)}`;
     // One item per application; the survey answer matched is on the application's page.
