@@ -30,15 +30,22 @@ export default function SurveyDrawer({ applicationId, surveyId, assessmentId, on
   const [localAnswers, setLocalAnswers] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // An edit not yet sent; flushed when the drawer closes or switches survey.
+  const pending = useRef<{ applicationId: string; surveyId: string; responses: SurveyResponse[] } | null>(null);
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
 
   const isOpen = !!applicationId && !!surveyId;
-  const readOnly = !survey?.canEdit;
+  const isComplete = survey?.status === 'COMPLETE';
+  const canEdit = !!survey?.canEdit;
+  const readOnly = !canEdit || isComplete;
 
   useEffect(() => {
-    clearTimeout(debounceTimer.current);
     setSurvey(null);
     setLocalAnswers({});
+    setError('');
     if (!applicationId || !surveyId) return;
     let cancelled = false;
     setLoading(true);
@@ -50,9 +57,20 @@ export default function SurveyDrawer({ applicationId, surveyId, assessmentId, on
         (res.data.responses ?? []).forEach(r => { map[r.questionId] = r.answer ?? ''; });
         setLocalAnswers(map);
       })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setError("Couldn't load the survey."); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; clearTimeout(debounceTimer.current); };
+    return () => {
+      cancelled = true;
+      clearTimeout(debounceTimer.current);
+      // Send an edit made just before closing instead of dropping it.
+      const p = pending.current;
+      pending.current = null;
+      if (p) {
+        applicationSurveysApi.update(p.applicationId, p.surveyId, { responses: p.responses })
+          .then(res => { if (res.data) onSavedRef.current?.(res.data); })
+          .catch(() => {});
+      }
+    };
   }, [applicationId, surveyId]);
 
   // Stored responses merged with local edits.
@@ -65,12 +83,14 @@ export default function SurveyDrawer({ applicationId, surveyId, assessmentId, on
 
   const persist = async (answers: Record<string, string>, complete?: boolean) => {
     if (!applicationId || !survey) return null;
+    pending.current = null;
     const responses: SurveyResponse[] = (survey.responses ?? []).map(r => ({
       ...r,
       answer: answers[r.questionId] ?? r.answer ?? '',
     }));
     const res = await applicationSurveysApi.update(
-      applicationId, survey.id, complete ? { responses, complete: true } : { responses });
+      applicationId, survey.id,
+      complete === undefined ? { responses } : complete ? { responses, complete: true } : { complete: false });
     if (res.data) {
       setSurvey(res.data);
       onSaved?.(res.data);
@@ -82,21 +102,40 @@ export default function SurveyDrawer({ applicationId, surveyId, assessmentId, on
     if (readOnly) return;
     const updated = { ...localAnswers, [questionId]: answer };
     setLocalAnswers(updated);
+    if (applicationId && survey) {
+      pending.current = {
+        applicationId,
+        surveyId: survey.id,
+        responses: (survey.responses ?? []).map(r => ({ ...r, answer: updated[r.questionId] ?? r.answer ?? '' })),
+      };
+    }
     clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => { persist(updated).catch(() => {}); }, 600);
+    debounceTimer.current = setTimeout(() => {
+      setError('');
+      persist(updated).catch(() => setError("Couldn't save your changes. Try Save again."));
+    }, 600);
   };
 
   const handleSave = async () => {
     clearTimeout(debounceTimer.current);
     setSaving(true);
-    try { await persist(localAnswers); } catch { /* silently fail */ } finally { setSaving(false); }
+    setError('');
+    try { await persist(localAnswers); } catch { setError("Couldn't save the survey."); } finally { setSaving(false); }
   };
 
   const handleComplete = async () => {
     if (!allAnswered) return;
     clearTimeout(debounceTimer.current);
     setSubmitting(true);
-    try { await persist(localAnswers, true); } catch { /* silently fail */ } finally { setSubmitting(false); }
+    setError('');
+    try { await persist(localAnswers, true); } catch { setError("Couldn't complete the survey."); } finally { setSubmitting(false); }
+  };
+
+  const handleReopen = async () => {
+    clearTimeout(debounceTimer.current);
+    setSubmitting(true);
+    setError('');
+    try { await persist(localAnswers, false); } catch { setError("Couldn't mark the survey incomplete."); } finally { setSubmitting(false); }
   };
 
   const request = assessmentId ? survey?.requests?.find(r => r.assessmentId === assessmentId) : undefined;
@@ -126,7 +165,7 @@ export default function SurveyDrawer({ applicationId, surveyId, assessmentId, on
           {loading ? (
             <p className="survey-drawer-empty">Loading survey…</p>
           ) : !survey ? (
-            <p className="survey-drawer-empty">Survey not found.</p>
+            <p className="survey-drawer-empty">{error || 'Survey not found.'}</p>
           ) : (
             <div className="survey-questions-view">
               <div className="survey-progress-bar-wrap">
@@ -192,6 +231,20 @@ export default function SurveyDrawer({ applicationId, surveyId, assessmentId, on
                   </div>
                 ))}
               </div>
+
+              {error && <div className="drawer-error">{error}</div>}
+
+              {canEdit && isComplete && (
+                <div className="survey-submit-row">
+                  <button
+                    className={`btn btn-secondary btn-md${submitting ? ' btn-disabled' : ''}`}
+                    onClick={handleReopen}
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Reopening…' : 'Mark incomplete'}
+                  </button>
+                </div>
+              )}
 
               {!readOnly && (
                 <div className="survey-submit-row">
