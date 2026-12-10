@@ -669,7 +669,10 @@ export default function Applications() {
             label: `Survey answers: ${surveyText}`,
             onRemove: () => { setSurveyDraft(''); applySurveyText(''); },
           }] : []}
-          onClearFilters={() => { setSurveyDraft(''); applySurveyText(''); }}
+          onClearFilters={() => {
+            setSurveyDraft(''); applySurveyText('');
+            setFilterOrganizations([]); setFilterSubOrganizations([]); setFilterStatuses([]);
+          }}
         />
       ) : activeTab === 'vulnerabilities' ? (
         <VulnerabilitiesView />
