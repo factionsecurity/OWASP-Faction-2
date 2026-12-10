@@ -66,6 +66,12 @@ class ApplicationServiceTest {
     @Mock
     private com.faction.clientportal.service.AccessScopeService accessScopeService;
 
+    @Mock
+    private com.faction.clientportal.repository.ApplicationSurveyRepository applicationSurveyRepository;
+
+    @Mock
+    private com.faction.clientportal.repository.AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
+
     @InjectMocks
     private ApplicationService applicationService;
 
@@ -447,6 +453,25 @@ class ApplicationServiceTest {
 
         assertThatThrownBy(() -> applicationService.addComment("missing", request, "user-1"))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void deleteApplication_removesItsSurveysAndTheirRequestsFirst() {
+        Application existing = Application.builder().id("app-1").name("My App").build();
+        when(applicationRepository.findById("app-1")).thenReturn(Optional.of(existing));
+        com.faction.clientportal.model.ApplicationSurvey s1 =
+                com.faction.clientportal.model.ApplicationSurvey.builder().id("s-1").applicationId("app-1").build();
+        com.faction.clientportal.model.ApplicationSurvey s2 =
+                com.faction.clientportal.model.ApplicationSurvey.builder().id("s-2").applicationId("app-1").build();
+        when(applicationSurveyRepository.findByApplicationIdOrderByCreatedAtAsc("app-1")).thenReturn(List.of(s1, s2));
+
+        applicationService.deleteApplication("app-1");
+
+        org.mockito.InOrder order = inOrder(assessmentSurveyRequestRepository, applicationSurveyRepository, applicationRepository);
+        order.verify(assessmentSurveyRequestRepository).deleteByApplicationSurveyId("s-1");
+        order.verify(assessmentSurveyRequestRepository).deleteByApplicationSurveyId("s-2");
+        order.verify(applicationSurveyRepository).deleteAll(List.of(s1, s2));
+        order.verify(applicationRepository).deleteById("app-1");
     }
 
     @Test

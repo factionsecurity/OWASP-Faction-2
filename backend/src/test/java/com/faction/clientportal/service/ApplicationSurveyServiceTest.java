@@ -458,6 +458,56 @@ class ApplicationSurveyServiceTest {
         verify(applicationService).addSystemComment(eq("app-2"), startsWith("**Survey assigned**"), eq("sam"));
     }
 
+    // ---------- response merge ----------
+
+    @Test
+    void update_partialPayload_keepsOtherQuestionsAndTheirBaseline() {
+        ApplicationSurvey s = completedSurvey();
+        s.setBaselineSet(true);
+        s.getResponses().get(0).setPreviousAnswer("Java");
+        s.getResponses().add(SurveyResponse.builder().questionId("q2").questionText("Framework?")
+                .fieldType(SurveyFieldType.TEXTAREA).answer("Spring").previousAnswer("Spring").order(1).build());
+
+        UpdateApplicationSurveyRequest req = new UpdateApplicationSurveyRequest();
+        req.setResponses(List.of(SurveyResponseDto.builder().questionId("q1").answer("Kotlin")
+                .questionText("Tampered?").fieldType("YES_NO").previousAnswer("Tampered")
+                .dropdownOptions(List.of("x")).order(9).build()));
+        service.update("app-1", "s-1", req, "owner", null);
+
+        List<SurveyResponse> responses = surveys.get("s-1").getResponses();
+        assertThat(responses).hasSize(2);
+        SurveyResponse q1 = responses.get(0);
+        assertThat(q1.getQuestionId()).isEqualTo("q1");
+        assertThat(q1.getAnswer()).isEqualTo("Kotlin");
+        assertThat(q1.getQuestionText()).isEqualTo("Language?");
+        assertThat(q1.getFieldType()).isEqualTo(SurveyFieldType.TEXTAREA);
+        assertThat(q1.getDropdownOptions()).isNull();
+        assertThat(q1.getPreviousAnswer()).isEqualTo("Java");
+        assertThat(q1.getOrder()).isZero();
+        SurveyResponse q2 = responses.get(1);
+        assertThat(q2.getQuestionId()).isEqualTo("q2");
+        assertThat(q2.getAnswer()).isEqualTo("Spring");
+        assertThat(q2.getPreviousAnswer()).isEqualTo("Spring");
+    }
+
+    @Test
+    void update_unknownQuestionId_isIgnored() {
+        completedSurvey();
+
+        UpdateApplicationSurveyRequest req = new UpdateApplicationSurveyRequest();
+        req.setResponses(List.of(
+                SurveyResponseDto.builder().questionId("q-unknown").questionText("Injected?")
+                        .fieldType("TEXTAREA").answer("Injected").build(),
+                SurveyResponseDto.builder().questionId("q1").answer("Go").build()));
+        service.update("app-1", "s-1", req, "owner", null);
+
+        List<SurveyResponse> responses = surveys.get("s-1").getResponses();
+        assertThat(responses).singleElement().satisfies(r -> {
+            assertThat(r.getQuestionId()).isEqualTo("q1");
+            assertThat(r.getAnswer()).isEqualTo("Go");
+        });
+    }
+
     // ---------- access ----------
 
     @Test
@@ -495,6 +545,29 @@ class ApplicationSurveyServiceTest {
         doThrow(new AccessDeniedException("Access denied")).when(accessScopeService).checkApplicationAccess(other, app1);
 
         assertThat(service.canEdit(s, other)).isFalse();
+    }
+
+    @Test
+    void canEdit_externalWithSurveyCompleteButNoOwnedOrOrgScope_false() {
+        // checkApplicationAccess lets callers without an :owned/:org authority straight through, so
+        // canEdit must demand that scope itself.
+        ApplicationSurvey s = completedSurvey();
+        Authentication external = auth("survey:complete");
+        when(accessScopeService.currentUser(external))
+                .thenReturn(Optional.of(User.builder().id("u-4").isInternal(false).build()));
+
+        assertThat(service.canEdit(s, external)).isFalse();
+    }
+
+    @Test
+    void canEdit_externalOrgScopeWithSurveyComplete_true() {
+        ApplicationSurvey s = completedSurvey();
+        Authentication orgUser = auth("survey:complete", "applications:read:org");
+        when(accessScopeService.currentUser(orgUser))
+                .thenReturn(Optional.of(User.builder().id("u-5").isInternal(false).build()));
+
+        assertThat(service.canEdit(s, orgUser)).isTrue();
+        verify(accessScopeService).checkApplicationAccess(orgUser, app1);
     }
 
     @Test

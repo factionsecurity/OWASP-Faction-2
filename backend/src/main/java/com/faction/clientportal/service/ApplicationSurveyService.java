@@ -317,7 +317,7 @@ public class ApplicationSurveyService {
 
     /**
      * Who may edit answers or toggle completion: internal callers and super admins always; external
-     * users holding {@code survey:complete} with access to the application; staff only while an
+     * users holding {@code survey:complete} plus an :owned/:org scope that reaches the application; staff only while an
      * open request from a non-deleted assessment they can edit exists.
      */
     public boolean canEdit(ApplicationSurvey s, Authentication auth) {
@@ -330,7 +330,10 @@ public class ApplicationSurveyService {
         boolean external = accessScopeService.currentUser(auth)
                 .map(u -> Boolean.FALSE.equals(u.getIsInternal()))
                 .orElse(false);
-        if (external && authorities.contains(Permission.SURVEYS_COMPLETE.getPermission())) {
+        // checkApplicationAccess waves through callers holding no :owned/:org authority (it treats
+        // them as internal), so an external caller must hold one of those scopes explicitly.
+        boolean scoped = authorities.stream().anyMatch(a -> a.endsWith(":owned") || a.endsWith(":org"));
+        if (external && scoped && authorities.contains(Permission.SURVEYS_COMPLETE.getPermission())) {
             Application application = applicationRepository.findById(s.getApplicationId()).orElse(null);
             if (application != null) {
                 try {
@@ -416,20 +419,23 @@ public class ApplicationSurveyService {
                 .build();
     }
 
-    /** Merge by questionId, as the per-assessment surveys did: known questions keep their baseline. */
+    /**
+     * Applies incoming answers to the stored responses by questionId. Only {@code answer} is taken
+     * from the client; question text, field type, options, order and the reopen baseline stay as
+     * stored. Stored questions missing from the payload are kept unchanged and unknown questionIds
+     * are ignored.
+     */
     private static List<SurveyResponse> mergeResponses(List<SurveyResponse> current, List<SurveyResponseDto> incoming) {
-        Map<String, SurveyResponse> byQuestion = current == null ? Map.of() : current.stream()
+        List<SurveyResponse> merged = current == null ? new ArrayList<>() : new ArrayList<>(current);
+        Map<String, SurveyResponse> byQuestion = merged.stream()
+                .filter(r -> r.getQuestionId() != null)
                 .collect(Collectors.toMap(SurveyResponse::getQuestionId, Function.identity(), (a, b) -> a));
-        return incoming.stream()
-                .map(dto -> {
-                    SurveyResponse existing = byQuestion.get(dto.getQuestionId());
-                    if (existing != null) {
-                        existing.setAnswer(dto.getAnswer());
-                        return existing;
-                    }
-                    return dto.toEntity();
-                })
-                .collect(Collectors.toCollection(ArrayList::new));
+        for (SurveyResponseDto dto : incoming) {
+            if (dto == null || dto.getQuestionId() == null) continue;
+            SurveyResponse existing = byQuestion.get(dto.getQuestionId());
+            if (existing != null) existing.setAnswer(dto.getAnswer());
+        }
+        return merged;
     }
 
     private String reviewRequestedMessage(ApplicationSurvey survey, Assessment assessment) {

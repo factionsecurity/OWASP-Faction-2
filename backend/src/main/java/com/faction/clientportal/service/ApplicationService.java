@@ -8,6 +8,7 @@ import com.faction.clientportal.model.*;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.ApplicationSurveyRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
+import com.faction.clientportal.repository.AssessmentSurveyRequestRepository;
 import com.faction.clientportal.repository.EntityFieldConfigRepository;
 import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.UserRepository;
@@ -62,6 +63,7 @@ public class ApplicationService {
     private final com.faction.clientportal.service.extension.ExtensionEventService extensionEventService;
     // The repository, not ApplicationSurveyService: that service already depends on this one.
     private final ApplicationSurveyRepository applicationSurveyRepository;
+    private final AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
 
     public ApplicationDto createApplication(CreateApplicationRequest request, String userId) {
         return createApplication(request, userId, null);
@@ -252,9 +254,15 @@ public class ApplicationService {
         return toDto(updatedApplication);
     }
 
+    @Transactional
     public void deleteApplication(String id) {
         applicationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
+
+        // The application's surveys go with it: their assessment requests first, then the surveys.
+        List<ApplicationSurvey> surveys = applicationSurveyRepository.findByApplicationIdOrderByCreatedAtAsc(id);
+        surveys.forEach(s -> assessmentSurveyRequestRepository.deleteByApplicationSurveyId(s.getId()));
+        applicationSurveyRepository.deleteAll(surveys);
 
         applicationRepository.deleteById(id);
     }

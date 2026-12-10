@@ -5,7 +5,6 @@ import com.faction.clientportal.dto.ApplicationSurveyDto;
 import com.faction.clientportal.dto.UpdateApplicationSurveyRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.model.Permission;
-import com.faction.clientportal.security.AuthenticatedOnly;
 import com.faction.clientportal.security.RequiresPermission;
 import com.faction.clientportal.service.ApplicationSurveyService;
 import com.faction.clientportal.util.ResponseUtil;
@@ -30,7 +29,7 @@ public class ApplicationSurveyController {
     private final ApplicationSurveyService service;
 
     @GetMapping
-    @AuthenticatedOnly
+    @RequiresPermission({Permission.APPLICATIONS_READ_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG})
     @Operation(summary = "List an application's surveys")
     public ResponseEntity<JsonApiResponse<List<ApplicationSurveyDto>>> list(
             @PathVariable String applicationId,
@@ -40,7 +39,7 @@ public class ApplicationSurveyController {
     }
 
     @GetMapping("/{surveyId}")
-    @AuthenticatedOnly
+    @RequiresPermission({Permission.APPLICATIONS_READ_ALL, Permission.APPLICATIONS_READ_OWNED, Permission.APPLICATIONS_READ_ORG})
     @Operation(summary = "Get one application survey with its responses")
     public ResponseEntity<JsonApiResponse<ApplicationSurveyDto>> get(
             @PathVariable String applicationId,

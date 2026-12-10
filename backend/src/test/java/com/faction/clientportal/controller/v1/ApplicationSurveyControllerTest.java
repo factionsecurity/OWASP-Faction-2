@@ -45,6 +45,9 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
     private String appEditToken;
     private String readOwnedToken;
     private String otherOwnerToken;
+    private String readerToken;
+    private String externalNoScopeToken;
+    private String ownerId;
     private String ownerReaderId;
     private String otherOwnerId;
     private Application app;
@@ -68,9 +71,10 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
         User staff = saveUser("staff", true);
         User unassigned = saveUser("unassigned", true);
         adminToken = token(admin, "super_admin");
-        ownerToken = token(owner, "survey:complete");
+        ownerToken = token(owner, "survey:complete", "applications:read:owned");
+        ownerId = owner.getId();
         staffToken = token(staff, "assessments:edit:self", "assessments:read:self");
-        unassignedStaffToken = token(unassigned, "assessments:edit:self", "assessments:read:self");
+        unassignedStaffToken = token(unassigned, "assessments:edit:self", "assessments:read:self", "applications:read:all");
         noPermToken = token(admin, "assessments:read:team");
         User editor = saveUser("editor", true);
         appEditToken = token(editor, "applications:edit:all");
@@ -80,6 +84,10 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
         otherOwnerToken = token(otherOwner, "survey:complete", "applications:read:owned");
         ownerReaderId = ownerReader.getId();
         otherOwnerId = otherOwner.getId();
+        User reader = saveUser("reader", true);
+        readerToken = token(reader, "applications:read:all");
+        User externalNoScope = saveUser("externalnoscope", false);
+        externalNoScopeToken = token(externalNoScope, "survey:complete");
 
         app = saveApp("App One");
         otherApp = saveApp("App Two");
@@ -113,7 +121,7 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
         saveSurvey(app, saveTemplate("Architecture Review"));
 
         mockMvc.perform(get("/api/v1/applications/" + app.getId() + "/surveys")
-                        .header("Authorization", "Bearer " + noPermToken))
+                        .header("Authorization", "Bearer " + readerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(2)))
                 .andExpect(jsonPath("$.data[0].responses").doesNotExist())
@@ -122,14 +130,33 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
 
     @Test
     void getSurvey_includesResponses() throws Exception {
-        mockMvc.perform(get(surveyUrl(app, survey)).header("Authorization", "Bearer " + noPermToken))
+        mockMvc.perform(get(surveyUrl(app, survey)).header("Authorization", "Bearer " + readerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(survey.getId()))
                 .andExpect(jsonPath("$.data.responses", hasSize(1)));
     }
 
     @Test
+    void internalWithoutApplicationRead_cannotListOrGetSurveys_403() throws Exception {
+        mockMvc.perform(get("/api/v1/applications/" + app.getId() + "/surveys")
+                        .header("Authorization", "Bearer " + noPermToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(surveyUrl(app, survey)).header("Authorization", "Bearer " + noPermToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void externalWithSurveyCompleteButNoOwnedOrOrgScope_cannotEdit_403() throws Exception {
+        mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + externalNoScopeToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
+                .andExpect(status().isForbidden());
+        assertThat(applicationSurveyRepository.findById(survey.getId()).orElseThrow().getStatus())
+                .isEqualTo(SurveyStatus.INCOMPLETE);
+    }
+
+    @Test
     void ownerCompletes_confirmsOpenRequest() throws Exception {
+        assignOwner(app, ownerId);
         mockMvc.perform(put(surveyUrl(app, survey)).header("Authorization", "Bearer " + ownerToken)
                         .contentType(MediaType.APPLICATION_JSON).content(ANSWER_AND_COMPLETE))
                 .andExpect(status().isOk())
@@ -208,6 +235,19 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
                 .andExpect(status().isForbidden());
         assertThat(applicationSurveyRepository.findById(survey.getId()).orElseThrow().getStatus())
                 .isEqualTo(SurveyStatus.INCOMPLETE);
+    }
+
+    @Test
+    void deleteApplication_removesItsSurveysAndRequests() throws Exception {
+        ApplicationSurvey otherSurvey = saveSurvey(otherApp, template);
+
+        mockMvc.perform(delete("/api/v1/applications/" + app.getId()).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        assertThat(applicationRepository.findById(app.getId())).isEmpty();
+        assertThat(applicationSurveyRepository.findById(survey.getId())).isEmpty();
+        assertThat(requestRepository.findById(request.getId())).isEmpty();
+        assertThat(applicationSurveyRepository.findById(otherSurvey.getId())).isPresent();
     }
 
     private void assignOwner(Application target, String userId) {
