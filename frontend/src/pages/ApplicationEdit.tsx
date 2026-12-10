@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { ApplicationExtraSections } from '@enterprise';
 import UserAvatar from '../components/UserAvatar';
 import {
@@ -9,7 +9,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { marked } from 'marked';
-import { applicationsApi, organizationsApi, subOrganizationsApi, entityFieldsApi, regionConfigApi, assessmentsApi, vulnerabilitiesApi, assessmentSurveysApi } from '../api';
+import { applicationsApi, organizationsApi, subOrganizationsApi, entityFieldsApi, regionConfigApi, assessmentsApi, vulnerabilitiesApi, assessmentSurveysApi, applicationSurveysApi } from '../api';
 import type {
   UpdateApplicationRequest,
   ApplicationStatus,
@@ -22,6 +22,7 @@ import type {
   ApplicationComment,
   Assessment,
   AssessmentSurveyRequest,
+  ApplicationSurvey,
   Vulnerability,
 } from '../types';
 import RichTextEditor, { type RichTextEditorRef } from '../components/RichTextEditor';
@@ -107,6 +108,7 @@ const SYSTEM_EVENT_ICONS: Array<{ match: string; icon: LucideIcon; variant: stri
   { match: '**Assessment scheduled**', icon: CalendarClock, variant: 'scheduled' },
   { match: '**Assessment completed**', icon: CheckCircle2, variant: 'completed' },
   { match: '**Survey assigned**', icon: ClipboardList, variant: 'survey' },
+  { match: '**Survey review requested**', icon: ClipboardList, variant: 'survey' },
   { match: '**Survey completed**', icon: ClipboardCheck, variant: 'completed' },
 ];
 
@@ -251,12 +253,27 @@ export default function ApplicationEdit() {
   const [selectedVulnAssessment, setSelectedVulnAssessment] = useState<Assessment | null>(null);
 
   // Assessments tab in the same panel
-  const [detailTab, setDetailTab] = useState<'vulnerabilities' | 'assessments'>('vulnerabilities');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [detailTab, setDetailTab] = useState<'vulnerabilities' | 'assessments' | 'surveys'>(() => {
+    const t = searchParams.get('tab');
+    return t === 'surveys' || t === 'assessments' ? t : 'vulnerabilities';
+  });
   const [assessmentSearch, setAssessmentSearch] = useState('');
   const [assessmentPage, setAssessmentPage] = useState(0);
   const [assessmentSort, setAssessmentSort] = useState<SortState | null>(null);
   const [assessmentSurveyMap, setAssessmentSurveyMap] = useState<Record<string, AssessmentSurveyRequest[]>>({});
-  const [surveyAssessment, setSurveyAssessment] = useState<Assessment | null>(null);
+  // Survey drawer target. `assessmentId` is set when opened from an assessment row (so the
+  // drawer can show that assessment's request); `?survey=<id>` opens it on load.
+  const [openSurvey, setOpenSurvey] = useState<{ surveyId: string; assessmentId?: string } | null>(() => {
+    const sid = searchParams.get('survey');
+    return sid ? { surveyId: sid } : null;
+  });
+  // Assessment whose request picker is open (assessments with several open survey requests)
+  const [surveyPickerFor, setSurveyPickerFor] = useState<string | null>(null);
+  const [appSurveys, setAppSurveys] = useState<ApplicationSurvey[]>([]);
+  const [surveysLoading, setSurveysLoading] = useState(false);
+  const [confirmDeleteSurveyId, setConfirmDeleteSurveyId] = useState<string | null>(null);
+  const [deletingSurvey, setDeletingSurvey] = useState(false);
   const [previewAssessment, setPreviewAssessment] = useState<Assessment | null>(null);
 
   // Chat
@@ -303,6 +320,66 @@ export default function ApplicationEdit() {
   const canWrite = isSuperAdmin || hasEditAll || hasEditOrg ||
     (hasReadOwned && (myAssignment ? myAssignment.accessLevel === 'WRITE' : true));
   const canAssignUsers = isSuperAdmin || hasEditAll;
+  // Backend allows survey DELETE only for staff with application edit permission.
+  const canDeleteSurvey = isSuperAdmin || hasEditAll || hasEditOrg;
+
+  const loadSurveys = async () => {
+    if (!id) return;
+    setSurveysLoading(true);
+    try {
+      const res = await applicationSurveysApi.list(id);
+      setAppSurveys(res.data || []);
+    } catch {
+      setAppSurveys([]);
+    } finally {
+      setSurveysLoading(false);
+    }
+  };
+
+  const loadAssessmentSurveys = async (assessmentIds: string[]) => {
+    const results = await Promise.all(assessmentIds.map((aid) =>
+      assessmentSurveysApi.getByAssessment(aid)
+        .then((r) => ({ id: aid, surveys: r.data || [] }))
+        .catch(() => ({ id: aid, surveys: [] as AssessmentSurveyRequest[] }))
+    ));
+    setAssessmentSurveyMap((prev) => {
+      const next = { ...prev };
+      results.forEach(({ id: aid, surveys }) => { next[aid] = surveys; });
+      return next;
+    });
+  };
+
+  useEffect(() => { loadSurveys(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
+
+  const closeSurveyDrawer = () => {
+    setOpenSurvey(null);
+    if (searchParams.has('survey')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('survey');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const handleDeleteSurvey = async () => {
+    if (!id || !confirmDeleteSurveyId) return;
+    setDeletingSurvey(true);
+    try {
+      await applicationSurveysApi.remove(id, confirmDeleteSurveyId);
+      setConfirmDeleteSurveyId(null);
+      await Promise.all([loadSurveys(), loadAssessmentSurveys(Object.keys(assessmentSurveyMap))]);
+    } catch {
+      setConfirmDeleteSurveyId(null);
+    } finally {
+      setDeletingSurvey(false);
+    }
+  };
+
+  const selectDetailTab = (tab: 'vulnerabilities' | 'assessments' | 'surveys') => {
+    setDetailTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'vulnerabilities') next.delete('tab'); else next.set('tab', tab);
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -692,6 +769,58 @@ export default function ApplicationEdit() {
     plannedEndDate: (a) => a.plannedEndDate,
   } as SortAccessors<Assessment>);
 
+  const surveyColumns: Column<ApplicationSurvey>[] = [
+    {
+      header: 'Template',
+      render: (sv) => (
+        <span>
+          {sv.templateName}
+          {!sv.templateActive && <> <Badge variant="secondary" size="sm">Retired</Badge></>}
+        </span>
+      ),
+    },
+    {
+      header: 'Status',
+      render: (sv) => (
+        <Badge variant={sv.status === 'COMPLETE' ? 'success' : 'warning'} size="sm">
+          {sv.status === 'COMPLETE' ? 'Complete' : 'Open'}
+        </Badge>
+      ),
+    },
+    {
+      header: 'Changed',
+      render: (sv) => (sv.changedCount > 0 ? sv.changedCount : ''),
+    },
+    {
+      header: 'Last confirmed',
+      render: (sv) => sv.completedAt
+        ? `${sv.completedBy ?? ''}${sv.completedBy ? ' · ' : ''}${new Date(sv.completedAt).toLocaleDateString()}`
+        : '—',
+    },
+    {
+      header: 'Last requested by',
+      render: (sv) => sv.lastRequestedAssessmentName ?? '—',
+    },
+    {
+      header: 'Actions',
+      render: (sv) => (
+        <ActionButtons>
+          <IconButton icon={Eye} onClick={() => setOpenSurvey({ surveyId: sv.id })} title="Open" />
+          {canDeleteSurvey && (
+            <IconButton icon={Trash2} onClick={() => setConfirmDeleteSurveyId(sv.id)} title="Delete" variant="delete" />
+          )}
+        </ActionButtons>
+      ),
+    },
+  ];
+
+  const surveyPagination: PaginationInfo = {
+    page: 0,
+    pageSize: Math.max(appSurveys.length, 1),
+    total: appSurveys.length,
+    totalPages: 1,
+  };
+
   const assessmentPagination: PaginationInfo = {
     page: assessmentPage,
     pageSize: VULN_PAGE_SIZE,
@@ -764,20 +893,49 @@ export default function ApplicationEdit() {
       render: (a) => {
         const surveys = assessmentSurveyMap[a.id] ?? [];
         if (surveys.length === 0) return null;
-        const incomplete = surveys.filter((s) => s.surveyStatus !== 'COMPLETE').length;
-        const allDone = incomplete === 0;
+        const open = surveys.filter((s) => !s.confirmedAt);
+        const allDone = open.length === 0;
+        const handleClick = () => {
+          if (surveys.length === 1) {
+            setOpenSurvey({ surveyId: surveys[0].applicationSurveyId, assessmentId: a.id });
+          } else {
+            setSurveyPickerFor(surveyPickerFor === a.id ? null : a.id);
+          }
+        };
         return (
-          <ActionButtons>
-            <IconButton
-              icon={ClipboardList}
-              onClick={() => setSurveyAssessment(a)}
-              title="Open Surveys"
-              variant={allDone ? 'success' : 'warning'}
-            />
-            <Badge variant={allDone ? 'success' : 'warning'} size="sm">
-              {allDone ? 'Complete' : `${incomplete} pending`}
-            </Badge>
-          </ActionButtons>
+          <div className="app-survey-cell">
+            <ActionButtons>
+              <IconButton
+                icon={ClipboardList}
+                onClick={handleClick}
+                title="Open Surveys"
+                variant={allDone ? 'success' : 'warning'}
+              />
+              <Badge variant={allDone ? 'success' : 'warning'} size="sm">
+                {allDone ? 'Complete' : `${open.length} pending`}
+              </Badge>
+            </ActionButtons>
+            {surveyPickerFor === a.id && (
+              <div className="app-survey-picker">
+                {surveys.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className="app-survey-picker-item"
+                    onClick={() => {
+                      setSurveyPickerFor(null);
+                      setOpenSurvey({ surveyId: s.applicationSurveyId, assessmentId: a.id });
+                    }}
+                  >
+                    <span>{s.templateName}</span>
+                    <Badge variant={s.confirmedAt ? 'success' : 'warning'} size="sm">
+                      {s.confirmedAt ? 'Confirmed' : 'Pending'}
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         );
       },
     },
@@ -1234,15 +1392,21 @@ export default function ApplicationEdit() {
             <div className="app-tab-nav app-detail-tab-nav">
               <button
                 className={`app-tab-btn${detailTab === 'vulnerabilities' ? ' active' : ''}`}
-                onClick={() => setDetailTab('vulnerabilities')}
+                onClick={() => selectDetailTab('vulnerabilities')}
               >
                 Vulnerabilities
               </button>
               <button
                 className={`app-tab-btn${detailTab === 'assessments' ? ' active' : ''}`}
-                onClick={() => setDetailTab('assessments')}
+                onClick={() => selectDetailTab('assessments')}
               >
                 Assessments
+              </button>
+              <button
+                className={`app-tab-btn${detailTab === 'surveys' ? ' active' : ''}`}
+                onClick={() => selectDetailTab('surveys')}
+              >
+                Surveys
               </button>
             </div>
             {detailTab === 'vulnerabilities' ? (
@@ -1269,6 +1433,19 @@ export default function ApplicationEdit() {
                 }
                 sort={vulnSort}
                 onSortChange={(next) => { setVulnSort(next); setVulnPage(0); }}
+              />
+            ) : detailTab === 'surveys' ? (
+              <DataTable
+                columns={surveyColumns}
+                data={appSurveys}
+                loading={surveysLoading}
+                pagination={surveyPagination}
+                onPageChange={() => {}}
+                onPageSizeChange={() => {}}
+                onSearchChange={() => {}}
+                searchable={false}
+                emptyMessage="No surveys for this application"
+                idAccessor="id"
               />
             ) : (
               <DataTable
@@ -1525,10 +1702,25 @@ export default function ApplicationEdit() {
       />
 
       <SurveyDrawer
-        applicationId={surveyAssessment?.applicationId ?? null}
-        surveyId={surveyAssessment ? (assessmentSurveyMap[surveyAssessment.id]?.[0]?.applicationSurveyId ?? null) : null}
-        assessmentId={surveyAssessment?.id}
-        onClose={() => setSurveyAssessment(null)}
+        applicationId={openSurvey && id ? id : null}
+        surveyId={openSurvey?.surveyId ?? null}
+        assessmentId={openSurvey?.assessmentId}
+        onClose={closeSurveyDrawer}
+        onSaved={() => {
+          loadSurveys();
+          loadAssessmentSurveys(Object.keys(assessmentSurveyMap));
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={!!confirmDeleteSurveyId}
+        onClose={() => setConfirmDeleteSurveyId(null)}
+        onConfirm={handleDeleteSurvey}
+        title="Delete Survey"
+        message="Delete this survey and its answers? Assessments that requested it will lose the link. This cannot be undone."
+        confirmText="Delete"
+        variant="danger"
+        isLoading={deletingSurvey}
       />
 
       <ReportPreviewDrawer
