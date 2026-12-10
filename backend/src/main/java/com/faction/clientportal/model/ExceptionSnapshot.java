@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 
 /**
  * The exception fields of a vulnerability as they were before an app owner's risk-acceptance
- * request, so a withdrawn or rejected request can put them back.
+ * request, so a withdrawn request (or one that ends on its own: closed, passed retest, deleted)
+ * can put them back. A rejection keeps the proposal instead.
  *
  * <p>Stored in a JSON column: plain fields only. A derived {@code is*()}/{@code get*()} helper would
  * be serialized into the jsonb by Jackson.
