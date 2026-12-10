@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Moving or deleting an assessment keeps the application surveys it requested consistent (real wiring). */
 @SpringBootTest
@@ -107,6 +108,22 @@ class AssessmentSurveyLifecycleTest extends TestContainersConfig {
         assessmentService.deleteAssessment(subject, "tester");
 
         assertThat(survey(app1).getStatus()).isEqualTo(SurveyStatus.COMPLETE);
+    }
+
+    @Test
+    void failingSurveyHookOnMove_rollsTheAssessmentMoveBack() {
+        // With the template gone the hook cannot re-create the survey on the new application and throws.
+        templateRepository.deleteAll();
+        UpdateAssessmentRequest move = new UpdateAssessmentRequest();
+        move.setApplicationId(app2);
+
+        assertThatThrownBy(() -> assessmentService.updateAssessment(subject, move, "tester"))
+                .isInstanceOf(RuntimeException.class);
+
+        // The assessment save and the hook are one transaction: nothing of the move survives.
+        assertThat(assessmentRepository.findById(subject).orElseThrow().getApplicationId()).isEqualTo(app1);
+        assertThat(requestRepository.findByAssessmentId(subject)).hasSize(1);
+        assertThat(survey(app1).getStatus()).isEqualTo(SurveyStatus.INCOMPLETE);
     }
 
     private ApplicationSurvey survey(String applicationId) {

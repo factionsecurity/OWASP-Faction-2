@@ -317,6 +317,7 @@ public class AssessmentService {
     /**
      * Update an assessment
      */
+    @org.springframework.transaction.annotation.Transactional
     public AssessmentDto updateAssessment(String id, UpdateAssessmentRequest request, String userId) {
         return updateAssessment(id, request, userId, null);
     }
@@ -326,6 +327,7 @@ public class AssessmentService {
      * caller's edit scope: holding an edit permission isn't enough, it has to cover <em>this</em>
      * assessment. Internal callers (peer review, schedulers) use the unauthenticated overload.
      */
+    @org.springframework.transaction.annotation.Transactional
     public AssessmentDto updateAssessment(String id, UpdateAssessmentRequest request, String userId,
                                           Authentication authentication) {
         // Loaded once, up front, and reused for the rest of the method — including the
@@ -1312,6 +1314,7 @@ public class AssessmentService {
     /**
      * Delete an assessment (soft delete)
      */
+    @org.springframework.transaction.annotation.Transactional
     public void deleteAssessment(String id, String userId) {
         deleteAssessment(id, userId, null);
     }
@@ -1322,6 +1325,7 @@ public class AssessmentService {
      * without this check the team tier would delete anything — the gate alone cannot tell them
      * apart. A null authentication is an internal caller and is unscoped.
      */
+    @org.springframework.transaction.annotation.Transactional
     public void deleteAssessment(String id, String userId, Authentication authentication) {
         Assessment assessment = assessmentRepository.findByIdAndDeletedAtIsNull(id)
             .orElseThrow(() -> new ResourceNotFoundException("Assessment not found with id: " + id));
