@@ -232,14 +232,21 @@ export default function CreateAssessment() {
   const [addingSurvey, setAddingSurvey] = useState(false);
 
   // Arriving from the Scheduling list's survey badge (/scheduling/edit/:id#surveys): bring the
-  // Surveys section into view once the assessment's surveys have loaded, then leave scrolling alone.
+  // Surveys section into view once both the form and its surveys have rendered, then leave scrolling
+  // alone. The surveys usually load before the assessment, while the form is still a spinner, so
+  // wait for initialLoading and only count the scroll as done once the section actually exists.
   const location = useLocation();
   const scrolledToSurveys = useRef(false);
   useEffect(() => {
-    if (location.hash !== '#surveys' || scrolledToSurveys.current || assessmentSurveys.length === 0) return;
-    scrolledToSurveys.current = true;
-    requestAnimationFrame(() => document.getElementById('surveys')?.scrollIntoView({ block: 'start' }));
-  }, [location.hash, assessmentSurveys]);
+    if (location.hash !== '#surveys' || scrolledToSurveys.current || initialLoading
+        || assessmentSurveys.length === 0) return;
+    requestAnimationFrame(() => {
+      const el = document.getElementById('surveys');
+      if (!el || scrolledToSurveys.current) return;
+      scrolledToSurveys.current = true;
+      el.scrollIntoView({ block: 'start' });
+    });
+  }, [location.hash, assessmentSurveys, initialLoading]);
   const [pendingSurveyTemplateIds, setPendingSurveyTemplateIds] = useState<string[]>([]);
   const [removingSurveyId, setRemovingSurveyId] = useState<string | null>(null);
   const [viewSurveyId, setViewSurveyId] = useState<string | null>(null);
