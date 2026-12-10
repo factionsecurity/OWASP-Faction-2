@@ -55,7 +55,7 @@ type ApplicationsTab = 'applications' | 'assessments' | 'vulnerabilities';
 export default function Applications() {
   const { organizationPlural, organizationSingular, subOrganizationPlural } = useTerminology();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<ApplicationsTab>(
     tabParam === 'applications' || tabParam === 'assessments' || tabParam === 'vulnerabilities'
@@ -85,6 +85,10 @@ export default function Applications() {
   const [filterOrganizations, setFilterOrganizations] = useState<string[]>([]);
   const [filterSubOrganizations, setFilterSubOrganizations] = useState<string[]>([]);
   const [filterStatuses, setFilterStatuses] = useState<ApplicationStatus[]>([]);
+  // Survey-answer text filter. The URL (?surveyText=) is the source of truth so global search's
+  // "See all" links and reloads work; the input keeps a draft that is debounced into the URL.
+  const surveyText = searchParams.get('surveyText') ?? '';
+  const [surveyDraft, setSurveyDraft] = useState(surveyText);
   // Every division the user can see, so the picker works with or without an organization chosen.
   const [subOrganizations, setSubOrganizations] = useState<SubOrganization[]>([]);
 
@@ -127,12 +131,35 @@ export default function Applications() {
     regionConfigApi.getRegions().then(setRegions).catch(() => {});
   }, []);
 
+  const applySurveyText = (value: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set('surveyText', value); else next.delete('surveyText');
+      return next;
+    }, { replace: true });
+  };
+
+  // Keep the input in step when the URL changes underneath it (chip removed, new "See all" link).
+  useEffect(() => { setSurveyDraft(surveyText); }, [surveyText]);
+
+  useEffect(() => {
+    const trimmed = surveyDraft.trim();
+    if (trimmed === surveyText) return;
+    const timer = setTimeout(() => applySurveyText(trimmed), 400);
+    return () => clearTimeout(timer);
+  }, [surveyDraft]);
+
+  // A changed survey filter always starts again from the first page.
+  useEffect(() => {
+    setPagination((prev) => (prev.page === 0 ? prev : { ...prev, page: 0 }));
+  }, [surveyText]);
+
   useEffect(() => {
     loadApplications();
     loadOrganizations();
     loadFieldDefinitions();
   }, [pagination.page, pagination.pageSize, searchQuery, sort,
-      filterOrganizations, filterSubOrganizations, filterStatuses]);
+      filterOrganizations, filterSubOrganizations, filterStatuses, surveyText]);
 
   useEffect(() => {
     subOrganizationsApi.listAll()
@@ -150,6 +177,7 @@ export default function Applications() {
           organizationIds: filterOrganizations,
           subOrganizationIds: filterSubOrganizations,
           statuses: filterStatuses,
+          surveyText: surveyText || undefined,
         });
       if (response.data) {
         setApplications(response.data);
@@ -625,8 +653,23 @@ export default function Applications() {
                 placeholder="All Statuses"
                 searchable={false}
               />
+              <input
+                type="search"
+                className="form-input"
+                style={{ height: '2.125rem', minWidth: '14rem', fontSize: '0.8125rem' }}
+                value={surveyDraft}
+                onChange={(e) => setSurveyDraft(e.target.value)}
+                placeholder="Survey answers contain…"
+                aria-label="Survey answers contain…"
+              />
             </div>
           }
+          filterChips={surveyText ? [{
+            key: 'surveyText',
+            label: `Survey answers: ${surveyText}`,
+            onRemove: () => { setSurveyDraft(''); applySurveyText(''); },
+          }] : []}
+          onClearFilters={() => { setSurveyDraft(''); applySurveyText(''); }}
         />
       ) : activeTab === 'vulnerabilities' ? (
         <VulnerabilitiesView />

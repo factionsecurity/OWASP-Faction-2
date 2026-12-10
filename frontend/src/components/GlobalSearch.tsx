@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AppWindow, ClipboardList, FileQuestion, Loader2, Search, ShieldAlert, Tags, Users, X } from 'lucide-react';
+import { AppWindow, ClipboardList, Loader2, Search, ShieldAlert, Tags, Users, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { searchApi } from '../api';
 import type { GlobalSearchGroup, GlobalSearchGroupType, GlobalSearchItem } from '../types';
@@ -18,7 +18,7 @@ const GROUPS: Record<GlobalSearchGroupType, { label: string; icon: LucideIcon; l
   assessments: { label: 'Assessments', icon: ClipboardList, listPath: '/assessments' },
   applications: { label: 'Applications', icon: AppWindow, listPath: '/applications' },
   users: { label: 'Users', icon: Users, listPath: '/users' },
-  surveys: { label: 'Survey answers', icon: FileQuestion, listPath: '/applications', listParam: 'surveyText' },
+  surveys: { label: 'Surveys', icon: ClipboardList, listPath: '/applications', listParam: 'surveyText' },
   assessmentTypes: { label: 'Assessment Types', icon: Tags },
 };
 
@@ -27,11 +27,11 @@ function pathFor(type: GlobalSearchGroupType, item: GlobalSearchItem): string {
   switch (type) {
     case 'vulnerabilities': return `/vulnerabilities?vuln=${encodeURIComponent(item.id)}`;
     case 'assessments': return `/assessments/${encodeURIComponent(item.id)}`;
-    case 'applications': return `/applications/${encodeURIComponent(item.id)}/edit`;
+    case 'applications': return `/applications/${encodeURIComponent(item.id)}/edit?tab=surveys`;
     // The users list has no page per user; it opens filtered down to this one.
     case 'users': return `/users?search=${encodeURIComponent(item.subtitle?.split(' · ')[0] || item.title)}`;
     // One item per application; the survey answer matched is on the application's page.
-    case 'surveys': return `/applications/${encodeURIComponent(item.id)}/edit`;
+    case 'surveys': return `/applications/${encodeURIComponent(item.id)}/edit?tab=surveys`;
     case 'assessmentTypes': return `/assessments/type/${encodeURIComponent(item.id)}`;
   }
 }
