@@ -38,6 +38,7 @@ import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
 import CommentSearch, { useCommentSearch } from '../components/CommentSearch';
 import VulnSummaryPanel from '../components/VulnSummaryPanel';
 import ReportPreviewDrawer from '../components/ReportPreviewDrawer';
+import SurveyRequestPicker from '../components/SurveyRequestPicker';
 import SurveyDrawer from '../components/SurveyDrawer';
 import ResourceUserManager from './ResourceUserManager';
 import UserSelector from '../components/UserSelector';
@@ -363,27 +364,6 @@ export default function ApplicationEdit() {
       setOpenSurvey((cur) => (cur?.surveyId === sid ? cur : { surveyId: sid }));
     }
   }, [searchParams]);
-
-  // Dismiss the assessment survey picker on outside click, Escape, scroll or resize.
-  useEffect(() => {
-    if (!surveyPicker) return;
-    const close = () => setSurveyPicker(null);
-    const onDown = (e: MouseEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (!el?.closest('.app-survey-picker, .app-survey-trigger')) close();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [surveyPicker]);
 
   // Same-page chat links navigate client-side so the URL effect above reacts without a reload.
   const handleChatLinkClick = (e: React.MouseEvent) => {
@@ -966,24 +946,16 @@ export default function ApplicationEdit() {
             </ActionButtons>
             </span>
             {surveyPicker && surveyPicker.assessmentId === a.id && (
-              <div className="app-survey-picker" style={{ top: surveyPicker.top, left: surveyPicker.left }}>
-                {surveys.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="app-survey-picker-item"
-                    onClick={() => {
-                      setSurveyPicker(null);
-                      setOpenSurvey({ surveyId: s.applicationSurveyId, assessmentId: a.id });
-                    }}
-                  >
-                    <span>{s.templateName}</span>
-                    <Badge variant={s.confirmedAt ? 'success' : 'warning'} size="sm">
-                      {s.confirmedAt ? 'Confirmed' : 'Pending'}
-                    </Badge>
-                  </button>
-                ))}
-              </div>
+              <SurveyRequestPicker
+                requests={surveys}
+                anchor={surveyPicker}
+                triggerSelector=".app-survey-trigger"
+                onClose={() => setSurveyPicker(null)}
+                onPick={(r) => {
+                  setSurveyPicker(null);
+                  setOpenSurvey({ surveyId: r.applicationSurveyId, assessmentId: a.id });
+                }}
+              />
             )}
           </div>
         );

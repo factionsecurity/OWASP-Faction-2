@@ -98,6 +98,15 @@ export default function ApplicationsAssessmentsTab() {
     }
   };
 
+  // Re-read the open assessment's requests so the pending badge reflects drawer edits.
+  const refreshSurveys = () => {
+    const aid = openSurvey?.assessment.id;
+    if (!aid) return;
+    assessmentSurveysApi.getByAssessment(aid)
+      .then(r => { if (r.data) setSurveyMap(prev => ({ ...prev, [aid]: r.data! })); })
+      .catch(() => {});
+  };
+
   // Re-fetch the page whenever the page, size, search, or app filter changes.
   useEffect(() => {
     loadPage();
@@ -348,7 +357,9 @@ export default function ApplicationsAssessmentsTab() {
         applicationId={openSurvey?.assessment.applicationId ?? null}
         surveyId={openSurvey?.surveyId ?? null}
         assessmentId={openSurvey?.assessment.id}
+        onSaved={refreshSurveys}
         onClose={() => {
+          refreshSurveys();
           setOpenSurvey(null);
           // Drop the deep-link params so the drawer doesn't reopen on reload/back
           if (searchParams.has('assessment') || searchParams.has('survey')) {

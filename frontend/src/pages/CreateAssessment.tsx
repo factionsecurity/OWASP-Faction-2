@@ -1091,6 +1091,14 @@ export default function CreateAssessment() {
     setPendingSurveyTemplateIds(prev => prev.filter(t => t !== templateId));
   };
 
+  // Re-read the requests so confirmed / changed status reflects edits made in the drawer.
+  const refreshAssessmentSurveys = () => {
+    if (!id) return;
+    assessmentSurveysApi.getByAssessment(id)
+      .then(r => { if (r.success && r.data) setAssessmentSurveys(r.data); })
+      .catch(() => {});
+  };
+
   const handleRemoveSurvey = async (surveyId: string) => {
     if (!id) return;
     setRemovingSurveyId(surveyId);
@@ -2240,7 +2248,8 @@ export default function CreateAssessment() {
           applicationId={formData.applicationId || null}
           surveyId={assessmentSurveys.find(r => r.id === viewSurveyId)?.applicationSurveyId ?? null}
           assessmentId={id}
-          onClose={() => setViewSurveyId(null)}
+          onSaved={refreshAssessmentSurveys}
+          onClose={() => { setViewSurveyId(null); refreshAssessmentSurveys(); }}
         />
       )}
     </Page>

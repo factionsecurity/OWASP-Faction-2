@@ -40,7 +40,7 @@ export default function SurveyRequestPicker({ requests, anchor, onPick, onClose,
         <button key={r.id} type="button" className="survey-request-picker-item" onClick={() => onPick(r)}>
           <span>{r.templateName}</span>
           <Badge variant={r.confirmedAt ? 'success' : 'warning'} size="sm">
-            {r.confirmedAt ? 'Confirmed' : 'Pending'}
+            {r.confirmedAt ? 'Confirmed' : 'Waiting on owner'}
           </Badge>
         </button>
       ))}
