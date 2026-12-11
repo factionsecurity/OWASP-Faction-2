@@ -386,3 +386,45 @@ application owners to confirm a survey, and can filter to them.
   The list has a "Survey" column after "Status": an amber "Waiting on owner" badge (with
   "· N of M" when there is more than one request), a green "Confirmed" badge, or a muted "—".
   The badge links to `/scheduling/edit/:id#surveys`, which scrolls to the form's Surveys section.
+
+## Importing existing questionnaires (added 2026-12-11)
+
+**Why:** the team has hundreds of scoping questionnaires from the old system, exported to a
+spreadsheet (one row per questionnaire, one column per question). They need them in Faction as
+each application's survey. The import must be re-runnable: they will fix the spreadsheet and run it
+again.
+
+**Approach (decided):** a Python script in `core/scripts/` reads the spreadsheet and calls one new
+admin API endpoint per application. Writing straight to the database was ruled out (the user asked
+for the API); an upload screen was not asked for.
+
+**Spreadsheet rules (decided):**
+- The `Title` column names the template (e.g. "VA Questionnaire"). `APMS ID` is matched to the
+  application's App ID (`Application.appId`). Neither becomes a question.
+- Columns whose heading contains "Completeness" are calculated scores, not questions: skipped.
+- Every other column is a question, in sheet order, including Application, Product Line, Tier
+  and Owner (owners use the survey to tell us these changed).
+- An APMS ID that appears more than once: the **last row in the file wins**. The export has no
+  date or row ID, so "latest" cannot be known; the user is telling the team.
+- " -Not Set-" (any case, trimmed) and blank cells are stored as no answer.
+
+**Endpoint behaviour (decided):**
+- Template found by name, case-insensitive. Missing: created, active, every question free text
+  (TEXTAREA), in the given order. Found: any question text it lacks (case-insensitive, trimmed) is
+  appended as TEXTAREA. Existing questions are never changed.
+- Answers are matched to questions by text, case-insensitive and trimmed. The security team may
+  later change a question to DROPDOWN or YES_NO; then the answer is matched case-insensitively to
+  the options and stored as the option's own spelling. No match: stored blank and reported back as
+  a warning. *(My call: blank-plus-warning rather than an invalid option the form cannot show.)*
+- Application not found by App ID: 404; the script lists it as skipped. Applications are never
+  created by the import.
+- New survey: status COMPLETED, completed by "Imported" (or the given name), completed date the
+  given date or none. *(My call: no fake date.)*
+- Existing survey: answers in the import overwrite; questions not in the import keep their answer.
+  If the survey is OPEN (an assessment asked for review), it stays OPEN. If COMPLETED, its existing
+  completion stamp is kept unless the import supplies a date.
+- Imports set the "previous answer" to the new answer, so they never light up Changed markers,
+  and post no chat messages.
+- `dryRun=true` validates and reports what would happen (created / updated / warnings) without
+  saving anything, including the template.
+- Same file twice gives the same result.
