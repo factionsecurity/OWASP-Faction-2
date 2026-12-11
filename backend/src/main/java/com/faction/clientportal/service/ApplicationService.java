@@ -6,7 +6,9 @@ import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.*;
 import com.faction.clientportal.repository.ApplicationRepository;
+import com.faction.clientportal.repository.ApplicationSurveyRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
+import com.faction.clientportal.repository.AssessmentSurveyRequestRepository;
 import com.faction.clientportal.repository.EntityFieldConfigRepository;
 import com.faction.clientportal.repository.OrganizationRepository;
 import com.faction.clientportal.repository.UserRepository;
@@ -27,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import com.faction.clientportal.util.InMemorySort;
+import com.faction.clientportal.util.LikeEscaper;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -58,6 +61,9 @@ public class ApplicationService {
     private final SubOrganizationService subOrganizationService;
     private final VulnerabilityRepository vulnerabilityRepository;
     private final com.faction.clientportal.service.extension.ExtensionEventService extensionEventService;
+    // The repository, not ApplicationSurveyService: that service already depends on this one.
+    private final ApplicationSurveyRepository applicationSurveyRepository;
+    private final AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
 
     public ApplicationDto createApplication(CreateApplicationRequest request, String userId) {
         return createApplication(request, userId, null);
@@ -248,9 +254,15 @@ public class ApplicationService {
         return toDto(updatedApplication);
     }
 
+    @Transactional
     public void deleteApplication(String id) {
         applicationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));
+
+        // The application's surveys go with it: their assessment requests first, then the surveys.
+        List<ApplicationSurvey> surveys = applicationSurveyRepository.findByApplicationIdOrderByCreatedAtAsc(id);
+        surveys.forEach(s -> assessmentSurveyRequestRepository.deleteByApplicationSurveyId(s.getId()));
+        applicationSurveyRepository.deleteAll(surveys);
 
         applicationRepository.deleteById(id);
     }
@@ -338,10 +350,6 @@ public class ApplicationService {
     }
 
     /**
-     * The applications list: free-text search plus the optional organization / sub-organization /
-     * status filters the Applications page exposes. Filters are ANDed and a null one is ignored.
-     */
-    /**
      * The applications list. Each filter is a set matched as "any of", and a null or empty set is
      * no filter; the filters combine with each other and with the search text.
      */
@@ -349,9 +357,31 @@ public class ApplicationService {
                                                    java.util.Collection<String> subOrganizationIds,
                                                    java.util.Collection<ApplicationStatus> statuses,
                                                    Pageable pageable, Authentication authentication) {
+        return searchApplications(search, organizationIds, subOrganizationIds, statuses, null, pageable,
+                authentication);
+    }
+
+    /**
+     * The applications list with a survey-answer filter as well: {@code surveyText} keeps only
+     * applications with a survey answer containing it (case-insensitive, answers only — never
+     * question text — and surveys of retired templates included). Blank means no filter.
+     */
+    public Page<ApplicationDto> searchApplications(String search, java.util.Collection<String> organizationIds,
+                                                   java.util.Collection<String> subOrganizationIds,
+                                                   java.util.Collection<ApplicationStatus> statuses,
+                                                   String surveyText,
+                                                   Pageable pageable, Authentication authentication) {
+        java.util.Set<String> surveyMatches = null;
+        if (surveyText != null && !surveyText.isBlank()) {
+            surveyMatches = new java.util.HashSet<>(applicationSurveyRepository.findApplicationIdsWithAnswerLike(
+                    "%" + LikeEscaper.escape(surveyText.trim().toLowerCase()) + "%"));
+            if (surveyMatches.isEmpty()) {
+                return Page.empty(pageable);
+            }
+        }
         Page<ApplicationDto> result = doSearchApplications(
                 search, emptyToNull(organizationIds), emptyToNull(subOrganizationIds), emptyToNull(statuses),
-                pageable, authentication);
+                surveyMatches, pageable, authentication);
         enrichOpenIssueCounts(result.getContent());
         return result;
     }
@@ -413,6 +443,7 @@ public class ApplicationService {
     private Page<ApplicationDto> doSearchApplications(String search, java.util.Collection<String> organizationIds,
                                                      java.util.Collection<String> subOrganizationIds,
                                                      java.util.Collection<ApplicationStatus> statuses,
+                                                     java.util.Set<String> ids,
                                                      Pageable pageable, Authentication authentication) {
         if (authentication != null) {
             boolean isSuperAdmin = authentication.getAuthorities().stream()
@@ -437,6 +468,7 @@ public class ApplicationService {
                 // This branch filters in Java, so the same filters the query applies below have to
                 // be applied here too — otherwise a scoped user's filter pills would do nothing.
                 Stream<Application> matching = source.stream()
+                        .filter(a -> ids == null || ids.contains(a.getId()))
                         .filter(a -> organizationIds == null || organizationIds.contains(a.getOrganizationId()))
                         .filter(a -> subOrganizationIds == null || subOrganizationIds.contains(a.getSubOrganizationId()))
                         .filter(a -> statuses == null || statuses.contains(a.getStatus()));
@@ -461,7 +493,7 @@ public class ApplicationService {
         }
 
         return applicationRepository
-                .searchFiltered(search, organizationIds, subOrganizationIds, statuses, pageable)
+                .searchFiltered(search, organizationIds, subOrganizationIds, statuses, ids, pageable)
                 .map(this::toDto);
     }
 

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, ClipboardList } from 'lucide-react';
 import { assessmentsApi, assessmentSurveysApi, applicationsApi } from '../api';
-import type { Assessment, AssessmentSurvey } from '../types';
+import type { Assessment, AssessmentSurveyRequest } from '../types';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
 import { Badge, IconButton, ActionButtons } from '../components';
 import { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import ReportPreviewDrawer from '../components/ReportPreviewDrawer';
 import SurveyDrawer from '../components/SurveyDrawer';
+import SurveyRequestPicker from '../components/SurveyRequestPicker';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { colorFor, statusLabel, mergedStatusNames } from '../utils/workflowLookup';
 import '../components/SearchableSelect.css';
@@ -37,9 +38,11 @@ export default function ApplicationsAssessmentsTab() {
   const [appSearchLoading, setAppSearchLoading] = useState(false);
   const [selectedAppLabels, setSelectedAppLabels] = useState<Record<string, string>>({});
   const [previewAssessment, setPreviewAssessment] = useState<Assessment | null>(null);
-  const [surveyAssessment, setSurveyAssessment] = useState<Assessment | null>(null);
-  const [initialSurveyId, setInitialSurveyId] = useState<string | undefined>(undefined);
-  const [surveyMap, setSurveyMap] = useState<Record<string, AssessmentSurvey[]>>({});
+  // The survey open in the drawer: which assessment it was opened from, and which application survey.
+  const [openSurvey, setOpenSurvey] = useState<{ assessment: Assessment; surveyId: string } | null>(null);
+  // Assessment whose request picker is open (assessments with several survey requests).
+  const [surveyPicker, setSurveyPicker] = useState<{ assessmentId: string; top: number; left: number } | null>(null);
+  const [surveyMap, setSurveyMap] = useState<Record<string, AssessmentSurveyRequest[]>>({});
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Request-sequence guards so a slow earlier response can't overwrite a newer one.
@@ -84,15 +87,24 @@ export default function ApplicationsAssessmentsTab() {
       const surveyResults = await Promise.all(rows.map(a =>
         assessmentSurveysApi.getByAssessment(a.id)
           .then(r => ({ id: a.id, surveys: r.data || [] }))
-          .catch(() => ({ id: a.id, surveys: [] as AssessmentSurvey[] }))
+          .catch(() => ({ id: a.id, surveys: [] as AssessmentSurveyRequest[] }))
       ));
       if (reqId !== loadPageReq.current) return; // a newer load started during the survey fetch
-      const map: Record<string, AssessmentSurvey[]> = {};
+      const map: Record<string, AssessmentSurveyRequest[]> = {};
       surveyResults.forEach(({ id, surveys }) => { map[id] = surveys; });
       setSurveyMap(map);
     } finally {
       if (reqId === loadPageReq.current) setLoading(false);
     }
+  };
+
+  // Re-read the open assessment's requests so the pending badge reflects drawer edits.
+  const refreshSurveys = () => {
+    const aid = openSurvey?.assessment.id;
+    if (!aid) return;
+    assessmentSurveysApi.getByAssessment(aid)
+      .then(r => { if (r.data) setSurveyMap(prev => ({ ...prev, [aid]: r.data! })); })
+      .catch(() => {});
   };
 
   // Re-fetch the page whenever the page, size, search, or app filter changes.
@@ -108,11 +120,20 @@ export default function ApplicationsAssessmentsTab() {
 
     const linkedAssessmentId = searchParams.get('assessment');
     if (linkedAssessmentId) {
-      assessmentsApi.getById(linkedAssessmentId).then(r => {
-        if (r.data) {
-          setInitialSurveyId(searchParams.get('survey') ?? undefined);
-          setSurveyAssessment(r.data);
-        }
+      const linkedSurveyId = searchParams.get('survey');
+      Promise.all([
+        assessmentsApi.getById(linkedAssessmentId),
+        assessmentSurveysApi.getByAssessment(linkedAssessmentId),
+      ]).then(([a, reqs]) => {
+        const requests = reqs.data ?? [];
+        // Legacy links carry the old assessment-survey id, which the migration kept as the request
+        // id; newer links carry the application survey id. A survey id this assessment doesn't
+        // have is ignored; fall back to its first open request.
+        const target = (linkedSurveyId ? requests.find(q => q.id === linkedSurveyId) : undefined)
+          ?? (linkedSurveyId ? requests.find(q => q.applicationSurveyId === linkedSurveyId) : undefined)
+          ?? requests.find(q => !q.confirmedAt)
+          ?? requests[0];
+        if (a.data && target) setOpenSurvey({ assessment: a.data, surveyId: target.applicationSurveyId });
       }).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,20 +227,46 @@ export default function ApplicationsAssessmentsTab() {
       render: (a) => {
         const surveys = surveyMap[a.id] ?? [];
         if (surveys.length === 0) return null;
-        const incomplete = surveys.filter(s => s.status !== 'COMPLETE').length;
+        const incomplete = surveys.filter(s => s.confirmedAt == null).length;
         const allDone = incomplete === 0;
+        const handleClick = () => {
+          if (surveys.length === 1) {
+            setOpenSurvey({ assessment: a, surveyId: surveys[0].applicationSurveyId });
+          } else if (surveyPicker?.assessmentId === a.id) {
+            setSurveyPicker(null);
+          } else {
+            const rect = document.getElementById(`survey-trigger-${a.id}`)?.getBoundingClientRect();
+            setSurveyPicker({ assessmentId: a.id, top: (rect?.bottom ?? 0) + 4, left: rect?.left ?? 0 });
+          }
+        };
         return (
-          <ActionButtons>
-            <IconButton
-              icon={ClipboardList}
-              onClick={() => { setInitialSurveyId(undefined); setSurveyAssessment(a); }}
-              title="Open Surveys"
-              variant={allDone ? 'success' : 'warning'}
-            />
-            <Badge variant={allDone ? 'success' : 'warning'} size="sm">
-              {allDone ? 'Complete' : `${incomplete} pending`}
-            </Badge>
-          </ActionButtons>
+          <>
+            <span id={`survey-trigger-${a.id}`} className="assessment-survey-trigger">
+              <ActionButtons>
+                <IconButton
+                  icon={ClipboardList}
+                  onClick={handleClick}
+                  title="Open Surveys"
+                  variant={allDone ? 'success' : 'warning'}
+                />
+                <Badge variant={allDone ? 'success' : 'warning'} size="sm">
+                  {allDone ? 'Complete' : `${incomplete} pending`}
+                </Badge>
+              </ActionButtons>
+            </span>
+            {surveyPicker?.assessmentId === a.id && (
+              <SurveyRequestPicker
+                requests={surveys}
+                anchor={surveyPicker}
+                triggerSelector=".assessment-survey-trigger"
+                onClose={() => setSurveyPicker(null)}
+                onPick={(r) => {
+                  setSurveyPicker(null);
+                  setOpenSurvey({ assessment: a, surveyId: r.applicationSurveyId });
+                }}
+              />
+            )}
+          </>
         );
       },
     },
@@ -310,11 +357,13 @@ export default function ApplicationsAssessmentsTab() {
       />
 
       <SurveyDrawer
-        assessment={surveyAssessment}
-        initialSurveyId={initialSurveyId}
+        applicationId={openSurvey?.assessment.applicationId ?? null}
+        surveyId={openSurvey?.surveyId ?? null}
+        assessmentId={openSurvey?.assessment.id}
+        onSaved={refreshSurveys}
         onClose={() => {
-          setSurveyAssessment(null);
-          setInitialSurveyId(undefined);
+          refreshSurveys();
+          setOpenSurvey(null);
           // Drop the deep-link params so the drawer doesn't reopen on reload/back
           if (searchParams.has('assessment') || searchParams.has('survey')) {
             const next = new URLSearchParams(searchParams);

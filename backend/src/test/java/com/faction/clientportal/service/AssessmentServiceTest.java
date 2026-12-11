@@ -43,6 +43,10 @@ class AssessmentServiceTest {
     @Mock
     private AssessmentRepository assessmentRepository;
 
+    // Unstubbed: every assessment reads as having no survey requests.
+    @Mock
+    private AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
+
     @Mock
     private ApplicationRepository applicationRepository;
 
@@ -111,6 +115,9 @@ class AssessmentServiceTest {
 
     @Mock
     private com.faction.clientportal.service.UnavailabilitySource unavailabilitySource;
+
+    @Mock
+    private ApplicationSurveyService applicationSurveyService;
 
     @InjectMocks
     private AssessmentService assessmentService;

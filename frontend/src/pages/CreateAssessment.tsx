@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { X, Calendar, Plus, Trash2, Paperclip, UploadCloud, FileText, Download, Copy, Eye, Eraser } from 'lucide-react';
 import {
   assessmentsApi,
@@ -23,7 +23,7 @@ import type {
   Team,
   User,
   SurveyTemplate,
-  AssessmentSurvey,
+  AssessmentSurveyRequest,
   UserDefinedField,
   Application,
   AssessmentPrefill,
@@ -227,9 +227,26 @@ export default function CreateAssessment() {
 
   // Surveys
   const [availableSurveyTemplates, setAvailableSurveyTemplates] = useState<SurveyTemplate[]>([]);
-  const [assessmentSurveys, setAssessmentSurveys] = useState<AssessmentSurvey[]>([]);
+  const [assessmentSurveys, setAssessmentSurveys] = useState<AssessmentSurveyRequest[]>([]);
   const [surveyToAdd, setSurveyToAdd] = useState('');
   const [addingSurvey, setAddingSurvey] = useState(false);
+
+  // Arriving from the Scheduling list's survey badge (/scheduling/edit/:id#surveys): bring the
+  // Surveys section into view once both the form and its surveys have rendered, then leave scrolling
+  // alone. The surveys usually load before the assessment, while the form is still a spinner, so
+  // wait for initialLoading and only count the scroll as done once the section actually exists.
+  const location = useLocation();
+  const scrolledToSurveys = useRef(false);
+  useEffect(() => {
+    if (location.hash !== '#surveys' || scrolledToSurveys.current || initialLoading
+        || assessmentSurveys.length === 0) return;
+    requestAnimationFrame(() => {
+      const el = document.getElementById('surveys');
+      if (!el || scrolledToSurveys.current) return;
+      scrolledToSurveys.current = true;
+      el.scrollIntoView({ block: 'start' });
+    });
+  }, [location.hash, assessmentSurveys, initialLoading]);
   const [pendingSurveyTemplateIds, setPendingSurveyTemplateIds] = useState<string[]>([]);
   const [removingSurveyId, setRemovingSurveyId] = useState<string | null>(null);
   const [viewSurveyId, setViewSurveyId] = useState<string | null>(null);
@@ -1091,6 +1108,14 @@ export default function CreateAssessment() {
     setPendingSurveyTemplateIds(prev => prev.filter(t => t !== templateId));
   };
 
+  // Re-read the requests so confirmed / changed status reflects edits made in the drawer.
+  const refreshAssessmentSurveys = () => {
+    if (!id) return;
+    assessmentSurveysApi.getByAssessment(id)
+      .then(r => { if (r.success && r.data) setAssessmentSurveys(r.data); })
+      .catch(() => {});
+  };
+
   const handleRemoveSurvey = async (surveyId: string) => {
     if (!id) return;
     setRemovingSurveyId(surveyId);
@@ -1180,6 +1205,9 @@ export default function CreateAssessment() {
           setSavedTemplateId(updated.data.reportTemplateId || '');
           setVariableValues(savedVariables);
           setInitialVariableValues(savedVariables);
+          // Changing the application moves the survey requests onto the new application's surveys;
+          // re-read them so the list and drawer point at the right application.
+          refreshAssessmentSurveys();
           // The move ran after the update was saved. Staying on the form, re-read only what the move
           // changed: the workflow the statuses come from, and the status mapped onto it.
           if (moveTargetId) {
@@ -1873,8 +1901,9 @@ export default function CreateAssessment() {
             </div>
 
             {/* Surveys — in create mode, selections are queued locally and
-                attached right after the assessment is created */}
-            <div className="form-section">
+                attached right after the assessment is created. #surveys is the
+                Scheduling list's survey badge target. */}
+            <div className="form-section" id="surveys">
               <div className="attachments-header">
                 <h5 className="section-title mb-0" style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
                   Surveys
@@ -1950,10 +1979,16 @@ export default function CreateAssessment() {
                         <div className="attachment-info">
                           <span className="attachment-name">{s.templateName}</span>
                           <span className="attachment-meta" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <Badge variant={s.status === 'COMPLETE' ? 'success' : 'warning'} size="sm">
-                              {s.status === 'COMPLETE' ? 'Complete' : 'Incomplete'}
-                            </Badge>
-                            {s.completedBy && <span>{s.completedBy}</span>}
+                            {s.confirmedAt ? (
+                              <Badge variant="success" size="sm">
+                                Confirmed{s.confirmedBy ? ` by ${s.confirmedBy}` : ''} on {new Date(s.confirmedAt).toLocaleDateString()}
+                              </Badge>
+                            ) : (
+                              <Badge variant="warning" size="sm">Waiting on owner</Badge>
+                            )}
+                            {s.changedCount > 0 && (
+                              <Badge variant="info" size="sm">{s.changedCount} changed</Badge>
+                            )}
                           </span>
                         </div>
                         <div className="attachment-actions">
@@ -1961,7 +1996,7 @@ export default function CreateAssessment() {
                             type="button"
                             className="attachment-action-btn"
                             onClick={() => setViewSurveyId(s.id)}
-                            title="View answers"
+                            title="Open survey"
                           >
                             <Eye size={14} />
                           </button>
@@ -2231,10 +2266,11 @@ export default function CreateAssessment() {
 
       {viewSurveyId && id && (
         <SurveyDrawer
-          assessment={{ id, name: formData.name } as any}
-          onClose={() => setViewSurveyId(null)}
-          readOnly={true}
-          initialSurveyId={viewSurveyId}
+          applicationId={assessmentSurveys.find(r => r.id === viewSurveyId)?.applicationId ?? null}
+          surveyId={assessmentSurveys.find(r => r.id === viewSurveyId)?.applicationSurveyId ?? null}
+          assessmentId={id}
+          onSaved={refreshAssessmentSurveys}
+          onClose={() => { setViewSurveyId(null); refreshAssessmentSurveys(); }}
         />
       )}
     </Page>

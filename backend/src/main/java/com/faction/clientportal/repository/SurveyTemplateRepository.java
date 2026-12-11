@@ -10,4 +10,7 @@ public interface SurveyTemplateRepository extends JpaRepository<SurveyTemplate, 
     List<SurveyTemplate> findAllByOrderByCreatedAtDesc();
 
     List<SurveyTemplate> findByActiveTrueOrderByCreatedAtDesc();
+
+    /** Survey import: templates are matched by name, case-insensitively; the oldest wins. */
+    List<SurveyTemplate> findByNameIgnoreCaseOrderByCreatedAtAsc(String name);
 }

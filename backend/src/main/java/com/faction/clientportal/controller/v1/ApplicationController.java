@@ -72,7 +72,8 @@ public class ApplicationController {
                     @Parameter(name = "sort", description = "Sort field and direction (e.g., 'name,asc')", example = "name,asc"),
                     @Parameter(name = "organizationId", description = "Only applications owned by this organization"),
                     @Parameter(name = "subOrganizationId", description = "Only applications attributed to this division"),
-                    @Parameter(name = "status", description = "Only applications in this lifecycle status", example = "PRODUCTION")
+                    @Parameter(name = "status", description = "Only applications in this lifecycle status", example = "PRODUCTION"),
+                    @Parameter(name = "surveyText", description = "Only applications with a survey answer containing this text (case-insensitive)", example = "Struts")
             },
             responses = {
                     @ApiResponse(
@@ -95,6 +96,7 @@ public class ApplicationController {
             @Parameter(hidden = true) @RequestParam(required = false) List<String> subOrganizationIds,
             @Parameter(hidden = true) @RequestParam(required = false) String status,
             @Parameter(hidden = true) @RequestParam(required = false) List<String> statuses,
+            @Parameter(hidden = true) @RequestParam(required = false) String surveyText,
             Authentication authentication) {
 
         // Each filter is a multi-select (repeatable or comma-separated). The single-value parameters
@@ -106,7 +108,7 @@ public class ApplicationController {
         }
         Page<ApplicationDto> applicationPage = applicationService.searchApplications(
                 search, merge(organizationId, organizationIds), merge(subOrganizationId, subOrganizationIds),
-                statusFilter, pageable, authentication);
+                statusFilter, surveyText, pageable, authentication);
 
         return ResponseUtil.paginated("Applications retrieved successfully", applicationPage);
     }

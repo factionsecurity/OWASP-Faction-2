@@ -31,8 +31,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Global search: one box that finds vulnerabilities, assessments, applications, users and
- * assessment types at once, for staff.
+ * Global search: one box that finds vulnerabilities, assessments, applications, survey answers,
+ * users and assessment types at once, for staff.
  *
  * <p>It adds no access rules of its own. Each group runs the scoped search behind that record's own
  * list page, gated by the same permissions as that page's endpoint, so search can never show a row
@@ -71,6 +71,7 @@ public class GlobalSearchService {
     private final ApplicationService applicationService;
     private final UserService userService;
     private final AssessmentTypeService assessmentTypeService;
+    private final ApplicationSurveyService applicationSurveyService;
 
     public GlobalSearchResultDto search(String text, Integer limit, Authentication authentication) {
         User caller = accessScopeService.currentUser(authentication)
@@ -106,6 +107,11 @@ public class GlobalSearchService {
                     () -> applicationService.searchApplications(query, PageRequest.of(0, size, Sort.by("name")),
                             authentication),
                     GlobalSearchService::applicationItem);
+            // Survey answers ("Struts", "Oracle 11g"), found through the Applications list's own
+            // scoped surveyText filter, so it is gated like the applications group.
+            group(groups, "surveys",
+                    () -> applicationSurveyService.searchByAnswer(query, size, authentication),
+                    Function.identity());
         }
         if (mayRead(authorities, USER_READ)) {
             group(groups, "users",
@@ -226,6 +232,7 @@ public class GlobalSearchService {
                         mayRead(authorities, VULNERABILITY_READ) ? "vulnerabilities" : null,
                         mayRead(authorities, ASSESSMENT_READ) ? "assessments" : null,
                         mayRead(authorities, APPLICATION_READ) ? "applications" : null,
+                        mayRead(authorities, APPLICATION_READ) ? "surveys" : null,
                         mayRead(authorities, USER_READ) ? "users" : null,
                         "assessmentTypes")
                 .filter(Objects::nonNull).toList();

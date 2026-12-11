@@ -30,4 +30,10 @@ public class AssessmentMetricsDto {
      * Count of assessments grouped by status, using the statuses the workflow configures.
      */
     private Map<String, Long> statusCounts;
+
+    /** Assessments with at least one survey request the application owners have not confirmed. */
+    private long surveyWaitingCount;
+
+    /** Assessments with survey requests, all of them confirmed. */
+    private long surveyConfirmedCount;
 }

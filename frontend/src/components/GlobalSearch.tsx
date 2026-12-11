@@ -13,11 +13,12 @@ const MIN_LENGTH = 2;
 /** Long enough that typing a word sends one request, short enough to feel live. */
 const DEBOUNCE_MS = 250;
 
-const GROUPS: Record<GlobalSearchGroupType, { label: string; icon: LucideIcon; listPath?: string }> = {
+const GROUPS: Record<GlobalSearchGroupType, { label: string; icon: LucideIcon; listPath?: string; listParam?: string }> = {
   vulnerabilities: { label: 'Vulnerabilities', icon: ShieldAlert, listPath: '/vulnerabilities' },
   assessments: { label: 'Assessments', icon: ClipboardList, listPath: '/assessments' },
   applications: { label: 'Applications', icon: AppWindow, listPath: '/applications' },
   users: { label: 'Users', icon: Users, listPath: '/users' },
+  surveys: { label: 'Surveys', icon: ClipboardList, listPath: '/applications', listParam: 'surveyText' },
   assessmentTypes: { label: 'Assessment Types', icon: Tags },
 };
 
@@ -29,6 +30,8 @@ function pathFor(type: GlobalSearchGroupType, item: GlobalSearchItem): string {
     case 'applications': return `/applications/${encodeURIComponent(item.id)}/edit`;
     // The users list has no page per user; it opens filtered down to this one.
     case 'users': return `/users?search=${encodeURIComponent(item.subtitle?.split(' · ')[0] || item.title)}`;
+    // One item per application; the survey answer matched is on the application's page.
+    case 'surveys': return `/applications/${encodeURIComponent(item.id)}/edit?tab=surveys`;
     case 'assessmentTypes': return `/assessments/type/${encodeURIComponent(item.id)}`;
   }
 }
@@ -133,7 +136,7 @@ export default function GlobalSearch() {
     if (listPath && group.total > group.items.length) {
       items.push({
         kind: 'more', type: group.type, total: group.total,
-        path: `${listPath}?search=${encodeURIComponent(searchedFor)}`,
+        path: `${listPath}?${GROUPS[group.type].listParam ?? 'search'}=${encodeURIComponent(searchedFor)}`,
       });
     }
     return items;

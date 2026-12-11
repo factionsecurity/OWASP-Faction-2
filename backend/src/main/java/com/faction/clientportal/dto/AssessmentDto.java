@@ -90,6 +90,15 @@ public class AssessmentDto {
      */
     private Boolean completed;
 
+    /**
+     * Survey review state, from the assessment's survey requests: "WAITING" (at least one not
+     * yet confirmed by the application owners), "CONFIRMED" (all confirmed), or null (none).
+     * Filled for the list and calendar reads with one grouped query per page.
+     */
+    private String surveyStatus;
+    private int surveyRequestCount;
+    private int surveyWaitingCount;
+
     // Attachments (metadata only — no file content)
     @Builder.Default
     private List<AssessmentFileDto> attachments = new ArrayList<>();

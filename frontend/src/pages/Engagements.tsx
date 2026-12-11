@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Edit2, Trash2, Plus, Calendar, List, Download, Upload, Eye, Users } from 'lucide-react';
 import { assessmentsApi, applicationsApi, assessmentTypesApi, availabilityApi, teamsApi, usersApi, vulnerabilitiesApi } from '../api';
 import type {
@@ -124,6 +124,7 @@ export default function Engagements() {
     assessmentTypeIds: [] as string[],
     name: '',
     pastDue: false,
+    surveyStatus: '' as '' | 'waiting' | 'confirmed',
     ...DATE_DEFAULTS,
   });
   const [draft, setDraft] = useState(DATE_DEFAULTS);
@@ -163,7 +164,7 @@ export default function Engagements() {
   const applyAdvanced = () => applyInline({ ...draft });
   const clearAllFilters = () => {
     setDraft(DATE_DEFAULTS);
-    applyInline({ ...DATE_DEFAULTS, applicationId: '', assessmentTypeIds: [], statuses: [], pastDue: false });
+    applyInline({ ...DATE_DEFAULTS, applicationId: '', assessmentTypeIds: [], statuses: [], pastDue: false, surveyStatus: '' });
   };
   // Keep the panel's draft in step when an applied range is removed via its chip or clear-all.
   useEffect(() => { setDraft((d) => ({ ...d, startDateFrom: filters.startDateFrom, startDateTo: filters.startDateTo })); },
@@ -274,6 +275,7 @@ export default function Engagements() {
         statuses: filters.statuses,
         assessmentTypeIds: filters.assessmentTypeIds,
         pastDue: filters.pastDue || undefined,
+        surveyStatus: filters.surveyStatus || undefined,
         startDateFrom: dayStart(filters.startDateFrom),
         startDateTo: dayEnd(filters.startDateTo),
         endDateFrom: dayStart(filters.endDateFrom),
@@ -449,11 +451,16 @@ export default function Engagements() {
 
   // The status chips are a multi-select: each click toggles that status in or out, so two or
   // three statuses can be viewed together. Total clears everything; Past Due is its own toggle.
+  // The two survey pills are one toggle between them: picking one drops the other, and clicking
+  // the active one clears it.
   const handleStatChipClick = (chip: string) => {
     if (chip === 'total') {
-      setFilters(prev => ({ ...prev, statuses: [], pastDue: false }));
+      setFilters(prev => ({ ...prev, statuses: [], pastDue: false, surveyStatus: '' }));
     } else if (chip === 'pastDue') {
       setFilters(prev => ({ ...prev, pastDue: !prev.pastDue }));
+    } else if (chip === 'surveyWaiting' || chip === 'surveyConfirmed') {
+      const value = chip === 'surveyWaiting' ? 'waiting' : 'confirmed';
+      setFilters(prev => ({ ...prev, surveyStatus: prev.surveyStatus === value ? '' : value }));
     } else {
       setFilters(prev => ({
         ...prev,
@@ -629,6 +636,29 @@ export default function Engagements() {
       },
     },
     {
+      header: 'Survey',
+      render: (assessment) => {
+        if (!assessment.surveyStatus) {
+          return <span className="text-muted">—</span>;
+        }
+        const waiting = assessment.surveyStatus === 'WAITING';
+        const total = assessment.surveyRequestCount ?? 0;
+        const label = waiting
+          ? `Waiting on owner${total > 1 ? ` · ${assessment.surveyWaitingCount ?? 0} of ${total}` : ''}`
+          : 'Confirmed';
+        // Opens the scheduling form at its Surveys section, where each request is listed.
+        return (
+          <Link
+            to={`/scheduling/edit/${assessment.id}#surveys`}
+            onClick={(e) => e.stopPropagation()}
+            title={waiting ? 'Surveys waiting on the application owner' : 'All surveys confirmed'}
+          >
+            <Badge variant={waiting ? 'warning' : 'success'} size="sm">{label}</Badge>
+          </Link>
+        );
+      },
+    },
+    {
       header: 'Assessment Type',
       sortKey: 'assessmentTypeName',
       render: (assessment) => {
@@ -717,6 +747,8 @@ export default function Engagements() {
   const calendarAssessments = assessments.filter(a => {
     if (filters.assessmentTypeIds.length > 0 && !filters.assessmentTypeIds.includes(a.assessmentTypeId)) return false;
     if (filters.pastDue && !a.isPastDue) return false;
+    if (filters.surveyStatus === 'waiting' && a.surveyStatus !== 'WAITING') return false;
+    if (filters.surveyStatus === 'confirmed' && a.surveyStatus !== 'CONFIRMED') return false;
     if (filters.statuses.length > 0) return filters.statuses.includes(a.status);
     return true;
   });
@@ -737,7 +769,7 @@ export default function Engagements() {
         </div>
         <div className="eng-stats-bar">
           <button
-            className={`eng-stat${filters.statuses.length === 0 && !filters.pastDue ? ' active' : ''}`}
+            className={`eng-stat${filters.statuses.length === 0 && !filters.pastDue && !filters.surveyStatus ? ' active' : ''}`}
             onClick={() => handleStatChipClick('total')}
           >
             <span className="eng-stat-dot" style={{ background: '#94a3b8' }} />
@@ -749,6 +781,20 @@ export default function Engagements() {
           >
             <span className="eng-stat-dot" style={{ background: '#ef4444' }} />
             Past Due <strong>{metrics?.pastDueCount ?? 0}</strong>
+          </button>
+          <button
+            className={`eng-stat${filters.surveyStatus === 'waiting' ? ' active' : ''}`}
+            onClick={() => handleStatChipClick('surveyWaiting')}
+          >
+            <span className="eng-stat-dot" style={{ background: 'var(--warning-color)' }} />
+            Survey waiting <strong>{metrics?.surveyWaitingCount ?? 0}</strong>
+          </button>
+          <button
+            className={`eng-stat${filters.surveyStatus === 'confirmed' ? ' active' : ''}`}
+            onClick={() => handleStatChipClick('surveyConfirmed')}
+          >
+            <span className="eng-stat-dot" style={{ background: 'var(--success-color)' }} />
+            Survey confirmed <strong>{metrics?.surveyConfirmedCount ?? 0}</strong>
           </button>
           {mergedNames.map(status => {
             // A pill aggregates this name's count across every workflow the pills describe

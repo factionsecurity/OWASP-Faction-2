@@ -481,3 +481,5 @@
 .app-chat-submit:not(:disabled):hover {
   opacity: 0.88;
 }
+
+.app-survey-cell { position: relative; }
