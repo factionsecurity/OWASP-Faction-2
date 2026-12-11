@@ -37,6 +37,7 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
     @Autowired private UserRepository userRepository;
     @Autowired private JwtService jwtService;
     @Autowired private com.faction.clientportal.service.ApiKeyService apiKeyService;
+    @Autowired private com.faction.clientportal.audit.UserActivityLogRepository activityLog;
 
     private String adminToken;
     private String ownerToken;
@@ -326,6 +327,25 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
 
         assertThat(surveyTemplateRepository.count()).isEqualTo(templatesBefore);
         assertThat(applicationSurveyRepository.count()).isEqualTo(surveysBefore);
+    }
+
+    @Test
+    void import_dryRunWritesNoActivityRow_realImportWritesOne() throws Exception {
+        saveAppWithAppId("Pinnacle", "01188");
+        activityLog.deleteAll();
+
+        mockMvc.perform(post(IMPORT_URL + "?dryRun=true").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("01188", "Tier", "2")))
+                .andExpect(status().isOk());
+        assertThat(activityLog.findAll()).isEmpty();
+
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("01188", "Tier", "2")))
+                .andExpect(status().isOk());
+        String surveyId = applicationSurveyRepository.findAll().stream()
+                .filter(s -> "VA Questionnaire".equals(s.getTemplateName())).findFirst().orElseThrow().getId();
+        assertThat(activityLog.findAll()).singleElement().satisfies(row ->
+                assertThat(row.getRecordId()).isEqualTo(surveyId));
     }
 
     @Test

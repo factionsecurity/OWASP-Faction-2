@@ -21,10 +21,16 @@ When the same (title, key) appears on more than one row, the LAST row in the fil
 has no date, so "latest" cannot be known any other way. The summary reports how many rows were
 collapsed this way.
 
+Rows are grouped by (title, key) ignoring case and surrounding spaces, so "VA Questionnaire" /
+"va questionnaire " and "app-1" / "APP-1" collapse into one application, sent as the last row wrote them.
+
 Re-running is safe: the server matches templates, questions and surveys by name, so importing the
 same file again gives the same result, and a fixed spreadsheet simply overwrites the answers it
 contains. Use --dry-run first to see what would be created or updated and any warnings, without
 saving anything.
+
+WARNING: a blank cell in a re-imported sheet clears that answer in Faction, so re-import only sheets
+the team means as the source of truth.
 
 Authentication: a Faction API key (or a login JWT) sent as "Authorization: Bearer <key>". The key
 needs the survey template permissions (survey:edit, plus survey:create when a template is new).
@@ -35,6 +41,7 @@ import csv
 import datetime
 import json
 import os
+import re
 import ssl
 import sys
 import urllib.error
@@ -47,11 +54,46 @@ IMPORT_PATH = "/api/v1/application-surveys/import"
 
 # ---------------------------------------------------------------- reading
 
-def read_table(path, sheet=None):
-    """Return (headers, rows): the first row as headings and every later row, as raw cell values."""
+class StopRun(Exception):
+    """A failure that makes every later request pointless (bad credentials, missing permission)."""
+
+
+def read_csv(path):
+    """Rows of a CSV file: UTF-8 (with or without BOM), falling back to Windows-1252 (Excel's default)."""
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            with open(path, newline="", encoding=encoding) as handle:
+                table = list(csv.reader(handle))
+        except UnicodeDecodeError:
+            continue
+        if encoding != "utf-8-sig":
+            print("Note: %s is not UTF-8; read it as Windows-1252 (cp1252)." % path, file=sys.stderr)
+        return table
+    sys.exit("Could not read %s as UTF-8 or Windows-1252. Save it as 'CSV UTF-8' and try again." % path)
+
+
+_ZERO_FORMAT = re.compile(r"^0+$")
+
+
+def zero_padded(value, number_format):
+    """A numeric key formatted like "00000" as the text Excel shows (1188 -> "01188"), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    if not number_format or not _ZERO_FORMAT.match(number_format):
+        return None
+    return str(int(value)).zfill(len(number_format))
+
+
+def read_table(path, sheet=None, key_column=None):
+    """
+    Return (headers, rows): the first row as headings and every later row, as raw cell values.
+    In an .xlsx, a numeric cell in the key column with an all-zeros number format ("00000") is
+    returned zero-padded as text, the way Excel displays it, so App IDs keep their leading zeros.
+    """
     if path.lower().endswith(".csv"):
-        with open(path, newline="", encoding="utf-8-sig") as handle:
-            table = list(csv.reader(handle))
+        table = read_csv(path)
     else:
         try:
             import openpyxl
@@ -62,7 +104,18 @@ def read_table(path, sheet=None):
             worksheet = workbook[sheet] if sheet else workbook.worksheets[0]
         except KeyError:
             sys.exit("No sheet named %r (sheets: %s)" % (sheet, ", ".join(workbook.sheetnames)))
-        table = [list(row) for row in worksheet.iter_rows(values_only=True)]
+        table = []
+        key_index = None
+        for row in worksheet.iter_rows():
+            values = [cell.value for cell in row]
+            if not table:
+                if key_column is not None:
+                    key_index = find_column(["" if v is None else str(v) for v in values], key_column)
+            elif key_index is not None and key_index < len(row):
+                padded = zero_padded(values[key_index], getattr(row[key_index], "number_format", None))
+                if padded is not None:
+                    values[key_index] = padded
+            table.append(values)
         workbook.close()
     if not table:
         return [], []
@@ -76,8 +129,9 @@ def clean_cell(value):
         return ""
     if isinstance(value, bool):
         return "Yes" if value else "No"
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
+    if isinstance(value, float):
+        # Integral floats lose their ".0"; others are cut to 10 significant digits (0.1+0.2 -> "0.3").
+        return str(int(value)) if value.is_integer() else format(value, ".10g")
     if isinstance(value, datetime.datetime):
         if value.time() == datetime.time(0, 0):
             return value.date().isoformat()
@@ -111,11 +165,18 @@ def question_columns(headers, title_index, key_index, skip_text):
     return columns
 
 
+def group_key(title, key):
+    """Rows that differ only in case or surrounding spaces belong to the same questionnaire."""
+    return title.strip().casefold(), key.strip().casefold()
+
+
 def group_rows(headers, rows, title_index, key_index, columns):
     """
-    Build one payload per (title, key). The last row in the file wins.
-    Returns (groups, duplicates, blank_key_rows, blank_title_keys), where groups maps
-    (title, key) to the list of {"question", "answer"} dicts.
+    Build one payload per (title, key), compared case- and space-insensitively. The last row in
+    the file wins, and its own title and key text are the ones sent; groups are ordered by the
+    position of their last row. Returns (groups, duplicates, blank_key_rows, blank_title_keys),
+    where groups maps group_key(...) to {"title", "key", "answers"} and answers is the list of
+    {"question", "answer"} dicts.
     """
     groups = OrderedDict()
     duplicates = 0
@@ -133,9 +194,11 @@ def group_rows(headers, rows, title_index, key_index, columns):
             blank_title_keys.append(key)
             continue
         answers = [{"question": headers[i], "answer": clean_cell(cells[i])} for i in columns]
-        if (title, key) in groups:
+        group = group_key(title, key)
+        if group in groups:
             duplicates += 1
-        groups[(title, key)] = answers
+            del groups[group]
+        groups[group] = {"title": title, "key": key, "answers": answers}
     return groups, duplicates, blank_key_rows, blank_title_keys
 
 
@@ -157,14 +220,21 @@ def post_import(base_url, api_key, payload, dry_run, insecure):
     context = ssl._create_unverified_context() if insecure else None
     try:
         with urllib.request.urlopen(request, context=context, timeout=60) as response:
-            return response.status, json.loads(response.read().decode("utf-8") or "{}")
+            status, text = response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
-        text = error.read().decode("utf-8", "replace")
-        try:
-            body = json.loads(text)
-        except ValueError:
-            body = {"message": text.strip()[:300]}
-        return error.code, body
+        status, text = error.code, error.read().decode("utf-8", "replace")
+    try:
+        body = json.loads(text) if text.strip() else {}
+    except ValueError:
+        body = {"message": text.strip()[:300]}
+    if not isinstance(body, dict):
+        body = {"message": str(body)[:300]}
+    if status in (401, 403):
+        raise StopRun("%d %s: %s" % (
+            status, "the API key was not accepted" if status == 401
+            else "the API key is invalid or lacks permission (needs survey:edit, and survey:create for new templates)",
+            body.get("message") or body.get("error") or ""))
+    return status, body
 
 
 def main(argv=None):
@@ -185,7 +255,7 @@ def main(argv=None):
     if not args.api_key:
         parser.error("an API key is required (--api-key or FACTION_API_KEY)")
 
-    headers, rows = read_table(args.file, args.sheet)
+    headers, rows = read_table(args.file, args.sheet, args.key_column)
     title_index = find_column(headers, args.title_column)
     key_index = find_column(headers, args.key_column)
     if title_index is None or key_index is None:
@@ -201,17 +271,22 @@ def main(argv=None):
     warnings = OrderedDict()
     errors = ["%s: row has no %s" % (key, args.title_column) for key in blank_title_keys]
     total = len(groups)
-    for number, ((title, key), answers) in enumerate(groups.items(), 1):
-        payload = {"templateName": title, "appId": key, "answers": answers}
+    for number, group in enumerate(groups.values(), 1):
+        title, key = group["title"], group["key"]
+        payload = {"templateName": title, "appId": key, "answers": group["answers"]}
         if args.completed_by:
             payload["completedBy"] = args.completed_by
         try:
             status, body = post_import(args.url, args.api_key, payload, args.dry_run, args.insecure)
+        except StopRun as error:
+            print("[%d/%d] %s STOPPED: %s" % (number, total, key, error))
+            print("Stopping: fix the API key or its permissions and run again. Nothing after this row was sent.")
+            return 1
         except (urllib.error.URLError, OSError, ValueError) as error:
             status, body = None, {"message": str(error)}
         prefix = "[%d/%d] %s" % (number, total, key)
         if status == 200:
-            data = body.get("data") or {}
+            data = body.get("data") if isinstance(body.get("data"), dict) else {}
             action = data.get("action", "?")
             (created if action == "CREATED" else updated).append(key)
             if data.get("warnings"):

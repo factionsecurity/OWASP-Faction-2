@@ -1,5 +1,6 @@
 package com.faction.clientportal.controller.v1;
 
+import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.SurveyImportRequest;
 import com.faction.clientportal.dto.SurveyImportResultDto;
@@ -43,7 +44,18 @@ public class ApplicationSurveyImportController {
             @RequestBody SurveyImportRequest request,
             @RequestParam(defaultValue = "false") boolean dryRun,
             Authentication authentication) {
+        if (dryRun) {
+            // A dry run changes nothing, so it is not activity; the real import that follows is the row.
+            ActivityContext.current().ifPresent(ActivityContext::skip);
+        }
         SurveyImportResultDto result = importService.importAnswers(request, dryRun, authentication.getName(), authentication);
+        if (!dryRun) {
+            ActivityContext.current().ifPresent(activity -> {
+                activity.record("survey", result.getSurveyId(),
+                        request.getTemplateName() == null ? null : request.getTemplateName().trim());
+                activity.context(result.getApplicationName());
+            });
+        }
         return ResponseUtil.success(dryRun ? "Survey import checked (dry run, nothing saved)" : "Survey imported", result);
     }
 }
