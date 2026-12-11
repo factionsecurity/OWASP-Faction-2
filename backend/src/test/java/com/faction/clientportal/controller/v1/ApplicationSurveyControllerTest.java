@@ -36,6 +36,7 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
     @Autowired private AssessmentRepository assessmentRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private JwtService jwtService;
+    @Autowired private com.faction.clientportal.service.ApiKeyService apiKeyService;
 
     private String adminToken;
     private String ownerToken;
@@ -248,6 +249,130 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
         assertThat(applicationSurveyRepository.findById(survey.getId())).isEmpty();
         assertThat(requestRepository.findById(request.getId())).isEmpty();
         assertThat(applicationSurveyRepository.findById(otherSurvey.getId())).isPresent();
+    }
+
+    // ---------- questionnaire import ----------
+
+    private static final String IMPORT_URL = "/api/v1/application-surveys/import";
+
+    private static String importBody(String appId, String... questionAnswerPairs) {
+        StringBuilder answers = new StringBuilder();
+        for (int i = 0; i < questionAnswerPairs.length; i += 2) {
+            if (answers.length() > 0) answers.append(',');
+            answers.append("{\"question\":\"").append(questionAnswerPairs[i])
+                    .append("\",\"answer\":\"").append(questionAnswerPairs[i + 1]).append("\"}");
+        }
+        return "{\"templateName\":\"VA Questionnaire\",\"appId\":\"" + appId + "\",\"answers\":[" + answers + "]}";
+    }
+
+    private Application saveAppWithAppId(String name, String appId) {
+        return applicationRepository.save(Application.builder()
+                .name(name).appId(appId).description("test app")
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
+    }
+
+    @Test
+    void import_createsTemplateAndSurvey_thenRerunIsUnchanged() throws Exception {
+        Application imported = saveAppWithAppId("Pinnacle", "01188");
+        String body = importBody("01188", "Application", "01188: Pinnacle", "Tier", "2", "Owner", " -Not Set-");
+        long templatesBefore = surveyTemplateRepository.count();
+
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.applicationId").value(imported.getId()))
+                .andExpect(jsonPath("$.data.applicationName").value("Pinnacle"))
+                .andExpect(jsonPath("$.data.action").value("CREATED"))
+                .andExpect(jsonPath("$.data.templateAction").value("CREATED"))
+                .andExpect(jsonPath("$.data.surveyId").isNotEmpty())
+                .andExpect(jsonPath("$.data.warnings", hasSize(0)));
+        assertThat(surveyTemplateRepository.count()).isEqualTo(templatesBefore + 1);
+
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.action").value("UPDATED"))
+                .andExpect(jsonPath("$.data.templateAction").value("UNCHANGED"));
+        assertThat(surveyTemplateRepository.count()).isEqualTo(templatesBefore + 1);
+
+        List<ApplicationSurvey> saved = applicationSurveyRepository.findByApplicationIdOrderByCreatedAtAsc(imported.getId());
+        assertThat(saved).hasSize(1);
+        mockMvc.perform(get(surveyUrl(imported, saved.get(0))).header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETE"))
+                .andExpect(jsonPath("$.data.completedBy").value("Imported"))
+                .andExpect(jsonPath("$.data.completedAt").doesNotExist())
+                .andExpect(jsonPath("$.data.changedCount").value(0))
+                .andExpect(jsonPath("$.data.responses[*].questionText", contains("Application", "Tier", "Owner")))
+                .andExpect(jsonPath("$.data.responses[1].answer").value("2"))
+                .andExpect(jsonPath("$.data.responses[2].answer").doesNotExist());
+        // No chat messages and no assessment requests come from an import.
+        assertThat(requestRepository.findByApplicationSurveyId(saved.get(0).getId())).isEmpty();
+        assertThat(applicationRepository.findById(imported.getId()).orElseThrow().getComments()).isNullOrEmpty();
+    }
+
+    @Test
+    void import_dryRun_savesNothing() throws Exception {
+        saveAppWithAppId("Pinnacle", "01188");
+        long templatesBefore = surveyTemplateRepository.count();
+        long surveysBefore = applicationSurveyRepository.count();
+
+        mockMvc.perform(post(IMPORT_URL + "?dryRun=true").header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("01188", "Tier", "2")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.action").value("CREATED"))
+                .andExpect(jsonPath("$.data.templateAction").value("CREATED"))
+                .andExpect(jsonPath("$.data.surveyId").doesNotExist());
+
+        assertThat(surveyTemplateRepository.count()).isEqualTo(templatesBefore);
+        assertThat(applicationSurveyRepository.count()).isEqualTo(surveysBefore);
+    }
+
+    @Test
+    void import_unknownOrSoftDeletedAppId_404() throws Exception {
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("77777", "Tier", "2")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message", containsString("77777")));
+
+        Application deleted = saveAppWithAppId("Gone", "01188");
+        deleted.setDeletedAt(LocalDateTime.now());
+        applicationRepository.save(deleted);
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("01188", "Tier", "2")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message", containsString("01188")));
+        assertThat(applicationSurveyRepository.findByApplicationIdOrderByCreatedAtAsc(deleted.getId())).isEmpty();
+    }
+
+    @Test
+    void import_blankTemplateName_400() throws Exception {
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"templateName\":\" \",\"appId\":\"01188\",\"answers\":[]}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void import_staffWithoutTemplatePermission_403() throws Exception {
+        saveAppWithAppId("Pinnacle", "01188");
+        long templatesBefore = surveyTemplateRepository.count();
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + unassignedStaffToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("01188", "Tier", "2")))
+                .andExpect(status().isForbidden());
+        assertThat(surveyTemplateRepository.count()).isEqualTo(templatesBefore);
+    }
+
+    @Test
+    void import_withApiKey_holdingTemplatePermissions() throws Exception {
+        saveAppWithAppId("Pinnacle", "01188");
+        String key = apiKeyService.createSystemKey("survey-import-" + java.util.UUID.randomUUID(),
+                List.of("survey:create", "survey:edit")).secret();
+
+        mockMvc.perform(post(IMPORT_URL).header("Authorization", "Bearer " + key)
+                        .contentType(MediaType.APPLICATION_JSON).content(importBody("01188", "Tier", "2")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.action").value("CREATED"));
     }
 
     private void assignOwner(Application target, String userId) {

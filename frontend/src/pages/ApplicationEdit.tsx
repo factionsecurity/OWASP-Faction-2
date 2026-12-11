@@ -832,9 +832,11 @@ export default function ApplicationEdit() {
     },
     {
       header: 'Last confirmed',
-      render: (sv) => sv.completedAt
-        ? `${sv.completedBy ?? ''}${sv.completedBy ? ' · ' : ''}${new Date(sv.completedAt).toLocaleDateString()}`
-        : '—',
+      // Imported surveys can be completed by a name ("Imported") with no date.
+      render: (sv) => [
+        sv.completedBy,
+        sv.completedAt ? new Date(sv.completedAt).toLocaleDateString() : null,
+      ].filter(Boolean).join(' · ') || '—',
     },
     {
       header: 'Last requested by',
