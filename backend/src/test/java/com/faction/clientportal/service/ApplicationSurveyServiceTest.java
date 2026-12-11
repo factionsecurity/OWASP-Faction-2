@@ -442,7 +442,7 @@ class ApplicationSurveyServiceTest {
         service.assign("a1", "tpl-1", "sam", null);
         assessments.get("a1").setApplicationId("app-2");
 
-        service.onAssessmentApplicationChanged("a1", "app-1", "sam");
+        service.onAssessmentApplicationChanged("a1", "sam");
 
         ApplicationSurvey old = surveys.get("s-1");
         assertThat(old.getStatus()).isEqualTo(SurveyStatus.COMPLETE);

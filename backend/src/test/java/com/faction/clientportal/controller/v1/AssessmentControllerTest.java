@@ -881,7 +881,7 @@ class AssessmentControllerTest extends TestContainersConfig {
 
     @Test
     void searchAssessments_carriesSurveyStatusAndCounts() throws Exception {
-        Assessment none = createTestAssessment("Survey None", "Testing");
+        createTestAssessment("Survey None", "Testing");
         Assessment waiting = createTestAssessment("Survey Waiting", "Testing");
         Assessment confirmed = createTestAssessment("Survey Confirmed", "Testing");
         Assessment mixed = createTestAssessment("Survey Mixed", "Testing");

@@ -89,7 +89,7 @@ class ApplicationSurveyImportServiceTest {
 
     private static SurveyImportRequest request(String... questionAnswerPairs) {
         List<SurveyImportRequest.Answer> answers = new ArrayList<>();
-        for (int i = 0; i < questionAnswerPairs.length; i += 2) {
+        for (int i = 0; i + 1 < questionAnswerPairs.length; i += 2) {
             answers.add(new SurveyImportRequest.Answer(questionAnswerPairs[i], questionAnswerPairs[i + 1]));
         }
         return SurveyImportRequest.builder().templateName("VA Questionnaire").appId("01188").answers(answers).build();

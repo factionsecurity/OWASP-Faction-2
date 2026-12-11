@@ -144,7 +144,7 @@ public class ApplicationSurveyService {
      * surveys (by the remove rule) and are re-assigned for the same templates on the new one.
      */
     @Transactional
-    public void onAssessmentApplicationChanged(String assessmentId, String oldApplicationId, String username) {
+    public void onAssessmentApplicationChanged(String assessmentId, String username) {
         Set<String> templateIds = new LinkedHashSet<>();
         for (AssessmentSurveyRequest request : requestRepository.findByAssessmentId(assessmentId)) {
             Optional<ApplicationSurvey> survey = surveyRepository.findById(request.getApplicationSurveyId());

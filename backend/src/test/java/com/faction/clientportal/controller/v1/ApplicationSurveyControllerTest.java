@@ -258,7 +258,7 @@ class ApplicationSurveyControllerTest extends TestContainersConfig {
 
     private static String importBody(String appId, String... questionAnswerPairs) {
         StringBuilder answers = new StringBuilder();
-        for (int i = 0; i < questionAnswerPairs.length; i += 2) {
+        for (int i = 0; i + 1 < questionAnswerPairs.length; i += 2) {
             if (answers.length() > 0) answers.append(',');
             answers.append("{\"question\":\"").append(questionAnswerPairs[i])
                     .append("\",\"answer\":\"").append(questionAnswerPairs[i + 1]).append("\"}");

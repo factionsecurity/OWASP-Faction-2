@@ -661,8 +661,7 @@ public class AssessmentService {
 
         // Surveys follow the assessment to its new application (runs after the move is persisted).
         if (applicationChanged) {
-            applicationSurveyService.onAssessmentApplicationChanged(
-                    updatedAssessment.getId(), previousApplicationId, userId);
+            applicationSurveyService.onAssessmentApplicationChanged(updatedAssessment.getId(), userId);
         }
 
         if (moveToWorkflowId != null) {
