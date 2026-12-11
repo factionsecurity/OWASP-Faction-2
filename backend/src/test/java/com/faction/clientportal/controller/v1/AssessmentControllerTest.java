@@ -923,8 +923,10 @@ class AssessmentControllerTest extends TestContainersConfig {
         Assessment confirmed = createTestAssessment("Filter Confirmed", "Testing");
         Assessment mixed = createTestAssessment("Filter Mixed", "Testing");
         createTestAssessment("Filter None", "Testing");
+        Assessment finished = createTestAssessment("Filter Finished", "Completed");
         ApplicationSurvey scoping = surveyFor("Scoping");
         ApplicationSurvey kickoff = surveyFor("Kickoff");
+        request(finished, scoping, false);
         request(waiting, scoping, false);
         request(confirmed, scoping, true);
         request(mixed, scoping, true);
@@ -936,6 +938,22 @@ class AssessmentControllerTest extends TestContainersConfig {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(2)))
                 .andExpect(jsonPath("$.data[*].name", org.hamcrest.Matchers.containsInAnyOrder("Filter Waiting", "Filter Mixed")));
+
+        // A completed assessment is never "waiting", even when completed ones are shown.
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("showCompleted", "true")
+                        .param("surveyStatus", "waiting"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].name", org.hamcrest.Matchers.containsInAnyOrder("Filter Waiting", "Filter Mixed")));
+
+        // It still carries its own badge in the list.
+        mockMvc.perform(get("/api/v1/assessments")
+                        .header("Authorization", "Bearer " + jwtToken)
+                        .param("showCompleted", "true")
+                        .param("search", "Filter Finished"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.name=='Filter Finished')].surveyStatus").value(org.hamcrest.Matchers.contains("WAITING")));
 
         // Case-insensitive.
         mockMvc.perform(get("/api/v1/assessments")
@@ -974,6 +992,8 @@ class AssessmentControllerTest extends TestContainersConfig {
         Assessment mixed = createTestAssessment("Metric Mixed", "Testing");
         Assessment deleted = createTestAssessment("Metric Deleted", "Testing");
         createTestAssessment("Metric None", "Testing");
+        Assessment finishedWaiting = createTestAssessment("Metric Finished Waiting", "Completed");
+        Assessment finishedConfirmed = createTestAssessment("Metric Finished Confirmed", "Completed");
         ApplicationSurvey scoping = surveyFor("Scoping");
         ApplicationSurvey kickoff = surveyFor("Kickoff");
         request(waiting, scoping, false);
@@ -981,14 +1001,17 @@ class AssessmentControllerTest extends TestContainersConfig {
         request(mixed, scoping, true);
         request(mixed, kickoff, false);
         request(deleted, scoping, false);
+        request(finishedWaiting, scoping, false);
+        request(finishedConfirmed, scoping, true);
         deleted.setDeletedAt(LocalDateTime.now());
         assessmentRepository.save(deleted);
 
         mockMvc.perform(get("/api/v1/assessments/metrics")
                         .header("Authorization", "Bearer " + jwtToken))
                 .andExpect(status().isOk())
+                // Completed assessments never count as waiting; a confirmed one still counts.
                 .andExpect(jsonPath("$.data.surveyWaitingCount").value(2))
-                .andExpect(jsonPath("$.data.surveyConfirmedCount").value(1));
+                .andExpect(jsonPath("$.data.surveyConfirmedCount").value(2));
 
         // The type filter narrows the survey counts like every other pill.
         AssessmentType mobile = assessmentTypeRepository.save(AssessmentType.builder()

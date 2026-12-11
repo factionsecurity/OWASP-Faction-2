@@ -387,6 +387,8 @@ application owners to confirm a survey, and can filter to them.
   "· N of M" when there is more than one request), a green "Confirmed" badge, or a muted "—".
   The badge links to `/scheduling/edit/:id#surveys`, which scrolls to the form's Surveys section.
 
+- **Completed assessments are never "Survey waiting"** (decided 2026-12-11): like Past Due, the pill's count and filter leave out assessments in their workflow's completed status. Their row still shows its own badge.
+
 ## Importing existing questionnaires (added 2026-12-11)
 
 **Why:** the team has hundreds of scoping questionnaires from the old system, exported to a

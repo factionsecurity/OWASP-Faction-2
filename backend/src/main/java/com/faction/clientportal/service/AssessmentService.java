@@ -1211,7 +1211,10 @@ public class AssessmentService {
                 .activityFrom(activityFrom)
                 .activityTo(activityTo)
                 .pastDue(Boolean.TRUE.equals(pastDue))
-                .excludeCompleted(Boolean.FALSE.equals(showCompleted) && !Boolean.TRUE.equals(onlyCompleted))
+                // "Survey waiting" means work still to chase, so it never lists finished
+                // assessments — the same rule the Past Due pill follows.
+                .excludeCompleted((Boolean.FALSE.equals(showCompleted) && !Boolean.TRUE.equals(onlyCompleted))
+                        || isSurveyWaitingFilter(surveyStatus))
                 .onlyCompleted(Boolean.TRUE.equals(onlyCompleted))
                 .assignedToMe(Boolean.TRUE.equals(assignedToMe))
                 .currentUserId(currentUserId)
@@ -1258,6 +1261,10 @@ public class AssessmentService {
             }
         }
         return ids;
+    }
+
+    private static boolean isSurveyWaitingFilter(String surveyStatus) {
+        return surveyStatus != null && "waiting".equalsIgnoreCase(surveyStatus.trim());
     }
 
     /** Fills each DTO's survey status and counts with one grouped query for the whole list. */
@@ -1625,13 +1632,22 @@ public class AssessmentService {
             .count();
 
         // Survey pills: the same rows, split by their survey requests (one grouped query).
-        Set<String> rowIds = all.stream().map(Assessment::getId).collect(Collectors.toSet());
+        // A completed assessment is never "waiting" — like Past Due, the pill only counts work
+        // still in progress.
+        Map<String, Assessment> rowsById = all.stream()
+            .collect(Collectors.toMap(Assessment::getId, a -> a, (a, b) -> a));
         long surveyWaitingCount = 0;
         long surveyConfirmedCount = 0;
         for (var c : assessmentSurveyRequestRepository.countAllByAssessment()) {
-            if (c.getTotal() == 0 || !rowIds.contains(c.getAssessmentId())) continue;
-            if (c.getWaiting() > 0) surveyWaitingCount++;
-            else surveyConfirmedCount++;
+            Assessment row = rowsById.get(c.getAssessmentId());
+            if (c.getTotal() == 0 || row == null) continue;
+            if (c.getWaiting() > 0) {
+                if (!AssessmentWorkflows.isCompleted(catalog.forAssessment(row), row.getStatus())) {
+                    surveyWaitingCount++;
+                }
+            } else {
+                surveyConfirmedCount++;
+            }
         }
 
         return AssessmentMetricsDto.builder()
