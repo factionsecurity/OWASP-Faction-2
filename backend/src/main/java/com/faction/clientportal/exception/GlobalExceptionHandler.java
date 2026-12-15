@@ -162,6 +162,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(errorResponse);
     }
 
+    /** The application is read-only: 423 with a stable code the UI can key on. */
+    @ExceptionHandler(ApplicationLockedException.class)
+    public ResponseEntity<java.util.Map<String, Object>> handleApplicationLocked(ApplicationLockedException ex) {
+        return ResponseEntity.status(HttpStatus.LOCKED).body(java.util.Map.of(
+                "code", "APPLICATION_LOCKED",
+                "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleResourceNotFoundException(
             ResourceNotFoundException ex,

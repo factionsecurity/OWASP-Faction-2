@@ -1,0 +1,29 @@
+package com.faction.clientportal.service.lifecycle;
+
+import com.faction.clientportal.model.Application;
+import com.faction.clientportal.model.ApplicationStatus;
+import org.springframework.security.core.Authentication;
+
+/**
+ * Extension point around application status writes. Core ships no implementation: when no bean
+ * is present a status is a plain label.
+ */
+public interface ApplicationStatusHook {
+
+    /** Where a status change came from. */
+    enum StatusChangeSource { EDIT, CSV_SYNC }
+
+    /**
+     * Called before a status write, inside the save's transaction, only when {@code from != to}.
+     * {@code from} is {@code null} when an application is created with a status. Throw to veto
+     * (for example an {@code AccessDeniedException}); nothing is saved when this throws.
+     */
+    void beforeStatusChange(Application application, ApplicationStatus from, ApplicationStatus to,
+                            Authentication authentication, StatusChangeSource source);
+
+    /** A CSV row says this existing application is retired. Default: do nothing. */
+    default void csvDecommission(Application application, Authentication authentication) {}
+
+    /** A CSV row says this existing application is active again. Default: do nothing. */
+    default void csvRestore(Application application, Authentication authentication) {}
+}

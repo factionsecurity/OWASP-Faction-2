@@ -64,6 +64,21 @@ public class ApplicationService {
     // The repository, not ApplicationSurveyService: that service already depends on this one.
     private final ApplicationSurveyRepository applicationSurveyRepository;
     private final AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
+    private final org.springframework.beans.factory.ObjectProvider<com.faction.clientportal.service.lifecycle.ApplicationStatusHook> statusHook;
+
+    /** The status hook, or null when none is installed (also null when constructed without a provider). */
+    private com.faction.clientportal.service.lifecycle.ApplicationStatusHook statusHook() {
+        return statusHook == null ? null : statusHook.getIfAvailable();
+    }
+
+    private void fireStatusHook(Application application, ApplicationStatus from, ApplicationStatus to,
+                                Authentication authentication) {
+        com.faction.clientportal.service.lifecycle.ApplicationStatusHook hook = statusHook();
+        if (hook != null && from != to) {
+            hook.beforeStatusChange(application, from, to, authentication,
+                    com.faction.clientportal.service.lifecycle.ApplicationStatusHook.StatusChangeSource.EDIT);
+        }
+    }
 
     public ApplicationDto createApplication(CreateApplicationRequest request, String userId) {
         return createApplication(request, userId, null);
@@ -148,6 +163,8 @@ public class ApplicationService {
                 .updatedAt(LocalDateTime.now())
                 .build();
 
+        fireStatusHook(application, null, request.getStatus(), authentication);
+
         Application savedApplication = applicationRepository.save(application);
         return toDto(savedApplication);
     }
@@ -197,6 +214,9 @@ public class ApplicationService {
             organizationRepository.findById(request.getOrganizationId())
                     .orElseThrow(() -> new ResourceNotFoundException("Organization not found with id: " + request.getOrganizationId()));
         }
+
+        // A hook veto must abort before anything below is written.
+        fireStatusHook(application, application.getStatus(), request.getStatus(), authentication);
 
         // Cascade org change to all assessments
         String previousOrgId = application.getOrganizationId();

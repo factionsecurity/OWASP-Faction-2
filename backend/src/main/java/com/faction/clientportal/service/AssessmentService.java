@@ -70,6 +70,7 @@ public class AssessmentService {
     private final AssessmentWorkflowMoveService workflowMoveService;
     private final UnavailabilitySource unavailabilitySource;
     private final ApplicationSurveyService applicationSurveyService;
+    private final org.springframework.beans.factory.ObjectProvider<com.faction.clientportal.service.lifecycle.ApplicationLockCheck> applicationLockCheck;
 
     /**
      * Create a new assessment from a report template.
@@ -112,6 +113,13 @@ public class AssessmentService {
             } else {
                 throw new IllegalArgumentException("Either applicationId or appId must be provided, or assessment name must be set for auto-creation");
             }
+        }
+
+        com.faction.clientportal.service.lifecycle.ApplicationLockCheck lockCheck =
+                applicationLockCheck == null ? null : applicationLockCheck.getIfAvailable();
+        if (lockCheck != null && lockCheck.isLocked(application.getId())) {
+            throw new com.faction.clientportal.exception.ApplicationLockedException(
+                    "This application is read-only, so new assessments cannot be created for it.");
         }
 
         // Verify assessment type exists, and resolve the workflow it takes at creation
