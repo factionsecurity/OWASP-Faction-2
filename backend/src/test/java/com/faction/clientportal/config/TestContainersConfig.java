@@ -35,7 +35,8 @@ public abstract class TestContainersConfig {
             .withDatabaseName("testdb")
             // Each cached Spring context holds its own Hikari pool; the default
             // max_connections=100 is exhausted once enough contexts are cached.
-            .withCommand("postgres", "-c", "max_connections=500");
+            // withCommand replaces the image default (which has -c fsync=off), so repeat it.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=500");
         postgresqlContainer.start();
 
         minioContainer = new MinIOContainer(minioImage);
