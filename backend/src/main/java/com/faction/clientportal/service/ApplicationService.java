@@ -5,6 +5,8 @@ import com.faction.clientportal.audit.ActivityContext;
 import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.ResourceNotFoundException;
 import com.faction.clientportal.model.*;
+import com.faction.clientportal.service.lifecycle.ApplicationStatusHook;
+import org.springframework.beans.factory.ObjectProvider;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.ApplicationSurveyRepository;
 import com.faction.clientportal.repository.AssessmentRepository;
@@ -64,19 +66,19 @@ public class ApplicationService {
     // The repository, not ApplicationSurveyService: that service already depends on this one.
     private final ApplicationSurveyRepository applicationSurveyRepository;
     private final AssessmentSurveyRequestRepository assessmentSurveyRequestRepository;
-    private final org.springframework.beans.factory.ObjectProvider<com.faction.clientportal.service.lifecycle.ApplicationStatusHook> statusHook;
+    private final ObjectProvider<ApplicationStatusHook> statusHook;
 
     /** The status hook, or null when none is installed (also null when constructed without a provider). */
-    private com.faction.clientportal.service.lifecycle.ApplicationStatusHook statusHook() {
+    private ApplicationStatusHook statusHook() {
         return statusHook == null ? null : statusHook.getIfAvailable();
     }
 
     private void fireStatusHook(Application application, ApplicationStatus from, ApplicationStatus to,
                                 Authentication authentication) {
-        com.faction.clientportal.service.lifecycle.ApplicationStatusHook hook = statusHook();
+        ApplicationStatusHook hook = statusHook();
         if (hook != null && from != to) {
             hook.beforeStatusChange(application, from, to, authentication,
-                    com.faction.clientportal.service.lifecycle.ApplicationStatusHook.StatusChangeSource.EDIT);
+                    ApplicationStatusHook.StatusChangeSource.EDIT);
         }
     }
 
@@ -84,6 +86,7 @@ public class ApplicationService {
         return createApplication(request, userId, null);
     }
 
+    @Transactional
     public ApplicationDto createApplication(CreateApplicationRequest request, String userId, Authentication authentication) {
         // Verify organization exists if provided
         if (request.getOrganizationId() != null) {
@@ -173,6 +176,7 @@ public class ApplicationService {
         return updateApplication(id, request, userId, null);
     }
 
+    @Transactional
     public ApplicationDto updateApplication(String id, UpdateApplicationRequest request, String userId, Authentication authentication) {
         Application application = applicationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found with id: " + id));

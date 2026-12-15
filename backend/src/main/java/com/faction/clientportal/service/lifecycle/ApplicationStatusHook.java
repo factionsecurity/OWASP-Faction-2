@@ -15,7 +15,8 @@ public interface ApplicationStatusHook {
 
     /**
      * Called before a status write, inside the save's transaction, only when {@code from != to}.
-     * {@code from} is {@code null} when an application is created with a status. Throw to veto
+     * {@code from} is {@code null} when an application is created, and either {@code from} or
+     * {@code to} may be {@code null} when a status is unset or cleared. Throw to veto
      * (for example an {@code AccessDeniedException}); nothing is saved when this throws.
      */
     void beforeStatusChange(Application application, ApplicationStatus from, ApplicationStatus to,

@@ -147,6 +147,7 @@ class ApplicationStatusHookTest extends TestContainersConfig {
                         .content(objectMapper.writeValueAsString(update("Changed", ApplicationStatus.DECOMMISSIONED))))
                 .andExpect(status().isForbidden());
 
+        assertThat(hook.calls).hasSize(1);
         Application reloaded = applicationRepository.findById(a.getId()).orElseThrow();
         assertThat(reloaded.getName()).isEqualTo(a.getName());
         assertThat(reloaded.getStatus()).isEqualTo(ApplicationStatus.PRODUCTION);

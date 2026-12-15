@@ -1,5 +1,7 @@
 package com.faction.clientportal.service;
 
+import com.faction.clientportal.service.lifecycle.ApplicationLockCheck;
+import org.springframework.beans.factory.ObjectProvider;
 import com.faction.clientportal.dto.*;
 import com.faction.clientportal.exception.BusinessRuleException;
 import com.faction.clientportal.exception.ResourceNotFoundException;
@@ -70,7 +72,7 @@ public class AssessmentService {
     private final AssessmentWorkflowMoveService workflowMoveService;
     private final UnavailabilitySource unavailabilitySource;
     private final ApplicationSurveyService applicationSurveyService;
-    private final org.springframework.beans.factory.ObjectProvider<com.faction.clientportal.service.lifecycle.ApplicationLockCheck> applicationLockCheck;
+    private final ObjectProvider<ApplicationLockCheck> applicationLockCheck;
 
     /**
      * Create a new assessment from a report template.
@@ -115,7 +117,7 @@ public class AssessmentService {
             }
         }
 
-        com.faction.clientportal.service.lifecycle.ApplicationLockCheck lockCheck =
+        ApplicationLockCheck lockCheck =
                 applicationLockCheck == null ? null : applicationLockCheck.getIfAvailable();
         if (lockCheck != null && lockCheck.isLocked(application.getId())) {
             throw new com.faction.clientportal.exception.ApplicationLockedException(
