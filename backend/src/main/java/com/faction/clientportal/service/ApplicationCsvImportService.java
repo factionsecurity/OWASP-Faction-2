@@ -240,6 +240,9 @@ public class ApplicationCsvImportService {
         List<ApplicationImportPlanDto.Decommission> entries = new ArrayList<>();
         List<List<String>> dataRows = rows.subList(1, rows.size());
         Map<String, Integer> matched = new HashMap<>();
+        // The identity each earlier row leaves its application with, so a later row naming the
+        // same one is caught even when the application doesn't exist yet.
+        List<Identity> identities = new ArrayList<>();
         for (int i = 0; i < dataRows.size(); i++) {
             List<String> row = dataRows.get(i);
             try {
@@ -249,6 +252,11 @@ public class ApplicationCsvImportService {
                     throw new IllegalArgumentException("Row has neither a name nor an appId");
                 }
                 Application existing = findExisting(appId, name);
+                for (Identity earlier : identities) {
+                    if (earlier.matches(appId, name)) {
+                        throw alreadyMatched(earlier.line());
+                    }
+                }
                 if (existing == null) {
                     if (name.isEmpty()) {
                         throw new IllegalArgumentException(
@@ -257,8 +265,9 @@ public class ApplicationCsvImportService {
                     if (format != null && !format.mayCreate(column -> value(row, columns, column))) {
                         plan.setSkipped(plan.getSkipped() + 1);
                     } else {
-                        plan.setToCreate(plan.getToCreate() + 1);
                         Lifecycle created = statusColumn(row, columns);
+                        plan.setToCreate(plan.getToCreate() + 1);
+                        identities.add(new Identity(name, appId, i + 2));
                         if (hook != null && created.kind() == Kind.STATUS
                                 && created.to() == ApplicationStatus.DECOMMISSIONED
                                 && hook.requiresConfirmation(null, created.to())) {
@@ -270,6 +279,8 @@ public class ApplicationCsvImportService {
                 }
                 claim(matched, existing, i + 2);
                 plan.setToUpdate(plan.getToUpdate() + 1);
+                identities.add(new Identity(name.isEmpty() ? existing.getName() : name,
+                        appId.isEmpty() ? existing.getAppId() : appId, i + 2));
                 Lifecycle lifecycle = lifecycle(existing, row, columns, format);
                 String action = confirmedAction(lifecycle, existing, hook);
                 if (action != null) {
@@ -297,7 +308,26 @@ public class ApplicationCsvImportService {
     private static void claim(Map<String, Integer> matched, Application existing, int line) {
         Integer first = matched.putIfAbsent(existing.getId(), line);
         if (first != null) {
-            throw new IllegalArgumentException("Application already matched by line " + first + " in this file");
+            throw alreadyMatched(first);
+        }
+    }
+
+    private static IllegalArgumentException alreadyMatched(int line) {
+        return new IllegalArgumentException("Application already matched by line " + line + " in this file");
+    }
+
+    /**
+     * The name and appId an application has after an earlier row, matched the way
+     * {@link #findExisting} matches: by appId, else by name when either side has no appId.
+     */
+    private record Identity(String name, String appId, int line) {
+        boolean matches(String rowAppId, String rowName) {
+            boolean hasAppId = appId != null && !appId.isBlank();
+            if (!rowAppId.isEmpty() && hasAppId && rowAppId.equalsIgnoreCase(appId)) {
+                return true;
+            }
+            return !rowName.isEmpty() && name != null && rowName.equalsIgnoreCase(name)
+                    && (rowAppId.isEmpty() || !hasAppId);
         }
     }
 
@@ -468,6 +498,7 @@ public class ApplicationCsvImportService {
         // One transaction for the status hook and the save, so a hook that refuses leaves the row
         // unwritten. Options are persisted only now, so a row that failed above leaves none behind.
         final Application target = application;
+        final String[] createdId = new String[1];
         inTransaction(() -> {
             if (lifecycle.kind() == Kind.STATUS) {
                 if (hook != null && statusBefore != lifecycle.to()) {
@@ -482,6 +513,7 @@ public class ApplicationCsvImportService {
                 pending.field().setDropdownOptions(new ArrayList<>(stored.getDropdownOptions()));
             }
             Application saved = applicationRepository.save(target);
+            createdId[0] = saved.getId();
             if (hook != null && lifecycle.kind() == Kind.DECOMMISSION) {
                 hook.csvDecommission(saved, authentication);
             } else if (hook != null && lifecycle.kind() == Kind.RESTORE) {
@@ -490,6 +522,8 @@ public class ApplicationCsvImportService {
         });
 
         if (creating) {
+            // A later row naming this application is a duplicate within the file, as in the plan.
+            matched.putIfAbsent(createdId[0], line);
             result.setCreated(result.getCreated() + 1);
         } else {
             result.setUpdated(result.getUpdated() + 1);

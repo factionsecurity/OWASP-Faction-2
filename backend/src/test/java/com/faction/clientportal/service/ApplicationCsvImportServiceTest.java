@@ -1106,6 +1106,52 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
     }
 
     @Test
+    void aRowDuplicatingAnApplicationCreatedEarlierInTheFileIsAnError() throws IOException {
+        var hook = new RecordingHook();
+        var svc = with(null, hook);
+        String csv = "name,status\nNew,DECOMMISSIONED\nNew,PRODUCTION\n";
+
+        var plan = svc.preview(file(csv));
+        assertThat(plan.getToCreate()).isEqualTo(1);
+        assertThat(plan.getErrors()).singleElement().satisfies(e -> {
+            assertThat(e.getLine()).isEqualTo(3);
+            assertThat(e.getMessage()).isEqualTo("Application already matched by line 2 in this file");
+        });
+
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(result.getUpdated()).isZero();
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getErrors().get(0).getMessage())
+                .isEqualTo("Application already matched by line 2 in this file");
+        assertThat(applicationRepository.findByName("New").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.DECOMMISSIONED);
+    }
+
+    @Test
+    void aRowMatchingTheAppIdAnEarlierRowGaveAnApplicationIsAnError() throws IOException {
+        applicationRepository.save(Application.builder().name("Foo")
+                .status(ApplicationStatus.PRODUCTION).createdAt(java.time.LocalDateTime.now()).build());
+        var svc = with(null, new RecordingHook());
+        String csv = "appId,name,status\nX-1,Foo,TESTING\nX-1,,DECOMMISSIONED\n";
+
+        var plan = svc.preview(file(csv));
+        assertThat(plan.getToUpdate()).isEqualTo(1);
+        assertThat(plan.getToCreate()).isZero();
+        assertThat(plan.getErrors()).singleElement().satisfies(e -> {
+            assertThat(e.getLine()).isEqualTo(3);
+            assertThat(e.getMessage()).isEqualTo("Application already matched by line 2 in this file");
+        });
+        assertThat(plan.getDecommissions()).isEmpty();
+
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(applicationRepository.findByName("Foo").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.TESTING);
+    }
+
+    @Test
     void onlyACreateIntoDecommissionedIsListed() throws IOException {
         var plan = with(null, new RecordingHook()).preview(file("name,status\nA,PRODUCTION\nB,DECOMMISSIONED\n"));
         assertThat(plan.getDecommissions()).singleElement()
