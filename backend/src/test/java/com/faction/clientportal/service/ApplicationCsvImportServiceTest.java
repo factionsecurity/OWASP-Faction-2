@@ -1294,6 +1294,45 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
     }
 
     @Test
+    void lifecycleHooksRunBeforeTheRowIsSavedAndWhatTheySetIsSaved() throws IOException {
+        app("Retiring", ApplicationStatus.PRODUCTION);
+        app("Back", ApplicationStatus.DECOMMISSIONED);
+        List<String> seen = new ArrayList<>();
+        ApplicationStatusHook hook = new ApplicationStatusHook() {
+            @Override public void beforeStatusChange(Application application, ApplicationStatus from,
+                    ApplicationStatus to, Authentication authentication, StatusChangeSource source) {
+            }
+            @Override public void csvDecommission(Application application, Authentication authentication) {
+                // The row's values are on the application, but nothing of the row is stored yet: a hook
+                // that keeps applications read-only can still refuse or allow this row's write.
+                seen.add(application.getRegion() + "/" + storedRegion("Retiring"));
+                application.setStatus(ApplicationStatus.DECOMMISSIONED);
+            }
+            @Override public void csvRestore(Application application, Authentication authentication) {
+                seen.add(application.getRegion() + "/" + storedRegion("Back"));
+                application.setStatus(ApplicationStatus.STAGING);
+            }
+            @Override public boolean requiresConfirmation(ApplicationStatus from, ApplicationStatus to) {
+                return false;
+            }
+        };
+        var svc = with(rulesFormat(), hook);
+
+        svc.importCsv(file("Rules_Name,Region\nRetiring,retired\nBack,EMEA\n"), "admin", auth("super_admin"), null);
+
+        assertThat(seen).containsExactly("retired/Global", "EMEA/Global");
+        assertThat(applicationRepository.findByName("Retiring").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.DECOMMISSIONED);
+        assertThat(applicationRepository.findByName("Back").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.STAGING);
+        assertThat(applicationRepository.findByName("Back").orElseThrow().getRegion()).isEqualTo("EMEA");
+    }
+
+    private String storedRegion(String name) {
+        return applicationRepository.findByName(name).orElseThrow().getRegion();
+    }
+
+    @Test
     void rulesWithoutAHookDoNothing() throws IOException {
         app("Retiring", ApplicationStatus.PRODUCTION);
         var svc = with(rulesFormat(), null);

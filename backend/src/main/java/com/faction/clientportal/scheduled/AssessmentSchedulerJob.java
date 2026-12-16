@@ -10,8 +10,10 @@ import com.faction.clientportal.repository.AssessmentRepository;
 import com.faction.clientportal.repository.ReportTemplateRepository;
 import com.faction.clientportal.service.AssessmentService;
 import com.faction.clientportal.service.NotebookService;
+import com.faction.clientportal.service.lifecycle.ApplicationLockCheck;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -32,6 +34,8 @@ import java.util.List;
  * (or the type's default template if that one is gone), with nobody assigned and no dates, in
  * the configured newAssessmentStatus. It appears once completedDate + interval has passed.</p>
  *
+ * <p>Read-only applications (see {@link ApplicationLockCheck}) are skipped.</p>
+ *
  * <p>The {@code autoScheduledSuccessorId} field on the original assessment is set after
  * creation to prevent duplicate scheduling across runs.</p>
  */
@@ -47,6 +51,7 @@ public class AssessmentSchedulerJob {
     private final AssessmentService assessmentService;
     private final NotebookService notebookService;
     private final ReportTemplateRepository reportTemplateRepository;
+    private final ObjectProvider<ApplicationLockCheck> applicationLockCheck;
 
     @Scheduled(cron = "${app.scheduling.assessment-scheduler-cron:0 0 1 * * ?}") // 1:00 AM daily by default
     public void scheduleSuccessorAssessments() {
@@ -66,6 +71,11 @@ public class AssessmentSchedulerJob {
             try {
                 Application app = applicationRepository.findById(assessment.getApplicationId()).orElse(null);
                 if (app == null) continue;
+                if (isLocked(app.getId())) {
+                    log.debug("Assessment scheduler: application {} is read-only; no successor for {}",
+                            app.getId(), assessment.getId());
+                    continue;
+                }
 
                 LocalDateTime newStartDate = resolveStartDate(app, assessment.getCompletedDate());
                 if (newStartDate == null || newStartDate.isAfter(now)) {
@@ -99,6 +109,11 @@ public class AssessmentSchedulerJob {
         }
 
         log.info("Assessment scheduler: auto-scheduled {} successor assessment(s)", scheduled);
+    }
+
+    private boolean isLocked(String applicationId) {
+        ApplicationLockCheck check = applicationLockCheck == null ? null : applicationLockCheck.getIfAvailable();
+        return check != null && check.isLocked(applicationId);
     }
 
     /**

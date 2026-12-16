@@ -1,9 +1,13 @@
 package com.faction.clientportal.scheduled;
 
+import com.faction.clientportal.model.Assessment;
 import com.faction.clientportal.model.InlineImage;
+import com.faction.clientportal.repository.AssessmentRepository;
 import com.faction.clientportal.service.InlineImageService;
+import com.faction.clientportal.service.lifecycle.ApplicationLockCheck;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -15,7 +19,8 @@ import java.util.List;
  * referenced in any assessment field value.
  *
  * A 24-hour grace period prevents deletion of images that were just uploaded
- * but whose parent field has not yet been saved.
+ * but whose parent field has not yet been saved. Images filed under an assessment of a
+ * read-only application (see {@link ApplicationLockCheck}) are left alone.
  */
 @Component
 @RequiredArgsConstructor
@@ -25,6 +30,8 @@ public class InlineImageGcJob {
     private static final int GRACE_PERIOD_HOURS = 24;
 
     private final InlineImageService inlineImageService;
+    private final AssessmentRepository assessmentRepository;
+    private final ObjectProvider<ApplicationLockCheck> applicationLockCheck;
 
     @Scheduled(cron = "0 0 2 * * ?") // 2:00 AM every day
     public void run() {
@@ -40,6 +47,9 @@ public class InlineImageGcJob {
 
         int deleted = 0;
         for (InlineImage image : candidates) {
+            if (isLocked(image)) {
+                continue;
+            }
             if (!inlineImageService.hasRefs(image.getId())) {
                 inlineImageService.deleteImage(image);
                 deleted++;
@@ -47,5 +57,14 @@ public class InlineImageGcJob {
         }
 
         log.info("Inline image GC complete: deleted {}/{} orphaned image(s)", deleted, candidates.size());
+    }
+
+    private boolean isLocked(InlineImage image) {
+        ApplicationLockCheck check = applicationLockCheck == null ? null : applicationLockCheck.getIfAvailable();
+        if (check == null || image.getAssessmentId() == null) return false;
+        return assessmentRepository.findById(image.getAssessmentId())
+                .map(Assessment::getApplicationId)
+                .map(check::isLocked)
+                .orElse(false);
     }
 }

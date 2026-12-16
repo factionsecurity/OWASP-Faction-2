@@ -525,12 +525,14 @@ public class ApplicationCsvImportService {
                         FieldScope.APPLICATION, pending.field().getId(), pending.option(), userId);
                 pending.field().setDropdownOptions(new ArrayList<>(stored.getDropdownOptions()));
             }
-            Application saved = applicationRepository.save(target);
+            // Before the save, like the status hook: a hook that keeps the application read-only
+            // must decide first whether this row may write to it.
             if (hook != null && lifecycle.kind() == Kind.DECOMMISSION) {
-                hook.csvDecommission(saved, authentication);
+                hook.csvDecommission(target, authentication);
             } else if (hook != null && lifecycle.kind() == Kind.RESTORE) {
-                hook.csvRestore(saved, authentication);
+                hook.csvRestore(target, authentication);
             }
+            applicationRepository.save(target);
         });
 
         if (creating) {

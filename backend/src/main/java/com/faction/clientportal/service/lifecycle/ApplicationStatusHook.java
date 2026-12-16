@@ -22,10 +22,14 @@ public interface ApplicationStatusHook {
     void beforeStatusChange(Application application, ApplicationStatus from, ApplicationStatus to,
                             Authentication authentication, StatusChangeSource source);
 
-    /** A CSV row says this existing application is retired. Default: do nothing. */
+    /**
+     * A CSV row says this existing application is retired. Called inside the row's transaction,
+     * after the row's values are applied to {@code application} and before it is saved; a status
+     * set on {@code application} here is saved with it. Default: do nothing.
+     */
     default void csvDecommission(Application application, Authentication authentication) {}
 
-    /** A CSV row says this existing application is active again. Default: do nothing. */
+    /** A CSV row says this existing application is active again. Called like {@link #csvDecommission}. Default: do nothing. */
     default void csvRestore(Application application, Authentication authentication) {}
 
     /**
