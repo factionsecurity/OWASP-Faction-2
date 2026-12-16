@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, createRef, useCallback } from 'react';
+import { ApplicationLifecycleBanner } from '@enterprise';
 import { isUrl, orderedApplicationUrls } from '../utils/applicationUrls';
 import DOMPurify from 'dompurify';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
@@ -830,6 +831,7 @@ export default function AssessmentDetail() {
   return (
     <>
     <Page variant="flush" fill className="assessment-page">
+      {assessment?.applicationId && <ApplicationLifecycleBanner applicationId={assessment.applicationId} />}
       {/* Quick Stats Bar */}
       <div className="vuln-stats-bar">
         <span className="vuln-stat critical">

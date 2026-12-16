@@ -6,11 +6,12 @@ import ApplicationsAssessmentsTab from './ApplicationsAssessmentsTab';
 import VulnerabilitiesView from './VulnerabilitiesView';
 import VulnSummaryPanel from '../components/VulnSummaryPanel';
 import { applicationsApi, organizationsApi, entityFieldsApi, regionConfigApi, subOrganizationsApi } from '../api';
-import type { Application, CreateApplicationRequest, UpdateApplicationRequest, ApplicationStatus, ApplicationUrl, Stakeholder, AppOwner, Organization, SubOrganization, ApplicationImportResult, UserDefinedField } from '../types';
+import type { Application, CreateApplicationRequest, UpdateApplicationRequest, ApplicationStatus, ApplicationUrl, Stakeholder, AppOwner, Organization, SubOrganization, ApplicationImportResult, ApplicationImportPlan, UserDefinedField } from '../types';
 import RichTextEditor from '../components/RichTextEditor';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
 import { MultiSelect } from '../components/SearchableSelect';
 import Page from '../components/Page';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ApplicationUrlsEditor from '../components/ApplicationUrlsEditor';
 import ApplicationHost from '../components/ApplicationHost';
 import { primaryOf } from '../utils/applicationUrls';
@@ -98,6 +99,7 @@ export default function Applications() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ApplicationImportResult | null>(null);
   const [importError, setImportError] = useState('');
+  const [importPlan, setImportPlan] = useState<ApplicationImportPlan | null>(null);
   const [importFormats, setImportFormats] = useState<string[]>([]);
 
   const [regions, setRegions] = useState<string[]>([]);
@@ -386,12 +388,31 @@ export default function Applications() {
     }
   };
 
+  /** Previews first; a file that would decommission or restore applications waits for confirmation. */
   const handleImport = async () => {
     if (!importFile) return;
     try {
       setImporting(true);
       setImportError('');
-      const response = await applicationsApi.importCsv(importFile);
+      const preview = await applicationsApi.importPreview(importFile);
+      const plan = preview.data;
+      if (plan && plan.decommissions.length > 0) {
+        setImportPlan(plan);
+        return;
+      }
+      await runImport(plan?.fingerprint);
+    } catch (err: any) {
+      setImportError(err.response?.data?.message || 'Failed to sync applications');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const runImport = async (fingerprint?: string) => {
+    try {
+      setImporting(true);
+      setImportError('');
+      const response = await applicationsApi.importCsv(importFile!, fingerprint);
       setImportResult(response.data ?? null);
       // Rows already applied, so show the new state behind the dialog.
       loadApplications();
@@ -400,10 +421,18 @@ export default function Applications() {
         .then((res) => setSubOrganizations(res.data || []))
         .catch(() => {});
     } catch (err: any) {
-      setImportError(err.response?.data?.message || 'Failed to sync applications');
+      setImportError(err.response?.status === 409 || err.response?.data?.code === 'IMPORT_PLAN_CHANGED'
+        ? 'The file or the applications changed since the preview. Preview again.'
+        : err.response?.data?.message || 'Failed to sync applications');
     } finally {
       setImporting(false);
     }
+  };
+
+  const confirmImportPlan = async () => {
+    const plan = importPlan;
+    setImportPlan(null);
+    await runImport(plan?.fingerprint);
   };
 
   // Check permissions
@@ -753,6 +782,9 @@ export default function Applications() {
                 <Badge variant={importResult.failed ? 'danger' : 'info'}>
                   {importResult.failed} failed
                 </Badge>
+                {(importResult.skipped ?? 0) > 0 && (
+                  <Badge variant="warning">{importResult.skipped} skipped</Badge>
+                )}
                 <span className="text-muted">of {importResult.processed} rows</span>
               </div>
 
@@ -821,6 +853,37 @@ export default function Applications() {
           )}
         </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!importPlan}
+        onClose={() => setImportPlan(null)}
+        onConfirm={confirmImportPlan}
+        title="Confirm status changes"
+        confirmText={importPlan?.decommissions.every((d) => d.action === 'RESTORE') ? 'Sync' : 'Sync and decommission'}
+        variant="warning"
+        isLoading={importing}
+        message={importPlan && (
+          <div>
+            <p>This file changes the status of these applications:</p>
+            <table className="app-import-errors">
+              <thead>
+                <tr><th>Name</th><th>App ID</th><th>Action</th><th>Status in file</th><th>Status in Faction</th></tr>
+              </thead>
+              <tbody>
+                {importPlan.decommissions.map((d) => (
+                  <tr key={`${d.applicationId || d.appId || d.name}-${d.action}`}>
+                    <td>{d.name}</td>
+                    <td>{d.appId || '—'}</td>
+                    <td>{d.action === 'RESTORE' ? 'Restore' : 'Decommission'}</td>
+                    <td>{d.fileStatus || '—'}</td>
+                    <td>{d.factionStatus || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      />
 
       <Modal
         isOpen={showModal}
