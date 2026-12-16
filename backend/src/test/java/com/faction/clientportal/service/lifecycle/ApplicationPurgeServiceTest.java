@@ -57,6 +57,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -124,6 +126,7 @@ class ApplicationPurgeServiceTest extends TestContainersConfig {
     @Autowired EmailReplyTokenRepository replyTokens;
     @Autowired UserActivityLogRepository activityLog;
     @Autowired ReportTemplateRepository reportTemplates;
+    @Autowired PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void reset() {
@@ -282,14 +285,22 @@ class ApplicationPurgeServiceTest extends TestContainersConfig {
         assertThat(assessments.existsById(s.assessmentId())).isTrue();
         assertThat(assessments.existsById(s.deletedAssessmentId())).isTrue();
         assertThat(vulnerabilities.existsById(s.vulnId())).isTrue();
+        assertThat(vulnerabilities.existsById(s.deletedVulnId())).isTrue();
+        assertThat(stageCompletions.existsById(s.stageCompletionId())).isTrue();
         assertThat(retests.existsById(s.retestId())).isTrue();
         assertThat(notebookNodes.existsById(s.rootNodeId())).isTrue();
         assertThat(notebookNodes.existsById(s.childNodeId())).isTrue();
         assertThat(surveys.existsById(s.surveyId())).isTrue();
+        assertThat(surveyRequests.existsById(s.surveyRequestId())).isTrue();
+        assertThat(checklists.existsById(s.checklistId())).isTrue();
+        assertThat(peerReviews.existsById(s.peerReviewId())).isTrue();
         assertThat(reportDocuments.existsById(s.reportDocId())).isTrue();
         assertThat(inlineImages.existsById(s.imageId())).isTrue();
         assertThat(inlineImageRefs.existsById(s.imageRefId())).isTrue();
+        assertThat(inlineImageRefs.existsById(s.noteImageRefId())).isTrue();
         assertThat(notifications.existsById(s.appNotificationId())).isTrue();
+        assertThat(notifications.existsById(s.vulnNotificationId())).isTrue();
+        assertThat(notifications.existsById(s.noteNotificationId())).isTrue();
         assertThat(mentionQueue.existsById(s.mentionId())).isTrue();
         assertThat(replyTokens.existsById(s.replyTokenId())).isTrue();
         assertThat(s.keys()).allMatch(this::stored);
@@ -415,6 +426,18 @@ class ApplicationPurgeServiceTest extends TestContainersConfig {
         assertThat(scope.vulnerabilityIds()).containsExactlyInAnyOrder(s.vulnId(), s.deletedVulnId());
         assertThat(scope.retestIds()).containsExactly(s.retestId());
         assertThat(scope.notebookNodeIds()).containsExactlyInAnyOrder(s.rootNodeId(), s.childNodeId());
+    }
+
+    @Test
+    void purgeCommitsEvenWhenTheCallersTransactionRollsBack() {
+        Seed s = seedApplication(otherApp());
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            purgeService.purge(s.appId());
+            status.setRollbackOnly();
+        });
+
+        assertAllRowsGone(s);
     }
 
     @Test

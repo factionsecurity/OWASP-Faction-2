@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
@@ -101,8 +102,12 @@ public class ApplicationPurgeService {
                                    PlatformTransactionManager transactionManager) {
         this.storageService = storageService;
         this.participants = participants;
+        // Always a fresh transaction: a caller holding one (a scheduled job, say) still gets one
+        // application per transaction, committed right after its stored objects are gone.
         this.tx = new TransactionTemplate(transactionManager);
+        this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.readTx = new TransactionTemplate(transactionManager);
+        this.readTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.readTx.setReadOnly(true);
     }
 
@@ -121,14 +126,31 @@ public class ApplicationPurgeService {
             return;
         }
 
-        for (String key : plan.keys()) {
+        // Listing is a network call, so it runs outside the read transaction: no pooled connection
+        // is held while waiting on storage. Every regeneration adds an object under the prefix and
+        // only the latest is on a row, hence the listing.
+        Set<String> keys = new LinkedHashSet<>(plan.keys());
+        for (String assessmentId : plan.scope().assessmentIds()) {
+            keys.addAll(storageService.listKeys("reports/" + assessmentId + "/"));
+        }
+        keys.removeIf(ApplicationPurgeService::isProtectedKey);
+
+        for (String key : keys) {
             storageService.deleteObject(key);
         }
 
-        tx.executeWithoutResult(status -> deleteRows(plan.scope()));
+        // The scope is collected again inside the write transaction, so rows added since the read
+        // are deleted too (at worst one of their stored objects is left behind, never a row).
+        PurgeScope deleted = tx.execute(status -> {
+            if (em.find(Application.class, applicationId) == null) return null;
+            PurgeScope scope = collectScope(applicationId);
+            deleteRows(scope);
+            return scope;
+        });
+        if (deleted == null) return;
         log.info("Purged application {}: {} assessments, {} findings, {} retests, {} notebook nodes, {} stored objects",
-                applicationId, plan.scope().assessmentIds().size(), plan.scope().vulnerabilityIds().size(),
-                plan.scope().retestIds().size(), plan.scope().notebookNodeIds().size(), plan.keys().size());
+                applicationId, deleted.assessmentIds().size(), deleted.vulnerabilityIds().size(),
+                deleted.retestIds().size(), deleted.notebookNodeIds().size(), keys.size());
     }
 
     /** Entity classes core's purge handles plus every participant's, and the explicit exclusions. */
@@ -194,11 +216,6 @@ public class ApplicationPurgeService {
                 addKey(keys, i.getStorageKey());
             }
         });
-        // Every regeneration adds an object under the prefix; only the latest is on a row.
-        for (String assessmentId : scope.assessmentIds()) {
-            keys.addAll(storageService.listKeys("reports/" + assessmentId + "/"));
-        }
-
         forChunks(scope.vulnerabilityIds(), chunk -> {
             for (Vulnerability v : em.createQuery("select v from Vulnerability v where v.id in :ids", Vulnerability.class)
                     .setParameter("ids", chunk).getResultList()) {
