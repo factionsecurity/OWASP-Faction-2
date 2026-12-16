@@ -30,7 +30,8 @@ public interface ApplicationStatusHook {
 
     /**
      * Whether a CSV row moving an application from {@code from} to {@code to} (either may be
-     * {@code null}) must be confirmed by the uploader first. When true the change appears in the
+     * {@code null}) must be confirmed by the uploader first. {@code from == null} means the row creates
+     * the application; {@code to == null} means "restore to the previous status". When true the change appears in the
      * import preview and the import needs that preview's fingerprint. Default: never.
      */
     default boolean requiresConfirmation(ApplicationStatus from, ApplicationStatus to) {

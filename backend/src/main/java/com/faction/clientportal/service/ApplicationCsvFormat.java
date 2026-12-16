@@ -75,6 +75,15 @@ public interface ApplicationCsvFormat {
     }
 
     /**
+     * Whether this format has lifecycle rules: return true when {@link #decommissions} and
+     * {@link #mayCreate} are overridden. Only then does the sync hand rows to the status hook as
+     * retire/restore instead of reading their {@code status} column.
+     */
+    default boolean hasLifecycleRules() {
+        return false;
+    }
+
+    /**
      * Whether this row says its application is retired, judged on the template row. A format that
      * overrides this has lifecycle rules: for an existing application the sync hands a retired row
      * to the status hook, and a row that no longer says so, whose application is currently

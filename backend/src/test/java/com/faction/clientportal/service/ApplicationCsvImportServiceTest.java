@@ -991,6 +991,7 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         return new ApplicationCsvFormat() {
             @Override public String name() { return "Rules export"; }
             @Override public boolean recognizes(List<String> header) { return header.contains("Rules_Name"); }
+            @Override public boolean hasLifecycleRules() { return true; }
             @Override public boolean decommissions(RowValues row) {
                 return "retired".equalsIgnoreCase(row.get("region"));
             }
@@ -1169,7 +1170,9 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
 
     @Test
     void skippedRowsAreReported() throws IOException {
-        var result = with(rulesFormat(), new RecordingHook()).importCsv(
+        var quiet = new RecordingHook();
+        quiet.confirm = false;
+        var result = with(rulesFormat(), quiet).importCsv(
                 file("Rules_Name,Region\nGone,retired\nNew One,EMEA\n"), "admin", auth("super_admin"), null);
 
         assertThat(result.getCreated()).isEqualTo(1);
@@ -1232,5 +1235,42 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         var stored = applicationRepository.findByName("Locked").orElseThrow();
         assertThat(stored.getStatus()).isEqualTo(ApplicationStatus.PRODUCTION);
         assertThat(stored.getDescription()).isNull();
+    }
+
+    @Test
+    void ruleRowsNeedNoConfirmationWhenTheHookDoesNotAskForIt() throws IOException {
+        app("Retiring", ApplicationStatus.PRODUCTION);
+        app("Back", ApplicationStatus.DECOMMISSIONED);
+        var hook = new RecordingHook();
+        hook.confirm = false;
+        var svc = with(rulesFormat(), hook);
+        String csv = "Rules_Name,Region\nRetiring,retired\nBack,EMEA\n";
+
+        assertThat(svc.preview(file(csv)).getDecommissions()).isEmpty();
+        svc.importCsv(file(csv), "admin", auth("applications:edit:all"), null);
+        assertThat(hook.calls).contains("decommission:Retiring", "restore:Back");
+    }
+
+    @Test
+    void aTemplateRowThatCreatesWithAStatusGoesThroughTheHook() throws IOException {
+        var hook = new RecordingHook();
+        var svc = with(null, hook);
+        String csv = "appId,name,status\nN-1,Newcomer,DECOMMISSIONED\n";
+
+        var plan = svc.preview(file(csv));
+        assertThat(plan.getDecommissions()).singleElement().satisfies(d -> {
+            assertThat(d.applicationId()).isEmpty();
+            assertThat(d.name()).isEqualTo("Newcomer");
+            assertThat(d.appId()).isEqualTo("N-1");
+            assertThat(d.action()).isEqualTo("DECOMMISSION");
+        });
+        assertThat(applicationRepository.findByName("Newcomer")).isEmpty();
+
+        assertThatThrownBy(() -> svc.importCsv(file(csv), "admin", auth("super_admin"), null))
+                .isInstanceOf(ImportPlanChangedException.class);
+        svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+        assertThat(hook.calls).containsExactly("before:Newcomer:null>DECOMMISSIONED:CSV_SYNC");
+        assertThat(applicationRepository.findByName("Newcomer").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.DECOMMISSIONED);
     }
 }

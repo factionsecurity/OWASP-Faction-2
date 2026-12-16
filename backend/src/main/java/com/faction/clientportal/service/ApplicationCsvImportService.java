@@ -247,6 +247,12 @@ public class ApplicationCsvImportService {
                         plan.setSkipped(plan.getSkipped() + 1);
                     } else {
                         plan.setToCreate(plan.getToCreate() + 1);
+                        Lifecycle created = statusColumn(row, columns);
+                        if (hook != null && created.kind() == Kind.STATUS
+                                && hook.requiresConfirmation(null, created.to())) {
+                            entries.add(new ApplicationImportPlanDto.Decommission("", name, appId,
+                                    created.fileStatus(), "", DECOMMISSION));
+                        }
                     }
                     continue;
                 }
@@ -277,7 +283,8 @@ public class ApplicationCsvImportService {
     /** SHA-256 hex of the sorted {@code applicationId|action} lines. */
     static String fingerprint(List<ApplicationImportPlanDto.Decommission> entries) {
         String lines = entries.stream()
-                .map(entry -> entry.applicationId() + "|" + entry.action())
+                .map(entry -> entry.applicationId() + "|" + entry.action()
+                        + (entry.applicationId().isEmpty() ? "|" + entry.name() : ""))
                 .sorted()
                 .collect(Collectors.joining("\n"));
         try {
@@ -308,23 +315,9 @@ public class ApplicationCsvImportService {
     private record Lifecycle(Kind kind, ApplicationStatus to, String fileStatus) {
     }
 
-    /** Whether the format overrides {@code decommissions}, i.e. has lifecycle rules of its own. */
-    private static boolean hasRules(ApplicationCsvFormat format) {
-        if (format == null) {
-            return false;
-        }
-        try {
-            return format.getClass()
-                    .getMethod("decommissions", ApplicationCsvFormat.RowValues.class)
-                    .getDeclaringClass() != ApplicationCsvFormat.class;
-        } catch (NoSuchMethodException e) {
-            return false;
-        }
-    }
-
     private Lifecycle lifecycle(Application existing, List<String> row, Map<String, Integer> columns,
                                 ApplicationCsvFormat format) {
-        if (hasRules(format)) {
+        if (format != null && format.hasLifecycleRules()) {
             ApplicationCsvFormat.RowValues values = column -> value(row, columns, column);
             if (format.decommissions(values)) {
                 return new Lifecycle(Kind.DECOMMISSION, null, format.statusLabel(values));
@@ -351,9 +344,11 @@ public class ApplicationCsvImportService {
         ApplicationStatus from = existing.getStatus();
         switch (lifecycle.kind()) {
             case DECOMMISSION:
-                return from == ApplicationStatus.DECOMMISSIONED ? null : DECOMMISSION;
+                return from != ApplicationStatus.DECOMMISSIONED
+                        && hook.requiresConfirmation(from, ApplicationStatus.DECOMMISSIONED)
+                        ? DECOMMISSION : null;
             case RESTORE:
-                return RESTORE;
+                return hook.requiresConfirmation(ApplicationStatus.DECOMMISSIONED, null) ? RESTORE : null;
             case STATUS: {
                 ApplicationStatus to = lifecycle.to();
                 boolean touchesDecommissioned = from == ApplicationStatus.DECOMMISSIONED
@@ -448,7 +443,7 @@ public class ApplicationCsvImportService {
         final Application target = application;
         inTransaction(() -> {
             if (lifecycle.kind() == Kind.STATUS) {
-                if (!creating && hook != null && statusBefore != lifecycle.to()) {
+                if (hook != null && statusBefore != lifecycle.to()) {
                     hook.beforeStatusChange(target, statusBefore, lifecycle.to(), authentication,
                             ApplicationStatusHook.StatusChangeSource.CSV_SYNC);
                 }
