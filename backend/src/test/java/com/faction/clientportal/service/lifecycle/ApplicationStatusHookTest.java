@@ -24,6 +24,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -76,10 +77,11 @@ class ApplicationStatusHookTest extends TestContainersConfig {
         }
     }
 
+    /** Primary, so they win over an overlay's own hook and lock when the paid edition re-runs this suite. */
     @TestConfiguration
     static class Beans {
-        @Bean RecordingHook recordingHook() { return new RecordingHook(); }
-        @Bean SettableLock settableLock() { return new SettableLock(); }
+        @Bean @Primary RecordingHook recordingHook() { return new RecordingHook(); }
+        @Bean @Primary SettableLock settableLock() { return new SettableLock(); }
     }
 
     @Autowired private RecordingHook hook;

@@ -8,6 +8,7 @@ import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.service.ApplicationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.faction.clientportal.edition.CommunityOnly;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -19,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** With no hook bean installed (core on its own) a status is a plain label. */
 @SpringBootTest
+@CommunityOnly
 @ActiveProfiles("test")
 class ApplicationStatusNoHookTest extends TestContainersConfig {
 
