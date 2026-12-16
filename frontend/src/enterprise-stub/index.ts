@@ -46,5 +46,7 @@ export const AiConfigExtraSections: (props: AiConfigExtraSectionsProps) => null 
 export type { AiConfigExtraSectionsProps };
 /** Banner on an application or assessment page saying the application is decommissioned; none here. */
 export const ApplicationLifecycleBanner: (props: ApplicationLifecycleBannerProps) => null = () => null;
+/** Admin setting for deleting decommissioned applications; none here. */
+export const ApplicationLifecycleSettings = Unavailable;
 /** Confirmation before an application's status changes; this edition has no lifecycle rules, so always yes. */
 export const useStatusChangeConfirm = (): StatusChangeConfirm => async () => true;
