@@ -396,11 +396,15 @@ export default function Applications() {
       setImportError('');
       const preview = await applicationsApi.importPreview(importFile);
       const plan = preview.data;
-      if (plan && plan.decommissions.length > 0) {
+      if (!plan) {
+        setImportError('The preview returned no result, so nothing was synced. Try again.');
+        return;
+      }
+      if (plan.decommissions.length > 0) {
         setImportPlan(plan);
         return;
       }
-      await runImport(plan?.fingerprint);
+      await runImport(plan.fingerprint);
     } catch (err: any) {
       setImportError(err.response?.data?.message || 'Failed to sync applications');
     } finally {
@@ -421,7 +425,7 @@ export default function Applications() {
         .then((res) => setSubOrganizations(res.data || []))
         .catch(() => {});
     } catch (err: any) {
-      setImportError(err.response?.status === 409 || err.response?.data?.code === 'IMPORT_PLAN_CHANGED'
+      setImportError(err.response?.data?.code === 'IMPORT_PLAN_CHANGED'
         ? 'The file or the applications changed since the preview. Preview again.'
         : err.response?.data?.message || 'Failed to sync applications');
     } finally {
@@ -870,8 +874,8 @@ export default function Applications() {
                 <tr><th>Name</th><th>App ID</th><th>Action</th><th>Status in file</th><th>Status in Faction</th></tr>
               </thead>
               <tbody>
-                {importPlan.decommissions.map((d) => (
-                  <tr key={`${d.applicationId || d.appId || d.name}-${d.action}`}>
+                {importPlan.decommissions.map((d, i) => (
+                  <tr key={`${i}-${d.applicationId || d.appId || d.name}-${d.action}`}>
                     <td>{d.name}</td>
                     <td>{d.appId || '—'}</td>
                     <td>{d.action === 'RESTORE' ? 'Restore' : 'Decommission'}</td>
