@@ -5,6 +5,7 @@ import com.faction.clientportal.dto.ApplicationImportPlanDto;
 import com.faction.clientportal.dto.ApplicationImportResultDto;
 import com.faction.clientportal.exception.ImportPlanChangedException;
 import com.faction.clientportal.model.Permission;
+import com.faction.clientportal.service.lifecycle.ApplicationLockCheck;
 import com.faction.clientportal.service.lifecycle.ApplicationStatusHook;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -31,6 +32,7 @@ import com.faction.clientportal.util.CsvReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -77,8 +79,37 @@ public class ApplicationCsvImportService {
     private final ObjectProvider<ApplicationStatusHook> statusHook;
     private final PlatformTransactionManager transactionManager;
 
+    /** Optional: an overlay may mark applications read-only. Injected by setter so callers constructing the service by hand need not pass it. */
+    private ObjectProvider<ApplicationLockCheck> lockCheck;
+
+    @Autowired
+    public void setLockCheck(ObjectProvider<ApplicationLockCheck> lockCheck) {
+        this.lockCheck = lockCheck;
+    }
+
     private ApplicationStatusHook hook() {
         return statusHook == null ? null : statusHook.getIfAvailable();
+    }
+
+    /**
+     * Whether a row must leave this existing application alone: it is read-only, and the row is
+     * neither a restore nor a status change away from {@link ApplicationStatus#DECOMMISSIONED} (the
+     * only writes a read-only application takes from a sync). Such a row is skipped with a warning.
+     */
+    private boolean leftAlone(Application existing, Lifecycle lifecycle) {
+        ApplicationLockCheck check = lockCheck == null ? null : lockCheck.getIfAvailable();
+        if (check == null || existing.getId() == null || !check.isLocked(existing.getId())) {
+            return false;
+        }
+        boolean restores = lifecycle.kind() == Kind.RESTORE;
+        boolean leavesDecommissioned = lifecycle.kind() == Kind.STATUS
+                && existing.getStatus() == ApplicationStatus.DECOMMISSIONED
+                && lifecycle.to() != ApplicationStatus.DECOMMISSIONED;
+        return !restores && !leavesDecommissioned;
+    }
+
+    static String readOnlyWarning(Application existing) {
+        return existing.getName() + ": read-only application; row not applied";
     }
 
     /** Header of the downloadable template, and the columns a row may set. */
@@ -279,10 +310,14 @@ public class ApplicationCsvImportService {
                     continue;
                 }
                 claim(matched, existing, i + 2);
-                plan.setToUpdate(plan.getToUpdate() + 1);
                 identities.add(new Identity(name.isEmpty() ? existing.getName() : name,
                         appId.isEmpty() ? existing.getAppId() : appId, i + 2));
                 Lifecycle lifecycle = lifecycle(existing, row, columns, format);
+                if (leftAlone(existing, lifecycle)) {
+                    plan.setSkipped(plan.getSkipped() + 1);
+                    continue;
+                }
+                plan.setToUpdate(plan.getToUpdate() + 1);
                 String action = confirmedAction(lifecycle, existing, hook);
                 if (action != null) {
                     entries.add(new ApplicationImportPlanDto.Decommission(existing.getId(),
@@ -444,6 +479,15 @@ public class ApplicationCsvImportService {
             claim(matched, application, line);
             identities.add(new Identity(name.isEmpty() ? application.getName() : name,
                     appId.isEmpty() ? application.getAppId() : appId, line));
+            if (leftAlone(application, lifecycle(application, row, columns, sheet.format()))) {
+                result.setSkipped(result.getSkipped() + 1);
+                result.addWarning(ApplicationImportResultDto.RowError.builder()
+                        .line(line)
+                        .identifier(rowIdentifier(row, columns))
+                        .message(readOnlyWarning(application))
+                        .build());
+                return;
+            }
         }
         if (creating) {
             if (name.isEmpty()) {

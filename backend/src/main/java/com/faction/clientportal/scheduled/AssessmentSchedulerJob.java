@@ -113,7 +113,7 @@ public class AssessmentSchedulerJob {
 
     private boolean isLocked(String applicationId) {
         ApplicationLockCheck check = applicationLockCheck == null ? null : applicationLockCheck.getIfAvailable();
-        return check != null && check.isLocked(applicationId);
+        return check != null && check.anyLocked() && check.isLocked(applicationId);
     }
 
     /**

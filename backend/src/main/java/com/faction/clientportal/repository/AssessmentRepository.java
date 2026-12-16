@@ -222,6 +222,10 @@ public interface AssessmentRepository extends JpaRepository<Assessment, String>,
     @Query("select a.id, a.workflowId from Assessment a where a.id in :ids")
     List<Object[]> findWorkflowIdsByIds(@Param("ids") Collection<String> ids);
 
+    /** {@code [id, applicationId]} pairs for the given assessments, without loading them. */
+    @Query("SELECT a.id, a.applicationId FROM Assessment a WHERE a.id IN :ids")
+    List<Object[]> findApplicationIdsByIds(@Param("ids") Collection<String> ids);
+
     /** Non-deleted assessments of one workflow in one status: the "status in use" guard. */
     long countByWorkflowIdAndStatusAndDeletedAtIsNull(String workflowId, String status);
 

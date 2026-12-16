@@ -1328,6 +1328,42 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         assertThat(applicationRepository.findByName("Back").orElseThrow().getRegion()).isEqualTo("EMEA");
     }
 
+    @Test
+    void aReadOnlyApplicationTakesOnlyAStatusChangeAwayFromDecommissioned() throws IOException {
+        Application locked = app("Locked", ApplicationStatus.DECOMMISSIONED);
+        var hook = new RecordingHook();
+        hook.confirm = false;
+        var svc = with(null, hook);
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("lock", (com.faction.clientportal.service.lifecycle.ApplicationLockCheck)
+                id -> id.equals(locked.getId()));
+        svc.setLockCheck(beans.getBeanProvider(com.faction.clientportal.service.lifecycle.ApplicationLockCheck.class));
+
+        // Metadata only, or the status it already has: nothing is written and the hook is not called.
+        for (String csv : List.of("name,description\nLocked,changed\n", "name,status\nLocked,DECOMMISSIONED\n")) {
+            var plan = svc.preview(file(csv));
+            assertThat(plan.getSkipped()).as(csv).isEqualTo(1);
+            assertThat(plan.getToUpdate()).as(csv).isZero();
+            assertThat(plan.getDecommissions()).as(csv).isEmpty();
+
+            var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+            assertThat(result.getSkipped()).as(csv).isEqualTo(1);
+            assertThat(result.getUpdated()).as(csv).isZero();
+            assertThat(result.getFailed()).as(csv).isZero();
+            assertThat(result.getWarnings()).as(csv).singleElement()
+                    .satisfies(w -> assertThat(w.getMessage()).isEqualTo("Locked: read-only application; row not applied"));
+        }
+        assertThat(hook.calls).isEmpty();
+        assertThat(applicationRepository.findById(locked.getId()).orElseThrow().getDescription()).isNull();
+
+        // Leaving Decommissioned is the one write it takes.
+        var result = svc.importCsv(file("name,status\nLocked,PRODUCTION\n"), "admin", auth("super_admin"), null);
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(hook.calls).containsExactly("before:Locked:DECOMMISSIONED>PRODUCTION:CSV_SYNC");
+        assertThat(applicationRepository.findById(locked.getId()).orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.PRODUCTION);
+    }
+
     private String storedRegion(String name) {
         return applicationRepository.findByName(name).orElseThrow().getRegion();
     }
