@@ -1033,25 +1033,104 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
                 .status(status).createdAt(java.time.LocalDateTime.now()).build());
     }
 
+    /** A format that would create a custom field, an open dropdown, an organization and an account. */
+    private static ApplicationCsvFormat creatingFormat() {
+        return new ApplicationCsvFormat() {
+            @Override public String name() { return "Creating export"; }
+            @Override public boolean recognizes(List<String> header) { return header.contains("Cr_Name"); }
+            @Override public List<UserDefinedField> customFields() {
+                return List.of(UserDefinedField.builder().variableName("cr_tier").displayName("Cr Tier")
+                        .fieldType(FieldType.STRING).build());
+            }
+            @Override public List<UserDefinedField> openDropdowns() {
+                return List.of(UserDefinedField.builder().variableName("cr_kind").displayName("Cr Kind")
+                        .fieldType(FieldType.DROPDOWN).dropdownOptions(new ArrayList<>()).build());
+            }
+            @Override public String provisionOwners(RowValues row, int line,
+                    com.faction.clientportal.dto.ApplicationImportResultDto result) {
+                throw new IllegalStateException("a preview must not provision owners");
+            }
+            @Override public List<List<String>> toTemplate(List<List<String>> rows) {
+                List<List<String>> out = new ArrayList<>();
+                out.add(List.of("name", "organization", "status", FIELD_COLUMN_PREFIX + "cr_tier",
+                        FIELD_COLUMN_PREFIX + "cr_kind"));
+                for (List<String> row : rows.subList(1, rows.size())) {
+                    out.add(List.of(row.get(0), "Brand New Org", "PRODUCTION", "gold", "weird"));
+                }
+                return out;
+            }
+        };
+    }
+
     @Test
     void previewWritesNothing() throws IOException {
         app("Existing", ApplicationStatus.PRODUCTION);
         long apps = applicationRepository.count();
         long orgs = organizationRepository.count();
+        long users = userRepository.count();
 
-        ApplicationImportPlanDto plan = with(null, new RecordingHook()).preview(file("""
-                name,organization,subOrganization,status
-                Existing,Brand New Org,Div,DECOMMISSIONED
-                Fresh,Brand New Org,Div,PRODUCTION
-                """));
+        ApplicationImportPlanDto plan = with(creatingFormat(), new RecordingHook()).preview(file(
+                "Cr_Name\nExisting\nFresh\n"));
 
         assertThat(plan.getToCreate()).isEqualTo(1);
         assertThat(plan.getToUpdate()).isEqualTo(1);
         assertThat(applicationRepository.count()).isEqualTo(apps);
         assertThat(organizationRepository.count()).isEqualTo(orgs);
+        assertThat(userRepository.count()).isEqualTo(users);
         assertThat(applicationRepository.findByName("Existing").orElseThrow().getStatus())
                 .isEqualTo(ApplicationStatus.PRODUCTION);
         assertThat(entityFieldConfigRepository.findByScope(FieldScope.APPLICATION)).isEmpty();
+    }
+
+    @Test
+    void aSecondRowMatchingTheSameApplicationIsAnError() throws IOException {
+        app("Twice", ApplicationStatus.PRODUCTION);
+        var hook = new RecordingHook();
+        var svc = with(null, hook);
+        String csv = "name,status\nTwice,DECOMMISSIONED\nTwice,PRODUCTION\n";
+
+        var plan = svc.preview(file(csv));
+        assertThat(plan.getErrors()).singleElement().satisfies(e -> {
+            assertThat(e.getLine()).isEqualTo(3);
+            assertThat(e.getMessage()).isEqualTo("Application already matched by line 2 in this file");
+        });
+        assertThat(plan.getDecommissions()).hasSize(1);
+
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getErrors().get(0).getMessage())
+                .isEqualTo("Application already matched by line 2 in this file");
+        assertThat(applicationRepository.findByName("Twice").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.DECOMMISSIONED);
+    }
+
+    @Test
+    void onlyACreateIntoDecommissionedIsListed() throws IOException {
+        var plan = with(null, new RecordingHook()).preview(file("name,status\nA,PRODUCTION\nB,DECOMMISSIONED\n"));
+        assertThat(plan.getDecommissions()).singleElement()
+                .satisfies(d -> assertThat(d.name()).isEqualTo("B"));
+    }
+
+    @Test
+    void aHookExceptionFailsOnlyThatRow() throws IOException {
+        app("Refused", ApplicationStatus.PRODUCTION);
+        app("Allowed", ApplicationStatus.PRODUCTION);
+        ApplicationStatusHook hook = (application, from, to, authentication, source) -> {
+            if ("Refused".equals(application.getName())) {
+                throw new AccessDeniedException("no way");
+            }
+        };
+        var result = with(null, hook).importCsv(file("name,description,status\nRefused,x,TESTING\nAllowed,y,TESTING\n"),
+                "admin", auth("super_admin"), null);
+
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getErrors().get(0).getMessage()).isEqualTo("no way");
+        assertThat(applicationRepository.findByName("Refused").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.PRODUCTION);
+        assertThat(applicationRepository.findByName("Allowed").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.TESTING);
     }
 
     @Test

@@ -190,17 +190,27 @@ public class ApplicationCsvImportService {
                 .format(format == null ? null : format.name())
                 .build();
 
+        Map<String, Integer> matched = new HashMap<>();
         for (int i = 0; i < dataRows.size(); i++) {
             List<String> row = dataRows.get(i);
             int line = i + 2; // 1-based, and the header is line 1
             try {
-                applyRow(row, sheet, line, result, userId, authentication);
+                applyRow(row, sheet, line, result, userId, authentication, matched);
             } catch (IllegalArgumentException e) {
                 result.setFailed(result.getFailed() + 1);
                 result.addError(ApplicationImportResultDto.RowError.builder()
                         .line(line)
                         .identifier(rowIdentifier(row, columns))
                         .message(e.getMessage())
+                        .build());
+            } catch (RuntimeException e) {
+                // A hook's refusal (an AccessDeniedException, say) fails this row, which its
+                // transaction has rolled back, and the rest of the file is still applied.
+                result.setFailed(result.getFailed() + 1);
+                result.addError(ApplicationImportResultDto.RowError.builder()
+                        .line(line)
+                        .identifier(rowIdentifier(row, columns))
+                        .message(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())
                         .build());
             }
         }
@@ -229,6 +239,7 @@ public class ApplicationCsvImportService {
         ApplicationImportPlanDto plan = new ApplicationImportPlanDto();
         List<ApplicationImportPlanDto.Decommission> entries = new ArrayList<>();
         List<List<String>> dataRows = rows.subList(1, rows.size());
+        Map<String, Integer> matched = new HashMap<>();
         for (int i = 0; i < dataRows.size(); i++) {
             List<String> row = dataRows.get(i);
             try {
@@ -249,6 +260,7 @@ public class ApplicationCsvImportService {
                         plan.setToCreate(plan.getToCreate() + 1);
                         Lifecycle created = statusColumn(row, columns);
                         if (hook != null && created.kind() == Kind.STATUS
+                                && created.to() == ApplicationStatus.DECOMMISSIONED
                                 && hook.requiresConfirmation(null, created.to())) {
                             entries.add(new ApplicationImportPlanDto.Decommission("", name, appId,
                                     created.fileStatus(), "", DECOMMISSION));
@@ -256,6 +268,7 @@ public class ApplicationCsvImportService {
                     }
                     continue;
                 }
+                claim(matched, existing, i + 2);
                 plan.setToUpdate(plan.getToUpdate() + 1);
                 Lifecycle lifecycle = lifecycle(existing, row, columns, format);
                 String action = confirmedAction(lifecycle, existing, hook);
@@ -275,6 +288,17 @@ public class ApplicationCsvImportService {
         plan.setDecommissions(entries);
         plan.setFingerprint(fingerprint(entries));
         return plan;
+    }
+
+    /**
+     * A file may name an application once: a later row matching one an earlier row already
+     * matched is an error, so what the preview computed from the stored state is what runs.
+     */
+    private static void claim(Map<String, Integer> matched, Application existing, int line) {
+        Integer first = matched.putIfAbsent(existing.getId(), line);
+        if (first != null) {
+            throw new IllegalArgumentException("Application already matched by line " + first + " in this file");
+        }
     }
 
     static final String DECOMMISSION = "DECOMMISSION";
@@ -367,7 +391,7 @@ public class ApplicationCsvImportService {
 
     private void applyRow(List<String> row, Sheet sheet, int line,
                           ApplicationImportResultDto result, String userId,
-                          Authentication authentication) {
+                          Authentication authentication, Map<String, Integer> matched) {
         Map<String, Integer> columns = sheet.columns();
         ApplicationStatusHook hook = hook();
         String appId = value(row, columns, "appId");
@@ -378,6 +402,9 @@ public class ApplicationCsvImportService {
 
         Application application = findExisting(appId, name);
         boolean creating = application == null;
+        if (!creating) {
+            claim(matched, application, line);
+        }
         if (creating) {
             if (name.isEmpty()) {
                 throw new IllegalArgumentException(
