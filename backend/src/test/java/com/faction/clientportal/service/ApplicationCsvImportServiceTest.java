@@ -1147,8 +1147,34 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
         assertThat(result.getUpdated()).isEqualTo(1);
         assertThat(result.getFailed()).isEqualTo(1);
+        assertThat(result.getErrors().get(0).getMessage())
+                .isEqualTo("Application already matched by line 2 in this file");
         assertThat(applicationRepository.findByName("Foo").orElseThrow().getStatus())
                 .isEqualTo(ApplicationStatus.TESTING);
+    }
+
+    @Test
+    void aCreatedRowThatFailsInApplyStillConsumesItsName() throws IOException {
+        ApplicationStatusHook refusing = (application, from, to, authentication, source) -> {
+            if (from == null && "Dup".equals(application.getName()) && to == ApplicationStatus.TESTING) {
+                throw new AccessDeniedException("refused");
+            }
+        };
+        var svc = with(null, refusing);
+        String csv = "name,status\nDup,TESTING\nDup,PRODUCTION\n";
+
+        var plan = svc.preview(file(csv));
+        assertThat(plan.getErrors()).singleElement().satisfies(e -> {
+            assertThat(e.getLine()).isEqualTo(3);
+            assertThat(e.getMessage()).isEqualTo("Application already matched by line 2 in this file");
+        });
+
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+        assertThat(result.getCreated()).isZero();
+        assertThat(result.getFailed()).isEqualTo(2);
+        assertThat(result.getErrors()).extracting(e -> e.getLine() + ":" + e.getMessage())
+                .containsExactly("2:refused", "3:Application already matched by line 2 in this file");
+        assertThat(applicationRepository.findByName("Dup")).isEmpty();
     }
 
     @Test

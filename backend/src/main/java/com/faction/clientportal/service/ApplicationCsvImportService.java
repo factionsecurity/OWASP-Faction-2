@@ -191,11 +191,12 @@ public class ApplicationCsvImportService {
                 .build();
 
         Map<String, Integer> matched = new HashMap<>();
+        List<Identity> identities = new ArrayList<>();
         for (int i = 0; i < dataRows.size(); i++) {
             List<String> row = dataRows.get(i);
             int line = i + 2; // 1-based, and the header is line 1
             try {
-                applyRow(row, sheet, line, result, userId, authentication, matched);
+                applyRow(row, sheet, line, result, userId, authentication, matched, identities);
             } catch (IllegalArgumentException e) {
                 result.setFailed(result.getFailed() + 1);
                 result.addError(ApplicationImportResultDto.RowError.builder()
@@ -421,7 +422,8 @@ public class ApplicationCsvImportService {
 
     private void applyRow(List<String> row, Sheet sheet, int line,
                           ApplicationImportResultDto result, String userId,
-                          Authentication authentication, Map<String, Integer> matched) {
+                          Authentication authentication, Map<String, Integer> matched,
+                          List<Identity> identities) {
         Map<String, Integer> columns = sheet.columns();
         ApplicationStatusHook hook = hook();
         String appId = value(row, columns, "appId");
@@ -432,8 +434,16 @@ public class ApplicationCsvImportService {
 
         Application application = findExisting(appId, name);
         boolean creating = application == null;
+        // The same duplicate rule as the plan, so what the preview showed is what runs.
+        for (Identity earlier : identities) {
+            if (earlier.matches(appId, name)) {
+                throw alreadyMatched(earlier.line());
+            }
+        }
         if (!creating) {
             claim(matched, application, line);
+            identities.add(new Identity(name.isEmpty() ? application.getName() : name,
+                    appId.isEmpty() ? application.getAppId() : appId, line));
         }
         if (creating) {
             if (name.isEmpty()) {
@@ -463,6 +473,10 @@ public class ApplicationCsvImportService {
         Lifecycle lifecycle = creating ? statusColumn(row, columns)
                 : lifecycle(application, row, columns, sheet.format());
         ApplicationStatus statusBefore = application.getStatus();
+        if (creating) {
+            // Registered before the save: a created row that fails still consumes its name, as in the plan.
+            identities.add(new Identity(name, appId, line));
+        }
 
         if (!appId.isEmpty()) {
             application.setAppId(appId);
@@ -498,7 +512,6 @@ public class ApplicationCsvImportService {
         // One transaction for the status hook and the save, so a hook that refuses leaves the row
         // unwritten. Options are persisted only now, so a row that failed above leaves none behind.
         final Application target = application;
-        final String[] createdId = new String[1];
         inTransaction(() -> {
             if (lifecycle.kind() == Kind.STATUS) {
                 if (hook != null && statusBefore != lifecycle.to()) {
@@ -513,7 +526,6 @@ public class ApplicationCsvImportService {
                 pending.field().setDropdownOptions(new ArrayList<>(stored.getDropdownOptions()));
             }
             Application saved = applicationRepository.save(target);
-            createdId[0] = saved.getId();
             if (hook != null && lifecycle.kind() == Kind.DECOMMISSION) {
                 hook.csvDecommission(saved, authentication);
             } else if (hook != null && lifecycle.kind() == Kind.RESTORE) {
@@ -522,8 +534,6 @@ public class ApplicationCsvImportService {
         });
 
         if (creating) {
-            // A later row naming this application is a duplicate within the file, as in the plan.
-            matched.putIfAbsent(createdId[0], line);
             result.setCreated(result.getCreated() + 1);
         } else {
             result.setUpdated(result.getUpdated() + 1);
