@@ -27,4 +27,13 @@ public interface ApplicationStatusHook {
 
     /** A CSV row says this existing application is active again. Default: do nothing. */
     default void csvRestore(Application application, Authentication authentication) {}
+
+    /**
+     * Whether a CSV row moving an application from {@code from} to {@code to} (either may be
+     * {@code null}) must be confirmed by the uploader first. When true the change appears in the
+     * import preview and the import needs that preview's fingerprint. Default: never.
+     */
+    default boolean requiresConfirmation(ApplicationStatus from, ApplicationStatus to) {
+        return false;
+    }
 }

@@ -75,6 +75,30 @@ public interface ApplicationCsvFormat {
     }
 
     /**
+     * Whether this row says its application is retired, judged on the template row. A format that
+     * overrides this has lifecycle rules: for an existing application the sync hands a retired row
+     * to the status hook, and a row that no longer says so, whose application is currently
+     * {@code DECOMMISSIONED}, is handed back as restored. The row's own {@code status} column is
+     * then not applied. Default: no rules.
+     */
+    default boolean decommissions(RowValues row) {
+        return false;
+    }
+
+    /**
+     * Whether a row that matches no existing application may create one. A row refused here is
+     * counted as skipped and reported, not failed.
+     */
+    default boolean mayCreate(RowValues row) {
+        return true;
+    }
+
+    /** The row's status as the file wrote it, shown in the preview and in a skipped-row message. */
+    default String statusLabel(RowValues row) {
+        return "";
+    }
+
+    /**
      * Rewrites the rows, header first, into the template's layout. Must return exactly one row per
      * input row and in the same order, so the line numbers in the result still point at the file
      * the user uploaded.

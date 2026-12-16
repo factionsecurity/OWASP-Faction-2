@@ -765,6 +765,53 @@ class ApplicationControllerTest extends TestContainersConfig {
     }
 
     @Test
+    void previewImport_ReportsThePlanAndWritesNothing() throws Exception {
+        applicationRepository.save(Application.builder()
+                .appId("APP-1").name("Existing").createdAt(LocalDateTime.now()).build());
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv("""
+                                appId,name,organization,status
+                                APP-1,Existing,Acme,TESTING
+                                APP-2,Brand New,Acme,PRODUCTION
+                                """))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.toCreate").value(1))
+                .andExpect(jsonPath("$.data.toUpdate").value(1))
+                .andExpect(jsonPath("$.data.skipped").value(0))
+                .andExpect(jsonPath("$.data.decommissions").isEmpty())
+                .andExpect(jsonPath("$.data.fingerprint").isNotEmpty());
+
+        assertThat(applicationRepository.findByAppId("APP-2")).isEmpty();
+        assertThat(organizationRepository.findByNameIgnoreCase("Acme")).isEmpty();
+    }
+
+    @Test
+    void previewImport_WithoutSuperAdmin_IsForbidden() throws Exception {
+        String token = jwtService.generateToken("nobody",
+                List.of(new SimpleGrantedAuthority("applications:read:all")));
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv("name\nNope\n"))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void importApplications_AcceptsAFingerprintWithoutAHook() throws Exception {
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv("name\nFingerprinted\n"))
+                        .param("fingerprint", "ignored")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(1));
+    }
+
+    @Test
     void importApplications_RejectsAnUnknownColumn() throws Exception {
         String token = jwtService.generateToken(superAdminUser.getUsername(),
                 List.of(new SimpleGrantedAuthority("super_admin")));

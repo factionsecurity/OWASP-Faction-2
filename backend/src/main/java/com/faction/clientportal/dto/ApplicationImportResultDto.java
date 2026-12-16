@@ -29,6 +29,9 @@ public class ApplicationImportResultDto {
     private int updated;
     private int failed;
 
+    /** Rows that matched nothing and the format refused to create an application for. */
+    private int skipped;
+
     /** Organizations created because a row named one that didn't exist yet. */
     @Builder.Default
     private List<String> createdOrganizations = new ArrayList<>();

@@ -170,6 +170,14 @@ public class GlobalExceptionHandler {
                 "message", ex.getMessage()));
     }
 
+    /** The confirmed import plan is stale: 409 with a stable code the UI can key on. */
+    @ExceptionHandler(ImportPlanChangedException.class)
+    public ResponseEntity<java.util.Map<String, Object>> handleImportPlanChanged(ImportPlanChangedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(java.util.Map.of(
+                "code", "IMPORT_PLAN_CHANGED",
+                "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleResourceNotFoundException(
             ResourceNotFoundException ex,
