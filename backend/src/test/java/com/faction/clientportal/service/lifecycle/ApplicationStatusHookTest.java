@@ -9,6 +9,7 @@ import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.ApplicationStatus;
 import com.faction.clientportal.model.AssessmentType;
 import com.faction.clientportal.model.Permission;
+import com.faction.clientportal.model.PermissionResource;
 import com.faction.clientportal.model.ReportTemplate;
 import com.faction.clientportal.repository.ApplicationRepository;
 import com.faction.clientportal.repository.AssessmentTypeRepository;
@@ -206,5 +207,12 @@ class ApplicationStatusHookTest extends TestContainersConfig {
         assertThat(Permission.fromString("applications:decommission"))
                 .isEqualTo(Permission.APPLICATIONS_DECOMMISSION);
         assertThat(Permission.APPLICATIONS_DECOMMISSION.getDescription()).isEqualTo("Decommission applications");
+    }
+
+    @Test
+    void purgePermissionExists() {
+        assertThat(Permission.fromString("applications:purge")).isEqualTo(Permission.APPLICATIONS_PURGE);
+        assertThat(Permission.APPLICATIONS_PURGE.getDescription()).isEqualTo("Permanently delete applications");
+        assertThat(Permission.APPLICATIONS_PURGE.getResource()).isEqualTo(PermissionResource.APPLICATIONS);
     }
 }

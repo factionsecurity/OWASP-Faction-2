@@ -19,7 +19,10 @@ import com.faction.clientportal.repository.EntityFieldConfigRepository;
 import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.dto.ApplicationImportPlanDto;
 import com.faction.clientportal.exception.ImportPlanChangedException;
+import com.faction.clientportal.exception.ImportRefusedException;
+import com.faction.clientportal.service.lifecycle.ApplicationLockCheck;
 import com.faction.clientportal.service.lifecycle.ApplicationStatusHook;
+import com.faction.clientportal.service.lifecycle.UnmatchedApplications;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -36,6 +39,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -967,7 +973,7 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
     // ── Preview, confirmation and lifecycle rules ────────────────────────────
 
     /** Records every call; {@code confirm} answers {@code requiresConfirmation}. */
-    private static final class RecordingHook implements ApplicationStatusHook {
+    private static class RecordingHook implements ApplicationStatusHook {
         final List<String> calls = new ArrayList<>();
         boolean confirm = true;
 
@@ -1498,5 +1504,246 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         assertThat(hook.calls).containsExactly("before:Newcomer:null>DECOMMISSIONED:CSV_SYNC");
         assertThat(applicationRepository.findByName("Newcomer").orElseThrow().getStatus())
                 .isEqualTo(ApplicationStatus.DECOMMISSIONED);
+    }
+
+    // ── Unmatched applications, rule exemptions, applied rows ───────────────
+
+    /** What {@code csvUnmatched} was given. */
+    private record UnmatchedCall(String formatName, Set<String> matched, Set<String> namesToCreate,
+                                 boolean rowErrors, boolean acknowledgeRetired, Authentication authentication) {}
+
+    /** A {@link RecordingHook} that also answers {@code csvUnmatched} and records the revision-2 calls. */
+    private class SweepHook extends RecordingHook {
+        final List<UnmatchedCall> unmatchedCalls = new ArrayList<>();
+        Function<UnmatchedCall, UnmatchedApplications> unmatched = call -> UnmatchedApplications.NONE;
+        Predicate<Application> rulesApply = application -> true;
+        final List<String> applied = new ArrayList<>();
+
+        @Override public UnmatchedApplications csvUnmatched(String formatName, Set<String> matchedApplicationIds,
+                Set<String> namesToCreate, boolean rowErrors, boolean acknowledgeRetired,
+                Authentication authentication) {
+            UnmatchedCall call = new UnmatchedCall(formatName, Set.copyOf(matchedApplicationIds),
+                    Set.copyOf(namesToCreate), rowErrors, acknowledgeRetired, authentication);
+            unmatchedCalls.add(call);
+            return unmatched.apply(call);
+        }
+        @Override public void csvDecommissionUnmatched(Application application, Authentication authentication) {
+            calls.add("unmatched:" + application.getName());
+            application.setStatus(ApplicationStatus.DECOMMISSIONED);
+        }
+        @Override public boolean csvRulesApply(Application application) {
+            return rulesApply.test(application);
+        }
+        @Override public void csvApplied(Application application, String formatName) {
+            applied.add(application.getName() + ":" + formatName + ":" + (application.getId() != null));
+        }
+    }
+
+    private static UnmatchedApplications sweep(String note, Application... applications) {
+        List<UnmatchedApplications.Entry> entries = new ArrayList<>();
+        for (Application a : applications) {
+            entries.add(new UnmatchedApplications.Entry(a.getId(), "Not in file", "Hint " + a.getName()));
+        }
+        return new UnmatchedApplications(entries, note, null);
+    }
+
+    @Test
+    void unmatchedEntriesAppearInPreviewAndApplyOnConfirm() throws IOException {
+        app("Listed", ApplicationStatus.PRODUCTION);
+        Application gone = app("Gone", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook();
+        hook.confirm = false;
+        hook.unmatched = call -> sweep("Swept because absent", gone);
+        var svc = with(null, hook);
+        String csv = "name,description\nListed,still here\n";
+
+        ApplicationImportPlanDto plan = svc.preview(file(csv), auth("super_admin"), false);
+        assertThat(plan.getNote()).isEqualTo("Swept because absent");
+        assertThat(plan.getRefusal()).isNull();
+        assertThat(plan.getDecommissions()).singleElement().satisfies(d -> {
+            assertThat(d.applicationId()).isEqualTo(gone.getId());
+            assertThat(d.name()).isEqualTo("Gone");
+            assertThat(d.appId()).isEqualTo("ID-Gone");
+            assertThat(d.fileStatus()).isEqualTo("Not in file");
+            assertThat(d.factionStatus()).isEqualTo("PRODUCTION");
+            assertThat(d.action()).isEqualTo("DECOMMISSION");
+            assertThat(d.hint()).isEqualTo("Hint Gone");
+        });
+        assertThat(plan.getFingerprint()).isNotEqualTo(with(null, null).preview(file(csv)).getFingerprint());
+
+        // The sweep counts toward the fingerprint like any other confirmed change.
+        assertThatThrownBy(() -> svc.importCsv(file(csv), "admin", auth("super_admin"), null, false))
+                .isInstanceOf(ImportPlanChangedException.class);
+        assertThat(hook.calls).isEmpty();
+
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint(), false);
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(hook.calls).containsExactly("unmatched:Gone");
+        assertThat(applicationRepository.findByName("Gone").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.DECOMMISSIONED);
+        assertThat(applicationRepository.findByName("Listed").orElseThrow().getDescription()).isEqualTo("still here");
+    }
+
+    @Test
+    void unmatchedFailuresAreResultErrorsAndTheRestContinue() throws IOException {
+        Application refused = app("Refused", ApplicationStatus.PRODUCTION);
+        Application vanishing = app("Vanishing", ApplicationStatus.PRODUCTION);
+        Application fine = app("Fine", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook() {
+            @Override public void csvApplied(Application application, String formatName) {
+                // Deleted after the plan, before its turn: reported, not fatal.
+                applicationRepository.deleteById(vanishing.getId());
+            }
+            @Override public void csvDecommissionUnmatched(Application application, Authentication authentication) {
+                if (application.getName().equals("Refused")) {
+                    throw new IllegalStateException("not today");
+                }
+                super.csvDecommissionUnmatched(application, authentication);
+            }
+        };
+        hook.unmatched = call -> sweep(null, refused, vanishing, fine);
+        var svc = with(null, hook);
+        String csv = "name\nSomething New\n";
+
+        String fingerprint = svc.preview(file(csv), auth("super_admin"), false).getFingerprint();
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), fingerprint, false);
+
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(result.getErrors()).extracting(e -> e.getIdentifier() + ":" + e.getMessage())
+                .containsExactly("Refused:not today", "Vanishing:Application no longer exists");
+        assertThat(hook.calls).containsExactly("unmatched:Fine");
+        assertThat(applicationRepository.findByName("Refused").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.PRODUCTION);
+        assertThat(applicationRepository.findByName("Fine").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.DECOMMISSIONED);
+    }
+
+    @Test
+    void hookReceivesMatchedIdsNamesToCreateAndRowErrors() throws IOException {
+        Application plain = app("Plain", ApplicationStatus.PRODUCTION);
+        Application locked = app("Locked", ApplicationStatus.PRODUCTION);
+        app("Unlisted", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook();
+        hook.confirm = false;
+        var svc = with(null, hook);
+        StaticListableBeanFactory lockBeans = new StaticListableBeanFactory();
+        lockBeans.addBean("lock", (ApplicationLockCheck) id -> id.equals(locked.getId()));
+        svc.setLockCheck(lockBeans.getBeanProvider(ApplicationLockCheck.class));
+        String csv = "name,status\nPlain,TESTING\nLocked,TESTING\nNewbie,PRODUCTION\nBroken,NO_SUCH_STATUS\n";
+        Authentication auth = auth("super_admin");
+
+        svc.preview(file(csv), auth, false);
+        svc.importCsv(file(csv), "admin", auth, null, false);
+
+        assertThat(hook.unmatchedCalls).hasSize(2).allSatisfy(call -> {
+            assertThat(call.formatName()).isNull();
+            assertThat(call.matched()).containsExactlyInAnyOrder(plain.getId(), locked.getId());
+            assertThat(call.namesToCreate()).containsExactly("Newbie");
+            assertThat(call.rowErrors()).isTrue();
+            assertThat(call.authentication()).isSameAs(auth);
+        });
+        assertThat(hook.unmatchedCalls.get(0)).isEqualTo(hook.unmatchedCalls.get(1));
+
+        // A format passes its name; a clean file reports no errors.
+        var formatHook = new SweepHook();
+        formatHook.confirm = false;
+        with(rulesFormat(), formatHook).preview(file("Rules_Name,Region\nPlain,EMEA\n"), auth, false);
+        assertThat(formatHook.unmatchedCalls).singleElement().satisfies(call -> {
+            assertThat(call.formatName()).isEqualTo("Rules export");
+            assertThat(call.rowErrors()).isFalse();
+            assertThat(call.namesToCreate()).isEmpty();
+        });
+    }
+
+    @Test
+    void refusalIsReturnedInPreviewAndApplyIs422WritingNothing() throws IOException {
+        Application existing = app("Existing", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook();
+        hook.confirm = false;
+        hook.unmatched = call -> new UnmatchedApplications(List.of(), "A note",
+                new UnmatchedApplications.Refusal("Too many would be retired", true, List.of(
+                        new UnmatchedApplications.Listed(existing.getId(), "Existing", "ID-Existing", "Acme"))));
+        var svc = with(creatingFormat(), hook);
+        String csv = "Cr_Name\nExisting\nBrand New\n";
+
+        ApplicationImportPlanDto plan = svc.preview(file(csv), auth("super_admin"), false);
+        assertThat(plan.getNote()).isEqualTo("A note");
+        assertThat(plan.getRefusal()).isNotNull();
+        assertThat(plan.getRefusal().message()).isEqualTo("Too many would be retired");
+        assertThat(plan.getRefusal().overridable()).isTrue();
+        assertThat(plan.getRefusal().applications()).singleElement().satisfies(l -> {
+            assertThat(l.applicationId()).isEqualTo(existing.getId());
+            assertThat(l.name()).isEqualTo("Existing");
+            assertThat(l.appId()).isEqualTo("ID-Existing");
+            assertThat(l.organization()).isEqualTo("Acme");
+        });
+
+        assertThatThrownBy(() -> svc.importCsv(file(csv), "admin", auth("super_admin"),
+                plan.getFingerprint(), false))
+                .isInstanceOf(ImportRefusedException.class)
+                .hasMessage("Too many would be retired");
+        assertThat(applicationRepository.findByName("Brand New")).isEmpty();
+        assertThat(applicationRepository.findByName("Existing").orElseThrow().getOrganizationId()).isNull();
+        assertThat(organizationRepository.findAll()).isEmpty();
+        assertThat(entityFieldConfigRepository.findByScope(FieldScope.APPLICATION)).isEmpty();
+        assertThat(hook.calls).isEmpty();
+        assertThat(hook.applied).isEmpty();
+    }
+
+    @Test
+    void acknowledgeRetiredIsPassedThrough() throws IOException {
+        var hook = new SweepHook();
+        hook.confirm = false;
+        var svc = with(null, hook);
+        String csv = "name\nAnything\n";
+
+        svc.preview(file(csv), auth("super_admin"), true);
+        svc.preview(file(csv));
+        svc.importCsv(file(csv), "admin", auth("super_admin"), null, true);
+        svc.importCsv(file(csv), "admin", auth("super_admin"), null);
+
+        assertThat(hook.unmatchedCalls).extracting(UnmatchedCall::acknowledgeRetired)
+                .containsExactly(true, false, true, false);
+    }
+
+    @Test
+    void csvRulesApplyFalseIsPlainUpdate() throws IOException {
+        app("Exempt", ApplicationStatus.PRODUCTION);
+        app("Retiring", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook();
+        hook.rulesApply = application -> !application.getName().equals("Exempt");
+        var svc = with(rulesFormat(), hook);
+        String csv = "Rules_Name,Region\nExempt,retired\nRetiring,retired\n";
+
+        ApplicationImportPlanDto plan = svc.preview(file(csv), auth("super_admin"), false);
+        assertThat(plan.getDecommissions()).extracting(ApplicationImportPlanDto.Decommission::name)
+                .containsExactly("Retiring");
+
+        svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint(), false);
+        assertThat(hook.calls).contains("decommission:Retiring").doesNotContain("decommission:Exempt");
+        // Its fields still update, and the ordinary status column applies to it.
+        Application exempt = applicationRepository.findByName("Exempt").orElseThrow();
+        assertThat(exempt.getRegion()).isEqualTo("retired");
+        assertThat(exempt.getStatus()).isEqualTo(ApplicationStatus.TESTING);
+    }
+
+    @Test
+    void csvAppliedCalledForCreatedAndUpdatedRows() throws IOException {
+        app("Existing", ApplicationStatus.PRODUCTION);
+        app("Untouched", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook();
+        hook.confirm = false;
+        var svc = with(rulesFormat(), hook);
+
+        svc.importCsv(file("Rules_Name,Region\nExisting,EMEA\nNew One,APAC\nNever Made,retired\n"),
+                "admin", auth("super_admin"), null, false);
+
+        assertThat(hook.applied).containsExactly("Existing:Rules export:true", "New One:Rules export:true");
+
+        var templateHook = new SweepHook();
+        templateHook.confirm = false;
+        with(null, templateHook).importCsv(file("name\nTemplate Row\n"), "admin", auth("super_admin"), null, false);
+        assertThat(templateHook.applied).containsExactly("Template Row:null:true");
     }
 }

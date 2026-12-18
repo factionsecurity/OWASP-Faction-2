@@ -111,9 +111,12 @@ public class ApplicationPurgeService {
         this.readTx.setReadOnly(true);
     }
 
-    /** Permanently delete the application and everything under it. Safe to call again after a partial failure. */
-    public void purge(String applicationId) {
-        if (applicationId == null || applicationId.isBlank()) return;
+    /**
+     * Permanently delete the application and everything under it. Safe to call again after a partial
+     * failure. Returns what was deleted, or {@link PurgeResult#NOTHING} when the application is already gone.
+     */
+    public PurgeResult purge(String applicationId) {
+        if (applicationId == null || applicationId.isBlank()) return PurgeResult.NOTHING;
 
         record Plan(PurgeScope scope, Set<String> keys) {}
         Plan plan = readTx.execute(status -> {
@@ -123,7 +126,7 @@ public class ApplicationPurgeService {
         });
         if (plan == null) {
             log.info("Purge: application {} no longer exists, nothing to do", applicationId);
-            return;
+            return PurgeResult.NOTHING;
         }
 
         // Listing is a network call, so it runs outside the read transaction: no pooled connection
@@ -147,9 +150,11 @@ public class ApplicationPurgeService {
             deleteRows(scope);
             return scope;
         });
-        if (deleted == null) return;
+        if (deleted == null) return PurgeResult.NOTHING;
         log.info("Purged application {}: {} assessments, {} findings, {} retests, {} notebook nodes, {} stored objects",
                 applicationId, deleted.assessmentIds().size(), deleted.vulnerabilityIds().size(),
+                deleted.retestIds().size(), deleted.notebookNodeIds().size(), keys.size());
+        return new PurgeResult(deleted.assessmentIds().size(), deleted.vulnerabilityIds().size(),
                 deleted.retestIds().size(), deleted.notebookNodeIds().size(), keys.size());
     }
 

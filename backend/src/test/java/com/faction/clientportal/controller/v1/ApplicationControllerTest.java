@@ -844,6 +844,45 @@ class ApplicationControllerTest extends TestContainersConfig {
     }
 
     @Test
+    void importApplications_RefusedByTheHook_Is422UnlessAcknowledged() throws Exception {
+        var refusal = new com.faction.clientportal.service.lifecycle.UnmatchedApplications(List.of(), null,
+                new com.faction.clientportal.service.lifecycle.UnmatchedApplications.Refusal(
+                        "Too many would be retired", true, List.of()));
+        org.mockito.Mockito.when(statusHook.csvUnmatched(org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.eq(false),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(refusal);
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+        String body = "name\nRefusedRow\n";
+
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv(body)).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refusal.message").value("Too many would be retired"))
+                .andExpect(jsonPath("$.data.refusal.overridable").value(true));
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv(body)).param("acknowledgeRetired", "true")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refusal").doesNotExist());
+
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv(body)).header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IMPORT_REFUSED"))
+                .andExpect(jsonPath("$.message").value("Too many would be retired"));
+        assertThat(applicationRepository.findByName("RefusedRow")).isEmpty();
+
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv(body)).param("acknowledgeRetired", "true")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(1));
+    }
+
+    @Test
     void importApplications_RejectsAnUnknownColumn() throws Exception {
         String token = jwtService.generateToken(superAdminUser.getUsername(),
                 List.of(new SimpleGrantedAuthority("super_admin")));

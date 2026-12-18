@@ -445,4 +445,28 @@ class ApplicationPurgeServiceTest extends TestContainersConfig {
         purgeService.purge(UUID.randomUUID().toString());
         assertThat(participant.scopes).isEmpty();
     }
+
+    @Test
+    void purgeReturnsCounts() {
+        Application app = applications.save(Application.builder().name("Counted " + UUID.randomUUID()).build());
+        Assessment assessment = assessments.save(Assessment.builder()
+                .name("Counted assessment").applicationId(app.getId()).build());
+        Vulnerability first = vulnerabilities.save(Vulnerability.builder()
+                .name("First").assessmentId(assessment.getId()).build());
+        vulnerabilities.save(Vulnerability.builder().name("Second").assessmentId(assessment.getId()).build());
+        retests.save(Retest.builder().vulnerabilityId(first.getId()).assessmentId(assessment.getId())
+                .applicationId(app.getId()).build());
+        String key = put("reports/" + assessment.getId() + "/report-1.docx");
+
+        PurgeResult result = purgeService.purge(app.getId());
+
+        assertThat(result).isEqualTo(new PurgeResult(1, 2, 1, 0, 1));
+        assertThat(stored(key)).isFalse();
+    }
+
+    @Test
+    void purgeOfMissingApplicationReturnsNothing() {
+        assertThat(purgeService.purge(UUID.randomUUID().toString())).isEqualTo(PurgeResult.NOTHING);
+        assertThat(purgeService.purge(null)).isEqualTo(PurgeResult.NOTHING);
+    }
 }

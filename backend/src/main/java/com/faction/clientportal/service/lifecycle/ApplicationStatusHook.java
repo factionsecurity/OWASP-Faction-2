@@ -4,6 +4,8 @@ import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.ApplicationStatus;
 import org.springframework.security.core.Authentication;
 
+import java.util.Set;
+
 /**
  * Extension point around application status writes. Core ships no implementation: when no bean
  * is present a status is a plain label.
@@ -41,4 +43,41 @@ public interface ApplicationStatusHook {
     default boolean requiresConfirmation(ApplicationStatus from, ApplicationStatus to) {
         return false;
     }
+
+    /**
+     * False: the CSV format's lifecycle rules (retire / restore) do not apply to this existing
+     * application, so its row is a plain update; its fields still update. Default: they apply.
+     */
+    default boolean csvRulesApply(Application application) {
+        return true;
+    }
+
+    /**
+     * After every row is matched: which existing applications no row matched should be retired, or
+     * a refusal that stops the sync before anything is written. Called in the preview and again in
+     * the import with identical inputs. Default: nothing to retire, no refusal.
+     *
+     * @param formatName            the detected format's name, or {@code null} for the standard template
+     * @param matchedApplicationIds every existing application some row matched, including rows left alone
+     * @param namesToCreate         names of the rows that will create an application
+     * @param rowErrors             whether the plan has any row error
+     * @param acknowledgeRetired    the uploader's acknowledgement, passed through from the request
+     */
+    default UnmatchedApplications csvUnmatched(String formatName, Set<String> matchedApplicationIds,
+                                               Set<String> namesToCreate, boolean rowErrors,
+                                               boolean acknowledgeRetired, Authentication authentication) {
+        return UnmatchedApplications.NONE;
+    }
+
+    /**
+     * On a confirmed import, retire one application named by {@link #csvUnmatched}. Called after all
+     * rows, in its own transaction; a status set on {@code application} here is saved. Default: do nothing.
+     */
+    default void csvDecommissionUnmatched(Application application, Authentication authentication) {}
+
+    /**
+     * After a row was applied (created or updated), inside the row's transaction and after its save.
+     * {@code formatName} is {@code null} for the standard template. Default: do nothing.
+     */
+    default void csvApplied(Application application, String formatName) {}
 }

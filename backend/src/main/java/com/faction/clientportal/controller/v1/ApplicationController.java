@@ -183,8 +183,11 @@ public class ApplicationController {
             }
     )
     public ResponseEntity<JsonApiResponse<ApplicationImportPlanDto>> previewImport(
-            @RequestParam("file") MultipartFile file) throws IOException {
-        return ResponseUtil.success("Import preview", applicationCsvImportService.preview(file));
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "acknowledgeRetired", defaultValue = "false") boolean acknowledgeRetired,
+            Authentication authentication) throws IOException {
+        return ResponseUtil.success("Import preview",
+                applicationCsvImportService.preview(file, authentication, acknowledgeRetired));
     }
 
     @LogActivity(verb = "imported")
@@ -202,14 +205,17 @@ public class ApplicationController {
                     @ApiResponse(responseCode = "403", description = "Forbidden - Super Admins only"),
                     @ApiResponse(responseCode = "409", description = "The file's status changes differ "
                             + "from the previewed plan (code IMPORT_PLAN_CHANGED)"),
+                    @ApiResponse(responseCode = "422", description = "An extension refused the sync; "
+                            + "nothing was written (code IMPORT_REFUSED)"),
             }
     )
     public ResponseEntity<JsonApiResponse<ApplicationImportResultDto>> importApplications(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "fingerprint", required = false) String fingerprint,
+            @RequestParam(value = "acknowledgeRetired", defaultValue = "false") boolean acknowledgeRetired,
             Authentication authentication) throws IOException {
         ApplicationImportResultDto result = applicationCsvImportService.importCsv(
-                file, authentication.getName(), authentication, fingerprint);
+                file, authentication.getName(), authentication, fingerprint, acknowledgeRetired);
         return ResponseUtil.success("Applications synced successfully", result);
     }
 

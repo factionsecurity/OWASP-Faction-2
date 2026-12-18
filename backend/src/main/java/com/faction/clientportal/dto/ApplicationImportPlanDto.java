@@ -34,8 +34,21 @@ public class ApplicationImportPlanDto {
     /** SHA-256 hex of the sorted {@code applicationId|action} lines; of nothing when there are none. */
     private String fingerprint;
 
-    /** One existing application the file would retire or restore. */
+    /** Shown with the plan; set by an extension, may be null. */
+    private String note;
+
+    /** When present the import is refused and nothing is written; may be null. */
+    private Refusal refusal;
+
+    /** One existing application the file would retire or restore; {@code hint} may be null. */
     public record Decommission(String applicationId, String name, String appId,
-                               String fileStatus, String factionStatus, String action) {
+                               String fileStatus, String factionStatus, String action, String hint) {
+    }
+
+    /** Why the import may not run, and the applications concerned. */
+    public record Refusal(String message, boolean overridable, List<Listed> applications) {
+    }
+
+    public record Listed(String applicationId, String name, String appId, String organization) {
     }
 }

@@ -95,7 +95,9 @@ class EndpointAuthorizationArchitectureTest {
             "availability:manage:all",
             "availability:configure",
             // Checked by the application status hook implementation, which the overlay supplies.
-            "applications:decommission");
+            "applications:decommission",
+            // Checked by the overlay's permanent-deletion endpoints.
+            "applications:purge");
 
     private static final Pattern AUTHORITY_STRING = Pattern.compile("'([^']+)'");
 
