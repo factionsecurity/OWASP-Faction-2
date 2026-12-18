@@ -12,7 +12,6 @@ import RetestActivityLog from './RetestActivityLog';
 import RoleAssumptionLog from './RoleAssumptionLog';
 import UserAccessLog from './UserAccessLog';
 import UserActivityLog from './UserActivityLog';
-import { ApplicationLifecycleSettings } from '@enterprise';
 import LogRetentionControl from '../components/LogRetentionControl';
 import { McpLogTab } from '@enterprise';
 import { CheckCircle2, XCircle, ShieldCheck } from 'lucide-react';
@@ -124,7 +123,6 @@ export default function Logs() {
   return (
     <Page className="logs-page">
       <LogRetentionControl />
-      <ApplicationLifecycleSettings />
 
       <div className="logs-tabs">
         {tabs.map(t => (

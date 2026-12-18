@@ -739,19 +739,21 @@ export const applicationsApi = {
   },
 
   /** Admin only: upsert applications from a CSV (matched by appId, then name). */
-  importCsv: async (file: File, fingerprint?: string): Promise<ApiResponse<ApplicationImportResult>> => {
+  importCsv: async (file: File, fingerprint?: string, acknowledgeRetired?: boolean): Promise<ApiResponse<ApplicationImportResult>> => {
     const form = new FormData();
     form.append('file', file);
     if (fingerprint) form.append('fingerprint', fingerprint);
+    if (acknowledgeRetired) form.append('acknowledgeRetired', 'true');
     const response = await api.post<ApiResponse<ApplicationImportResult>>(
       '/applications/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data;
   },
 
   /** Dry run of the sync: what it would create, update and decommission, plus a fingerprint to confirm against. */
-  importPreview: async (file: File): Promise<ApiResponse<ApplicationImportPlan>> => {
+  importPreview: async (file: File, acknowledgeRetired?: boolean): Promise<ApiResponse<ApplicationImportPlan>> => {
     const form = new FormData();
     form.append('file', file);
+    if (acknowledgeRetired) form.append('acknowledgeRetired', 'true');
     const response = await api.post<ApiResponse<ApplicationImportPlan>>(
       '/applications/import/preview', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data;

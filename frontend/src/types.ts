@@ -337,6 +337,16 @@ export interface ApplicationImportDecommission {
   fileStatus?: string;
   factionStatus?: string;
   action: 'DECOMMISSION' | 'RESTORE';
+  /** Why the row may be worth a second look, e.g. a possible rename; supplied by the server. */
+  hint?: string | null;
+}
+
+/** Applications the sync refuses to proceed past. */
+export interface ApplicationImportRefusal {
+  message: string;
+  /** True when an authorized uploader can proceed by acknowledging the applications. */
+  overridable: boolean;
+  applications: { applicationId?: string; name: string; appId?: string; organization?: string }[];
 }
 
 /** The dry run of an application CSV sync. */
@@ -348,6 +358,10 @@ export interface ApplicationImportPlan {
   decommissions: ApplicationImportDecommission[];
   /** Handed back to the import so it can tell the plan changed since the preview. */
   fingerprint: string;
+  /** An explanation to show above the status changes. */
+  note?: string | null;
+  /** Set when the sync cannot go ahead as is. */
+  refusal?: ApplicationImportRefusal | null;
 }
 
 /** One row of an assessment CSV import dry run. */
@@ -2755,6 +2769,13 @@ export interface RoleAssumptionLog {
 /** Props for extra sections an edition can add below an application's URLs. Saves through its own endpoint. */
 export interface ApplicationLifecycleBannerProps {
   applicationId: string;
+}
+
+/** A tab an edition can add to a page's tab strip. */
+export interface ExtraTab {
+  key: string;
+  label: string;
+  render: () => React.ReactNode;
 }
 
 /** Asks the user to confirm a status change; resolves false to cancel the save. */

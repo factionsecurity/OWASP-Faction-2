@@ -37,6 +37,8 @@ export interface ConfirmDialogProps {
   cancelText?: string;
   variant?: 'danger' | 'warning' | 'info';
   isLoading?: boolean;
+  /** Keeps the confirm button disabled without showing the loading label. */
+  confirmDisabled?: boolean;
 }
 
 export default function ConfirmDialog({
@@ -49,6 +51,7 @@ export default function ConfirmDialog({
   cancelText = 'Cancel',
   variant = 'warning',
   isLoading = false,
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   const getIcon = () => {
     switch (variant) {
@@ -88,7 +91,7 @@ export default function ConfirmDialog({
           <Button variant="secondary" onClick={onClose} disabled={isLoading}>
             {cancelText}
           </Button>
-          <Button variant={getConfirmButtonVariant()} onClick={onConfirm} disabled={isLoading}>
+          <Button variant={getConfirmButtonVariant()} onClick={onConfirm} disabled={isLoading || confirmDisabled}>
             {isLoading ? 'Processing...' : confirmText}
           </Button>
         </div>
