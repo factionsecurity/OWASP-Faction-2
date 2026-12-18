@@ -1617,6 +1617,8 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
 
         var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint(), false);
         assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(result.getRetired()).isEqualTo(1);
+        assertThat(result.getFailed()).isZero();
         assertThat(result.getErrors()).isEmpty();
         assertThat(hook.calls).containsExactly("unmatched:Gone");
         assertThat(applicationRepository.findByName("Gone").orElseThrow().getStatus())
@@ -1649,6 +1651,10 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         var result = svc.importCsv(file(csv), "admin", auth("super_admin"), fingerprint, false);
 
         assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(result.getUpdated()).isZero();
+        // Each retirement counts: the two that failed as failed, the one that ran as retired.
+        assertThat(result.getFailed()).isEqualTo(2);
+        assertThat(result.getRetired()).isEqualTo(1);
         assertThat(result.getErrors()).extracting(e -> e.getIdentifier() + ":" + e.getMessage())
                 .containsExactly("Refused:not today", "Vanishing:Application no longer exists");
         assertThat(hook.calls).containsExactly("unmatched:Fine");
@@ -1702,7 +1708,8 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         hook.confirm = false;
         hook.unmatched = call -> new UnmatchedApplications(List.of(), "A note",
                 new UnmatchedApplications.Refusal("Too many would be retired", true, List.of(
-                        new UnmatchedApplications.Listed(existing.getId(), "Existing", "ID-Existing", "Acme"))));
+                        new UnmatchedApplications.Listed(existing.getId(), "Existing", "ID-Existing", "Acme")),
+                        "These are retired"));
         var svc = with(creatingFormat(), hook);
         String csv = "Cr_Name\nExisting\nBrand New\n";
 
@@ -1711,6 +1718,7 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         assertThat(plan.getRefusal()).isNotNull();
         assertThat(plan.getRefusal().message()).isEqualTo("Too many would be retired");
         assertThat(plan.getRefusal().overridable()).isTrue();
+        assertThat(plan.getRefusal().overrideLabel()).isEqualTo("These are retired");
         assertThat(plan.getRefusal().applications()).singleElement().satisfies(l -> {
             assertThat(l.applicationId()).isEqualTo(existing.getId());
             assertThat(l.name()).isEqualTo("Existing");

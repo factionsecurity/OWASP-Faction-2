@@ -45,8 +45,11 @@ public class ApplicationImportPlanDto {
                                String fileStatus, String factionStatus, String action, String hint) {
     }
 
-    /** Why the import may not run, and the applications concerned. */
-    public record Refusal(String message, boolean overridable, List<Listed> applications) {
+    /**
+     * Why the import may not run, and the applications concerned. {@code overrideLabel} is the text
+     * of the acknowledgement that lets an authorized uploader proceed; may be null.
+     */
+    public record Refusal(String message, boolean overridable, List<Listed> applications, String overrideLabel) {
     }
 
     public record Listed(String applicationId, String name, String appId, String organization) {

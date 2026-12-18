@@ -275,10 +275,12 @@ public class ApplicationCsvImportService {
             retireUnmatched(entry, authentication, result);
         }
 
-        log.info("CSV application sync by {}: {} created, {} updated, {} skipped, {} failed",
-                userId, result.getCreated(), result.getUpdated(), result.getSkipped(), result.getFailed());
+        log.info("CSV application sync by {}: {} created, {} updated, {} retired, {} skipped, {} failed",
+                userId, result.getCreated(), result.getUpdated(), result.getRetired(), result.getSkipped(),
+                result.getFailed());
         // One row for the sync, saying how many applications it wrote rather than naming one.
-        ActivityContext.whenLogged(activity -> activity.count(result.getCreated() + result.getUpdated()));
+        ActivityContext.whenLogged(activity -> activity.count(
+                result.getCreated() + result.getUpdated() + result.getRetired()));
         return result;
     }
 
@@ -423,12 +425,14 @@ public class ApplicationCsvImportService {
                         .map(l -> new ApplicationImportPlanDto.Listed(l.applicationId(), l.name(), l.appId(),
                                 l.organization()))
                         .toList();
-        return new ApplicationImportPlanDto.Refusal(refusal.message(), refusal.overridable(), listed);
+        return new ApplicationImportPlanDto.Refusal(refusal.message(), refusal.overridable(), listed,
+                refusal.overrideLabel());
     }
 
     /**
      * Retire one application the hook named, in its own transaction. A failure, or an application
-     * deleted since the plan, is a result error naming it; the others still run.
+     * deleted since the plan, is a result error naming it and counts as failed; the others still
+     * run. A success counts as retired.
      */
     private void retireUnmatched(ApplicationImportPlanDto.Decommission entry, Authentication authentication,
                                  ApplicationImportResultDto result) {
@@ -440,7 +444,9 @@ public class ApplicationCsvImportService {
                 hook.csvDecommissionUnmatched(application, authentication);
                 applicationRepository.save(application);
             });
+            result.setRetired(result.getRetired() + 1);
         } catch (RuntimeException e) {
+            result.setFailed(result.getFailed() + 1);
             result.addError(ApplicationImportResultDto.RowError.builder()
                     .line(0)
                     .identifier(entry.name())

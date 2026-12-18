@@ -31,6 +31,7 @@ import '../components/SearchableSelect.css';
 import './Applications.css';
 import { useApplicationsExtraTabs } from '@enterprise';
 import { useTerminology } from '../context/TerminologyContext';
+import { applicationStatusLabel } from '../utils/applicationStatus';
 
 const APPLICATION_STATUS_COLORS: Record<ApplicationStatus, 'success' | 'warning' | 'info' | 'danger'> = {
   PRODUCTION: 'success',
@@ -818,6 +819,9 @@ export default function Applications() {
               <div className="app-import-counts">
                 <Badge variant="success">{importResult.created} created</Badge>
                 <Badge variant="info">{importResult.updated} updated</Badge>
+                {(importResult.retired ?? 0) > 0 && (
+                  <Badge variant="info">{importResult.retired} decommissioned</Badge>
+                )}
                 <Badge variant={importResult.failed ? 'danger' : 'info'}>
                   {importResult.failed} failed
                 </Badge>
@@ -932,7 +936,7 @@ export default function Applications() {
                       disabled={importing}
                       onChange={(e) => toggleAcknowledgeRetired(e.target.checked)}
                     />{' '}
-                    APMS has retired these applications
+                    {importPlan.refusal.overrideLabel || 'Apply anyway'}
                   </label>
                 )}
               </div>
@@ -959,7 +963,7 @@ export default function Applications() {
                     <td>{d.appId || '—'}</td>
                     <td>{d.action === 'RESTORE' ? 'Restore' : 'Decommission'}</td>
                     <td>{d.fileStatus || '—'}</td>
-                    <td>{d.factionStatus || '—'}</td>
+                    <td>{applicationStatusLabel(d.factionStatus) || '—'}</td>
                   </tr>
                 ))}
               </tbody>

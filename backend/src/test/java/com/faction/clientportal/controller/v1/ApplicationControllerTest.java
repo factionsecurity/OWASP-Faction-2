@@ -847,7 +847,7 @@ class ApplicationControllerTest extends TestContainersConfig {
     void importApplications_RefusedByTheHook_Is422UnlessAcknowledged() throws Exception {
         var refusal = new com.faction.clientportal.service.lifecycle.UnmatchedApplications(List.of(), null,
                 new com.faction.clientportal.service.lifecycle.UnmatchedApplications.Refusal(
-                        "Too many would be retired", true, List.of()));
+                        "Too many would be retired", true, List.of(), "Proceed past the retirements"));
         org.mockito.Mockito.when(statusHook.csvUnmatched(org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.eq(false),
@@ -861,7 +861,8 @@ class ApplicationControllerTest extends TestContainersConfig {
                         .file(csv(body)).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.refusal.message").value("Too many would be retired"))
-                .andExpect(jsonPath("$.data.refusal.overridable").value(true));
+                .andExpect(jsonPath("$.data.refusal.overridable").value(true))
+                .andExpect(jsonPath("$.data.refusal.overrideLabel").value("Proceed past the retirements"));
         mockMvc.perform(multipart("/api/v1/applications/import/preview")
                         .file(csv(body)).param("acknowledgeRetired", "true")
                         .header("Authorization", "Bearer " + token))

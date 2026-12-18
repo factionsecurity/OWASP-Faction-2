@@ -62,6 +62,7 @@ import { usePageTitle } from '../context/PageTitleContext';
 import { vulnStatusBadgeVariant } from '../utils/vulnStatus';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { colorFor, statusLabel } from '../utils/workflowLookup';
+import { APPLICATION_STATUS_LABELS } from '../utils/applicationStatus';
 import './Applications.css';
 import './ApplicationEdit.css';
 import { CopyableEmail, CopyAllEmailsButton } from '../components/CopyEmail';
@@ -77,14 +78,7 @@ const COMMON_TECHNOLOGIES = [
   'REST API', 'GraphQL', 'gRPC', 'Apache', 'Nginx', 'Tomcat',
 ];
 
-const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  PRODUCTION: 'Production',
-  DEVELOPMENT: 'Development',
-  STAGING: 'Staging',
-  TESTING: 'Testing',
-  DECOMMISSIONED: 'Decommissioned',
-  PLANNED: 'Planned',
-};
+const STATUS_LABELS = APPLICATION_STATUS_LABELS;
 
 const STATUS_BADGE_VARIANTS: Record<ApplicationStatus, 'primary' | 'secondary' | 'success' | 'danger' | 'warning' | 'info'> = {
   PRODUCTION: 'success',

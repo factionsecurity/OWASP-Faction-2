@@ -314,6 +314,8 @@ export interface ApplicationImportResult {
   created: number;
   updated: number;
   failed: number;
+  /** Existing applications no row matched that an extension retired. */
+  retired?: number;
   createdOrganizations: string[];
   /** Rendered as "Organization / Division". */
   createdSubOrganizations: string[];
@@ -346,6 +348,8 @@ export interface ApplicationImportRefusal {
   message: string;
   /** True when an authorized uploader can proceed by acknowledging the applications. */
   overridable: boolean;
+  /** The text of that acknowledgement, supplied by the extension; a generic one is used when absent. */
+  overrideLabel?: string | null;
   applications: { applicationId?: string; name: string; appId?: string; organization?: string }[];
 }
 

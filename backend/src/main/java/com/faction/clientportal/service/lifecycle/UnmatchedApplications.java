@@ -18,8 +18,12 @@ public record UnmatchedApplications(List<Entry> decommission, String note, Refus
     public record Entry(String applicationId, String fileStatus, String hint) {
     }
 
-    /** Why the sync may not run, and the applications concerned. */
-    public record Refusal(String message, boolean overridable, List<Listed> applications) {
+    /**
+     * Why the sync may not run, and the applications concerned. When {@code overridable}, an
+     * authorized uploader may proceed by acknowledging the applications; {@code overrideLabel} is
+     * the text of that acknowledgement (may be null, and the UI then uses a generic one).
+     */
+    public record Refusal(String message, boolean overridable, List<Listed> applications, String overrideLabel) {
     }
 
     public record Listed(String applicationId, String name, String appId, String organization) {

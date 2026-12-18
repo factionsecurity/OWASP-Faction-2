@@ -29,6 +29,12 @@ public class ApplicationImportResultDto {
     private int updated;
     private int failed;
 
+    /**
+     * Existing applications no row matched that an extension retired; counted apart from
+     * {@code updated}, which counts rows. A retirement that fails counts in {@code failed}.
+     */
+    private int retired;
+
     /** Rows that matched nothing and the format refused to create an application for. */
     private int skipped;
 
