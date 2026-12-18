@@ -32,7 +32,11 @@ public abstract class TestContainersConfig {
         postgresqlContainer = new PostgreSQLContainer<>(timescaleImage)
             .withUsername("admin")
             .withPassword("admin123")
-            .withDatabaseName("testdb");
+            .withDatabaseName("testdb")
+            // Each cached Spring context holds its own Hikari pool; the default
+            // max_connections=100 is exhausted once enough contexts are cached.
+            // withCommand replaces the image default (which has -c fsync=off), so repeat it.
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=500");
         postgresqlContainer.start();
 
         minioContainer = new MinIOContainer(minioImage);
@@ -45,6 +49,8 @@ public abstract class TestContainersConfig {
         registry.add("spring.datasource.username", postgresqlContainer::getUsername);
         registry.add("spring.datasource.password", postgresqlContainer::getPassword);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
+        // Smaller pools so many cached contexts fit within max_connections.
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "5");
     }
 
     @DynamicPropertySource

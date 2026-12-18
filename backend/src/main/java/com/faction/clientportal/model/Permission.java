@@ -33,6 +33,7 @@ public enum Permission {
     APPLICATIONS_CREATE_ALL("applications:create:all", "Create applications", PermissionResource.APPLICATIONS),
     APPLICATIONS_EDIT_ALL("applications:edit:all", "Edit all applications", PermissionResource.APPLICATIONS),
     APPLICATIONS_DELETE_ALL("applications:delete:all", "Delete applications", PermissionResource.APPLICATIONS),
+    APPLICATIONS_DECOMMISSION("applications:decommission", "Decommission applications", PermissionResource.APPLICATIONS),
 
     // Assessment Permissions
     ASSESSMENTS_READ_TEAM("assessments:read:team", "Read team assessments", PermissionResource.ASSESSMENTS),

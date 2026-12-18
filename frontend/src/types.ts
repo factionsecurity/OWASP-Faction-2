@@ -324,6 +324,30 @@ export interface ApplicationImportResult {
   warnings: { line: number; identifier?: string; message: string }[];
   /** The alternate layout the file was detected as; absent for the standard template. */
   format?: string;
+  /** Rows left alone, e.g. a status change the uploader may not make. */
+  skipped?: number;
+}
+
+/** One status change an upload would make that the uploader must confirm. */
+export interface ApplicationImportDecommission {
+  /** Empty for an application the file would create. */
+  applicationId?: string;
+  name: string;
+  appId?: string;
+  fileStatus?: string;
+  factionStatus?: string;
+  action: 'DECOMMISSION' | 'RESTORE';
+}
+
+/** The dry run of an application CSV sync. */
+export interface ApplicationImportPlan {
+  toCreate: number;
+  toUpdate: number;
+  skipped: number;
+  errors: { line: number; identifier?: string; message: string }[];
+  decommissions: ApplicationImportDecommission[];
+  /** Handed back to the import so it can tell the plan changed since the preview. */
+  fingerprint: string;
 }
 
 /** One row of an assessment CSV import dry run. */
@@ -2729,6 +2753,13 @@ export interface RoleAssumptionLog {
 }
 
 /** Props for extra sections an edition can add below an application's URLs. Saves through its own endpoint. */
+export interface ApplicationLifecycleBannerProps {
+  applicationId: string;
+}
+
+/** Asks the user to confirm a status change; resolves false to cancel the save. */
+export type StatusChangeConfirm = (args: { applicationId?: string; from?: ApplicationStatus; to: ApplicationStatus }) => Promise<boolean>;
+
 export interface ApplicationExtraSectionsProps {
   applicationId: string;
   canEdit: boolean;

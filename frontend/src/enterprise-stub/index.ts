@@ -11,7 +11,7 @@
  * inconsistent version of that screen. Returning null keeps one upgrade experience.
  */
 import { forwardRef } from 'react';
-import type { AiConfigExtraSectionsProps, ApplicationExtraSectionsProps, AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, DelegatedAiActionProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
+import type { AiConfigExtraSectionsProps, ApplicationExtraSectionsProps, ApplicationLifecycleBannerProps, StatusChangeConfirm, AssessmentPrefillActionProps, AssessorTimelineProps, AvailabilityProfileCardProps, DelegatedAiActionProps, UserFieldValuesSectionHandle, UserFieldValuesSectionProps } from '../types';
 
 const Unavailable = () => null;
 
@@ -44,3 +44,9 @@ export type { ApplicationExtraSectionsProps };
 /** Extra sections on the AI configuration page, after Web Search; empty here. */
 export const AiConfigExtraSections: (props: AiConfigExtraSectionsProps) => null = () => null;
 export type { AiConfigExtraSectionsProps };
+/** Banner on an application or assessment page saying the application is decommissioned; none here. */
+export const ApplicationLifecycleBanner: (props: ApplicationLifecycleBannerProps) => null = () => null;
+/** Admin setting for deleting decommissioned applications; none here. */
+export const ApplicationLifecycleSettings = Unavailable;
+/** Confirmation before an application's status changes; this edition has no lifecycle rules, so always yes. */
+export const useStatusChangeConfirm = (): StatusChangeConfirm => async () => true;
