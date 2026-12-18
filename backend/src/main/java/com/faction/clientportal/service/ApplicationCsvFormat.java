@@ -5,6 +5,7 @@ import com.faction.clientportal.model.UserDefinedField;
 import com.faction.clientportal.dto.ApplicationImportResultDto;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * A CSV layout the application sync accepts besides its own template — typically another system's
@@ -100,6 +101,14 @@ public interface ApplicationCsvFormat {
      */
     default boolean mayCreate(RowValues row) {
         return true;
+    }
+
+    /**
+     * Custom-field variable names a blank cell clears instead of leaving unchanged. Other fields keep the
+     * sync's usual rule: an empty cell leaves the stored value alone. Default: none.
+     */
+    default Set<String> clearedWhenBlank() {
+        return Set.of();
     }
 
     /** The row's status as the file wrote it, shown in the preview and in a skipped-row message. */

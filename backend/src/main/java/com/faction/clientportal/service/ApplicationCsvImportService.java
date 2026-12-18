@@ -862,19 +862,27 @@ public class ApplicationCsvImportService {
     }
 
     /**
-     * Custom field columns: each non-empty cell sets that field. A dropdown value must be one of
+     * Custom field columns: each non-empty cell sets that field; an empty one leaves it alone, unless the
+     * format lists the field in {@link ApplicationCsvFormat#clearedWhenBlank()}, which removes the value. A dropdown value must be one of
      * the field's options — matched ignoring case and stored as the option is spelled — so a typo
      * fails the row instead of saving a value the edit form can't show. An open dropdown instead
      * stores the title-cased value and records it as a pending option for {@link #applyRow}.
      */
     private void applyCustomFields(List<String> row, Sheet sheet, Application application,
                                    List<PendingOption> pendingOptions) {
+        Set<String> clearedWhenBlank = sheet.format() == null ? Set.of() : sheet.format().clearedWhenBlank().stream()
+                .map(v -> v.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
         for (Map.Entry<String, UserDefinedField> column : sheet.fieldColumns().entrySet()) {
             String raw = value(row, sheet.columns(), column.getKey());
+            UserDefinedField field = column.getValue();
             if (raw.isEmpty()) {
+                // A format may say a blank cell means "no value" for some fields; others are left alone.
+                if (field.getVariableName() != null && application.getFieldValues() != null
+                        && clearedWhenBlank.contains(field.getVariableName().toLowerCase(Locale.ROOT))) {
+                    application.getFieldValues().remove(field.getId());
+                }
                 continue;
             }
-            UserDefinedField field = column.getValue();
             String value = raw;
             if (field.getFieldType() == FieldType.DROPDOWN) {
                 List<String> options = field.getDropdownOptions() == null ? List.of() : field.getDropdownOptions();

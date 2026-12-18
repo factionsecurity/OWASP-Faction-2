@@ -1016,6 +1016,45 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         };
     }
 
+    @Test
+    void blankCellClearsOnlyDeclaredFields() throws IOException {
+        // "cleared" is declared: a blank cell removes it. "kept" is not: a blank cell leaves it alone.
+        ApplicationCsvFormat format = new ApplicationCsvFormat() {
+            @Override public String name() { return "Clearing export"; }
+            @Override public boolean recognizes(List<String> header) { return header.contains("Clear_Name"); }
+            @Override public List<UserDefinedField> customFields() {
+                return List.of(
+                        UserDefinedField.builder().variableName("cleared").displayName("Cleared")
+                                .fieldType(FieldType.STRING).build(),
+                        UserDefinedField.builder().variableName("kept").displayName("Kept")
+                                .fieldType(FieldType.STRING).build());
+            }
+            @Override public java.util.Set<String> clearedWhenBlank() { return java.util.Set.of("cleared"); }
+            @Override public List<List<String>> toTemplate(List<List<String>> rows) {
+                List<List<String>> out = new ArrayList<>();
+                out.add(List.of("name", FIELD_COLUMN_PREFIX + "cleared", FIELD_COLUMN_PREFIX + "kept"));
+                for (List<String> row : rows.subList(1, rows.size())) {
+                    out.add(List.of(row.get(0), row.size() > 1 ? row.get(1) : "", row.size() > 2 ? row.get(2) : ""));
+                }
+                return out;
+            }
+        };
+        ApplicationCsvImportService clearing = with(format, null);
+        clearing.importCsv(file("Clear_Name,Clear_A,Clear_B\nPayroll,Draft,Gold\n"), "admin", null, null);
+        java.util.Map<String, String> ids = new java.util.HashMap<>();
+        entityFieldConfigService.getFieldDefinitions(FieldScope.APPLICATION)
+                .forEach(f -> ids.put(f.getVariableName(), f.getId()));
+        assertThat(applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow().getFieldValues())
+                .containsEntry(ids.get("cleared"), "Draft").containsEntry(ids.get("kept"), "Gold");
+
+        var result = clearing.importCsv(file("Clear_Name,Clear_A,Clear_B\nPayroll,  ,\n"), "admin", null, null);
+
+        assertThat(result.getErrors()).isEmpty();
+        Application app = applicationRepository.findByNameIgnoreCase("Payroll").orElseThrow();
+        assertThat(app.getFieldValues()).doesNotContainKey(ids.get("cleared"));
+        assertThat(app.getFieldValues()).containsEntry(ids.get("kept"), "Gold");
+    }
+
     private ApplicationCsvImportService with(ApplicationCsvFormat format, ApplicationStatusHook hook) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         if (format != null) beans.addBean("format", format);
