@@ -922,7 +922,8 @@ export default function Applications() {
                 {importPlan.refusal.applications.length > 0 && (
                   <>
                     <div className="app-import-plan-count">{countLabel(importPlan.refusal.applications.length)}</div>
-                    <div className="app-import-plan-wrap">
+                    <div className="app-import-plan-wrap" tabIndex={0} role="region"
+                         aria-label="Applications named by the refusal">
                       <table className="app-import-plan-table">
                         <thead>
                           <tr><th>Name</th><th>App ID</th><th>Organization</th></tr>
@@ -964,7 +965,8 @@ export default function Applications() {
             {importPlan.decommissions.length > 0 && (
               <>
                 <div className="app-import-plan-count">{countLabel(importPlan.decommissions.length)}</div>
-                <div className="app-import-plan-wrap">
+                <div className="app-import-plan-wrap" tabIndex={0} role="region"
+                     aria-label="Status changes to confirm">
                   <table className="app-import-plan-table">
                     <thead>
                       <tr><th>Name</th><th>App ID</th><th>Action</th><th>Status in file</th><th>Status in Faction</th></tr>
