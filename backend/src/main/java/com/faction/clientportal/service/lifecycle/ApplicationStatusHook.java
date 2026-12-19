@@ -72,8 +72,9 @@ public interface ApplicationStatusHook {
     }
 
     /**
-     * Just before a CSV row saves an existing application, inside the row's transaction, after the
-     * row's values and any status change are applied. Default: do nothing.
+     * Just before a CSV row saves an existing application, inside the row's transaction: after the
+     * row's values and any {@code status}-column change are applied, and before the format's retire
+     * or restore rule runs ({@link #csvDecommission} / {@link #csvRestore}). Default: do nothing.
      */
     default void csvBeforeSave(Application application, Authentication authentication) {}
 
