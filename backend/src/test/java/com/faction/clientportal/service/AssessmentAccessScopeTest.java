@@ -32,6 +32,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -64,6 +65,7 @@ class AssessmentAccessScopeTest extends TestContainersConfig {
     @Autowired private ReportTemplateRepository reportTemplateRepository;
     @Autowired private AssessmentTypeRepository assessmentTypeRepository;
     @Autowired private AssessmentWorkflowRepository workflowRepository;
+    @Autowired private DefaultReportTemplateService defaultReportTemplateService;
 
     private static final Pageable PAGE = PageRequest.of(0, 50);
 
@@ -455,9 +457,18 @@ class AssessmentAccessScopeTest extends TestContainersConfig {
         UpdateAssessmentRequest request = new UpdateAssessmentRequest();
         request.setAssessmentTypeId(mobileTypeId);
 
-        assertThatThrownBy(() -> assessmentService.updateAssessment(aliceOnly, request, "system"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("No report template is available");
+        // "No installable default" has to be true here whatever configuration the suite runs with:
+        // with a reachable default-template URL the service would download and install one, and the
+        // update would succeed. Blank the URL for this call and put it back for the shared context.
+        Object configuredUrl = ReflectionTestUtils.getField(defaultReportTemplateService, "templateUrl");
+        ReflectionTestUtils.setField(defaultReportTemplateService, "templateUrl", "");
+        try {
+            assertThatThrownBy(() -> assessmentService.updateAssessment(aliceOnly, request, "system"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("No report template is available");
+        } finally {
+            ReflectionTestUtils.setField(defaultReportTemplateService, "templateUrl", configuredUrl);
+        }
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────
