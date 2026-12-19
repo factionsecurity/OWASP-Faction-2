@@ -55,6 +55,9 @@ const COMMON_TECHNOLOGIES = [
 
 type ApplicationsTab = string;
 
+/** "1 application" / "12 applications", above a list in the upload preview. */
+const countLabel = (n: number) => `${n} application${n === 1 ? '' : 's'}`;
+
 export default function Applications() {
   const { organizationPlural, organizationSingular, subOrganizationPlural } = useTerminology();
   const navigate = useNavigate();
@@ -904,29 +907,36 @@ export default function Applications() {
         title="Confirm status changes"
         confirmText={importPlan?.decommissions.every((d) => d.action === 'RESTORE') ? 'Sync' : 'Sync and decommission'}
         variant="warning"
+        size="xl"
+        contentAlign="start"
         isLoading={importing}
         confirmDisabled={!!importPlan?.refusal}
         message={importPlan && (
-          <div>
+          <div className="app-import-plan">
             {importPlan.note && <p>{importPlan.note}</p>}
             {importPlan.refusal && (
               <div className="app-import-refusal">
                 <p className="error-message">{importPlan.refusal.message}</p>
                 {importPlan.refusal.applications.length > 0 && (
-                  <table className="app-import-errors">
-                    <thead>
-                      <tr><th>Name</th><th>App ID</th><th>Organization</th></tr>
-                    </thead>
-                    <tbody>
-                      {importPlan.refusal.applications.map((a, i) => (
-                        <tr key={`${i}-${a.applicationId || a.appId || a.name}`}>
-                          <td>{a.name}</td>
-                          <td>{a.appId || '—'}</td>
-                          <td>{a.organization || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <>
+                    <div className="app-import-plan-count">{countLabel(importPlan.refusal.applications.length)}</div>
+                    <div className="app-import-plan-wrap">
+                      <table className="app-import-plan-table">
+                        <thead>
+                          <tr><th>Name</th><th>App ID</th><th>Organization</th></tr>
+                        </thead>
+                        <tbody>
+                          {importPlan.refusal.applications.map((a, i) => (
+                            <tr key={`${i}-${a.applicationId || a.appId || a.name}`}>
+                              <td className="app-import-plan-name">{a.name}</td>
+                              <td className="app-import-plan-nowrap">{a.appId || '—'}</td>
+                              <td>{a.organization || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
                 {importPlan.refusal.overridable && (
                   <label>
@@ -949,25 +959,30 @@ export default function Applications() {
               </p>
             )}
             {importPlan.decommissions.length > 0 && (
-            <table className="app-import-errors">
-              <thead>
-                <tr><th>Name</th><th>App ID</th><th>Action</th><th>Status in file</th><th>Status in Faction</th></tr>
-              </thead>
-              <tbody>
-                {importPlan.decommissions.map((d, i) => (
-                  <tr key={`${i}-${d.applicationId || d.appId || d.name}-${d.action}`}>
-                    <td>
-                      {d.name}
-                      {d.hint && <div className="text-muted text-sm">{d.hint}</div>}
-                    </td>
-                    <td>{d.appId || '—'}</td>
-                    <td>{d.action === 'RESTORE' ? 'Restore' : 'Decommission'}</td>
-                    <td>{d.fileStatus || '—'}</td>
-                    <td>{applicationStatusLabel(d.factionStatus) || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              <>
+                <div className="app-import-plan-count">{countLabel(importPlan.decommissions.length)}</div>
+                <div className="app-import-plan-wrap">
+                  <table className="app-import-plan-table">
+                    <thead>
+                      <tr><th>Name</th><th>App ID</th><th>Action</th><th>Status in file</th><th>Status in Faction</th></tr>
+                    </thead>
+                    <tbody>
+                      {importPlan.decommissions.map((d, i) => (
+                        <tr key={`${i}-${d.applicationId || d.appId || d.name}-${d.action}`}>
+                          <td className="app-import-plan-name">
+                            {d.name}
+                            {d.hint && <div className="text-muted text-sm">{d.hint}</div>}
+                          </td>
+                          <td className="app-import-plan-nowrap">{d.appId || '—'}</td>
+                          <td className="app-import-plan-nowrap">{d.action === 'RESTORE' ? 'Restore' : 'Decommission'}</td>
+                          <td>{d.fileStatus || '—'}</td>
+                          <td>{applicationStatusLabel(d.factionStatus) || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         )}

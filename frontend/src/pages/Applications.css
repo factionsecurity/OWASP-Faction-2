@@ -522,3 +522,61 @@
   color: var(--text-muted);
   font-weight: 600;
 }
+
+/* The upload preview: wide tables that scroll on their own (sticky header), so a long list never
+   pushes the dialog's buttons off screen; narrow screens scroll sideways inside the wrapper. */
+.app-import-plan p {
+  margin: 0 0 0.75rem;
+}
+
+.app-import-plan-count {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.app-import-plan-wrap {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 6px);
+  margin-bottom: 0.75rem;
+}
+
+.app-import-plan-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.app-import-plan-table th,
+.app-import-plan-table td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: top;
+}
+
+.app-import-plan-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--secondary-bg);
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app-import-plan-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.app-import-plan-name {
+  width: 40%;
+  overflow-wrap: anywhere;
+}
+
+.app-import-plan-nowrap {
+  white-space: nowrap;
+}
