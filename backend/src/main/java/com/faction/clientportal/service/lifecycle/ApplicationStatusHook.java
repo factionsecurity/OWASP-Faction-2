@@ -45,12 +45,37 @@ public interface ApplicationStatusHook {
     }
 
     /**
-     * False: the CSV format's lifecycle rules (retire / restore) do not apply to this existing
-     * application, so its row is a plain update; its fields still update. Default: they apply.
+     * False: the CSV format's retire rule does not apply to this existing application, so a row that
+     * would retire it is a plain update; its fields still update. Also the default of
+     * {@link #csvMayRestore}. Default: it applies.
      */
     default boolean csvRulesApply(Application application) {
         return true;
     }
+
+    /**
+     * False: the CSV format's restore rule does not apply to this existing application, so a row that
+     * would restore it is a plain update; its fields still update. Default: {@link #csvRulesApply}.
+     */
+    default boolean csvMayRestore(Application application) {
+        return csvRulesApply(application);
+    }
+
+    /**
+     * Whether a CSV row may update this existing application although it is read-only (see
+     * {@code ApplicationLockCheck}). True: the row is applied instead of skipped, and
+     * {@link #csvBeforeSave} runs before its save so the hook can let that one write through; the
+     * application stays read-only to everything else. Default: no, such rows are skipped.
+     */
+    default boolean csvUpdatesLocked(Application application) {
+        return false;
+    }
+
+    /**
+     * Just before a CSV row saves an existing application, inside the row's transaction, after the
+     * row's values and any status change are applied. Default: do nothing.
+     */
+    default void csvBeforeSave(Application application, Authentication authentication) {}
 
     /**
      * After every row is matched: which existing applications no row matched should be retired, or

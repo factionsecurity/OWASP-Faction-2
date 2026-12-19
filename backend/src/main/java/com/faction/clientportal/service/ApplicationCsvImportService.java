@@ -97,13 +97,19 @@ public class ApplicationCsvImportService {
     }
 
     /**
-     * Whether a row must leave this existing application alone: it is read-only, and the row is
+     * Whether a row must leave this existing application alone: it is read-only, the status hook does
+     * not let the import update it ({@link ApplicationStatusHook#csvUpdatesLocked}), and the row is
      * neither a restore nor a status change away from {@link ApplicationStatus#DECOMMISSIONED} (the
-     * only writes a read-only application takes from a sync). Such a row is skipped with a warning.
+     * only writes a read-only application otherwise takes from a sync). Such a row is skipped with a
+     * warning.
      */
     private boolean leftAlone(Application existing, Lifecycle lifecycle) {
         ApplicationLockCheck check = lockCheck == null ? null : lockCheck.getIfAvailable();
         if (check == null || existing.getId() == null || !check.isLocked(existing.getId())) {
+            return false;
+        }
+        ApplicationStatusHook hook = hook();
+        if (hook != null && hook.csvUpdatesLocked(existing)) {
             return false;
         }
         boolean restores = lifecycle.kind() == Kind.RESTORE;
@@ -526,13 +532,14 @@ public class ApplicationCsvImportService {
     private Lifecycle lifecycle(Application existing, List<String> row, Map<String, Integer> columns,
                                 ApplicationCsvFormat format) {
         ApplicationStatusHook hook = hook();
-        boolean rulesApply = hook == null || hook.csvRulesApply(existing);
-        if (format != null && format.hasLifecycleRules() && rulesApply) {
+        if (format != null && format.hasLifecycleRules()) {
             ApplicationCsvFormat.RowValues values = column -> value(row, columns, column);
             if (format.decommissions(values)) {
-                return new Lifecycle(Kind.DECOMMISSION, null, format.statusLabel(values));
-            }
-            if (existing.getStatus() == ApplicationStatus.DECOMMISSIONED) {
+                if (hook == null || hook.csvRulesApply(existing)) {
+                    return new Lifecycle(Kind.DECOMMISSION, null, format.statusLabel(values));
+                }
+            } else if (existing.getStatus() == ApplicationStatus.DECOMMISSIONED
+                    && (hook == null || hook.csvMayRestore(existing))) {
                 return new Lifecycle(Kind.RESTORE, null, format.statusLabel(values));
             }
         }
@@ -691,6 +698,9 @@ public class ApplicationCsvImportService {
             }
             // Before the save, like the status hook: a hook that keeps the application read-only
             // must decide first whether this row may write to it.
+            if (hook != null && !creating) {
+                hook.csvBeforeSave(target, authentication);
+            }
             if (hook != null && lifecycle.kind() == Kind.DECOMMISSION) {
                 hook.csvDecommission(target, authentication);
             } else if (hook != null && lifecycle.kind() == Kind.RESTORE) {

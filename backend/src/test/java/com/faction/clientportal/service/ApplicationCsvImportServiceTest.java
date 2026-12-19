@@ -1556,6 +1556,7 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         final List<UnmatchedCall> unmatchedCalls = new ArrayList<>();
         Function<UnmatchedCall, UnmatchedApplications> unmatched = call -> UnmatchedApplications.NONE;
         Predicate<Application> rulesApply = application -> true;
+        Predicate<Application> mayRestore = null;
         final List<String> applied = new ArrayList<>();
 
         @Override public UnmatchedApplications csvUnmatched(String formatName, Set<String> matchedApplicationIds,
@@ -1572,6 +1573,10 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         }
         @Override public boolean csvRulesApply(Application application) {
             return rulesApply.test(application);
+        }
+        @Override public boolean csvMayRestore(Application application) {
+            return mayRestore == null ? csvRulesApply(application) // the interface default
+                    : mayRestore.test(application);
         }
         @Override public void csvApplied(Application application, String formatName) {
             applied.add(application.getName() + ":" + formatName + ":" + (application.getId() != null));
@@ -1773,6 +1778,84 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
         Application exempt = applicationRepository.findByName("Exempt").orElseThrow();
         assertThat(exempt.getRegion()).isEqualTo("retired");
         assertThat(exempt.getStatus()).isEqualTo(ApplicationStatus.TESTING);
+    }
+
+    @Test
+    void csvMayRestoreLetsTheRestoreRuleApplyWhenTheRetireRuleDoesNot() throws IOException {
+        app("Held", ApplicationStatus.DECOMMISSIONED);
+        app("Live", ApplicationStatus.PRODUCTION);
+        var hook = new SweepHook();
+        hook.confirm = false;
+        hook.rulesApply = application -> false;
+        hook.mayRestore = application -> true;
+        var svc = with(rulesFormat(), hook);
+
+        svc.importCsv(file("Rules_Name,Region\nHeld,EMEA\nLive,retired\n"), "admin", auth("super_admin"), null, false);
+
+        // Restored by the rule; never retired by it, the row is a plain update.
+        assertThat(hook.calls).contains("restore:Held").doesNotContain("decommission:Live");
+        assertThat(applicationRepository.findByName("Live").orElseThrow().getRegion()).isEqualTo("retired");
+    }
+
+    @Test
+    void csvMayRestoreDefaultsToCsvRulesApply() throws IOException {
+        app("Held", ApplicationStatus.DECOMMISSIONED);
+        // Overrides only csvRulesApply, so csvMayRestore is the interface's default.
+        var hook = new RecordingHook() {
+            @Override public boolean csvRulesApply(Application application) {
+                return false;
+            }
+        };
+        hook.confirm = false;
+        var svc = with(rulesFormat(), hook);
+
+        svc.importCsv(file("Rules_Name,Region\nHeld,EMEA\n"), "admin", auth("super_admin"), null, false);
+
+        assertThat(hook.calls).doesNotContain("restore:Held");
+    }
+
+    /** A hook that lets the import update a locked application and records the save it is told about. */
+    private static class LockedUpdateHook extends RecordingHook {
+        boolean updatesLocked = true;
+        @Override public boolean csvUpdatesLocked(Application application) {
+            return updatesLocked;
+        }
+        @Override public void csvBeforeSave(Application application, Authentication authentication) {
+            calls.add("beforeSave:" + application.getName() + ":" + application.getDescription());
+        }
+    }
+
+    @Test
+    void csvUpdatesLockedAppliesTheRowToAReadOnlyApplication() throws IOException {
+        Application locked = app("Locked", ApplicationStatus.DECOMMISSIONED);
+        var hook = new LockedUpdateHook();
+        hook.confirm = false;
+        var svc = with(null, hook);
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("lock", (com.faction.clientportal.service.lifecycle.ApplicationLockCheck)
+                id -> id.equals(locked.getId()));
+        svc.setLockCheck(beans.getBeanProvider(com.faction.clientportal.service.lifecycle.ApplicationLockCheck.class));
+        String csv = "name,description\nLocked,changed\n";
+
+        var plan = svc.preview(file(csv));
+        assertThat(plan.getSkipped()).isZero();
+        assertThat(plan.getToUpdate()).isEqualTo(1);
+
+        var result = svc.importCsv(file(csv), "admin", auth("super_admin"), plan.getFingerprint());
+        assertThat(result.getUpdated()).isEqualTo(1);
+        assertThat(result.getWarnings()).isEmpty();
+        // Told before the save, with the row's values applied.
+        assertThat(hook.calls).containsExactly("beforeSave:Locked:changed");
+        Application stored = applicationRepository.findById(locked.getId()).orElseThrow();
+        assertThat(stored.getDescription()).isEqualTo("changed");
+        assertThat(stored.getStatus()).isEqualTo(ApplicationStatus.DECOMMISSIONED);
+
+        // Without it, the row is skipped as before.
+        hook.updatesLocked = false;
+        hook.calls.clear();
+        var skipped = svc.importCsv(file("name,description\nLocked,again\n"), "admin", auth("super_admin"), null);
+        assertThat(skipped.getSkipped()).isEqualTo(1);
+        assertThat(hook.calls).isEmpty();
     }
 
     @Test
