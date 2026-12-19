@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
-import { Eye, Trash2, Plus, Network, X, ShieldCheck, ShieldAlert, Upload, Download } from 'lucide-react';
+import { Eye, Trash2, Plus, Network, X, ShieldCheck, ShieldAlert, Upload, Download, AlertTriangle } from 'lucide-react';
 import ApplicationsAssessmentsTab from './ApplicationsAssessmentsTab';
 import VulnerabilitiesView from './VulnerabilitiesView';
 import VulnSummaryPanel from '../components/VulnSummaryPanel';
@@ -913,10 +913,12 @@ export default function Applications() {
         confirmDisabled={!!importPlan?.refusal}
         message={importPlan && (
           <div className="app-import-plan">
-            {importPlan.note && <p>{importPlan.note}</p>}
             {importPlan.refusal && (
               <div className="app-import-refusal">
-                <p className="error-message">{importPlan.refusal.message}</p>
+                <div className="app-import-refusal-alert" role="alert">
+                  <AlertTriangle size={20} className="app-import-refusal-icon" aria-hidden="true" />
+                  <div>{importPlan.refusal.message}</div>
+                </div>
                 {importPlan.refusal.applications.length > 0 && (
                   <>
                     <div className="app-import-plan-count">{countLabel(importPlan.refusal.applications.length)}</div>
@@ -939,7 +941,7 @@ export default function Applications() {
                   </>
                 )}
                 {importPlan.refusal.overridable && (
-                  <label>
+                  <label className="app-import-refusal-override">
                     <input
                       type="checkbox"
                       checked={acknowledgeRetired}
@@ -951,6 +953,7 @@ export default function Applications() {
                 )}
               </div>
             )}
+            {importPlan.note && <p>{importPlan.note}</p>}
             {importPlan.decommissions.length > 0 && (
               <p>
                 {importPlan.decommissions.some((d) => d.action === 'DECOMMISSION')
