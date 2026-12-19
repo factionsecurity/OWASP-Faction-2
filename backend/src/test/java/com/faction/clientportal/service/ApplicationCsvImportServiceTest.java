@@ -1552,7 +1552,7 @@ class ApplicationCsvImportServiceTest extends TestContainersConfig {
                                  boolean rowErrors, boolean acknowledgeRetired, Authentication authentication) {}
 
     /** A {@link RecordingHook} that also answers {@code csvUnmatched} and records the revision-2 calls. */
-    private class SweepHook extends RecordingHook {
+    private static class SweepHook extends RecordingHook {
         final List<UnmatchedCall> unmatchedCalls = new ArrayList<>();
         Function<UnmatchedCall, UnmatchedApplications> unmatched = call -> UnmatchedApplications.NONE;
         Predicate<Application> rulesApply = application -> true;
