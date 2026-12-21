@@ -2886,6 +2886,13 @@ export interface VulnDrilldownFilters {
  * (severity has an SLA in the finding's own workflow). Both maps are keyed by severity enum name,
  * ordered CRITICAL → INFORMATIONAL, and omit severities with a count of 0.
  */
+/** What the Organizational Dashboard shows and how it tracks exceptions; edited under Assessment Config. */
+export interface OrganizationDashboardConfig {
+  showExceptions: boolean;
+  showPlannedRemediation: boolean;
+  exceptionsTrackedAsOpen: boolean;
+}
+
 export interface OrganizationDashboard {
   total: number;
   open: number;

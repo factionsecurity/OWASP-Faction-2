@@ -26,6 +26,8 @@ import { usePermissions } from '../utils/permissions';
 import Page from '../components/Page';
 import ApplicationIdConfig from './ApplicationIdConfig';
 import VulnerabilityIdConfig from './VulnerabilityIdConfig';
+import OrganizationDashboardConfig from './OrganizationDashboardConfig';
+import { useTerminology } from '../context/TerminologyContext';
 import SeverityNamesConfig from './SeverityNamesConfig';
 import SurveyConfig from './SurveyConfig';
 import Campaigns from './Campaigns';
@@ -105,6 +107,11 @@ export default function AssessmentConfig() {
 
   // ── Tabs ────────────────────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<string>('types');
+  // Same naming rule as the Organizational Dashboard's page title.
+  const { organizationSingular } = useTerminology();
+  const orgWord = organizationSingular.trim();
+  const dashboardTabLabel = !orgWord || orgWord.toLowerCase() === 'organization'
+    ? 'Organizational Dashboard' : `${orgWord} Dashboard`;
   const extraTabs = useAssessmentConfigExtraTabs();
   // The Workflows tab mounts on its first visit and is only hidden afterwards, so unsaved workflow
   // edits survive a look at another tab.
@@ -785,6 +792,14 @@ export default function AssessmentConfig() {
             Vulnerability IDs
           </button>
         )}
+        {permissions.canManageApplicationIdConfig && (
+          <button
+            className={`config-tab-btn${activeTab === 'organizationDashboard' ? ' active' : ''}`}
+            onClick={() => setActiveTab('organizationDashboard')}
+          >
+            {dashboardTabLabel}
+          </button>
+        )}
         {/* Same reasoning: the terminology endpoint writes as super_admin only. */}
         {permissions.canManageSeverityNames && (
           <button
@@ -807,6 +822,7 @@ export default function AssessmentConfig() {
 
       {activeTab === 'applicationIds' && <ApplicationIdConfig embedded />}
       {activeTab === 'vulnerabilityIds' && <VulnerabilityIdConfig embedded />}
+      {activeTab === 'organizationDashboard' && <OrganizationDashboardConfig />}
       {activeTab === 'severityNames' && <SeverityNamesConfig embedded />}
       {extraTabs.find((t) => t.key === activeTab)?.render()}
 
