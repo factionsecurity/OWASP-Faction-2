@@ -56,10 +56,12 @@ class OrganizationDashboardTest extends TestContainersConfig {
     @Autowired private UserRepository userRepository;
     @Autowired private ApplicationRepository applicationRepository;
     @Autowired private VulnerabilityRepository vulnerabilityRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     private TrackingFixture fixture;
     private Seeded org1;
     private String org2Id;
+    private String fixtureOrg2Assessment;
     private String allReader;
 
     /** The whole DTO for organization 1, as the brief fixes it. */
@@ -82,7 +84,7 @@ class OrganizationDashboardTest extends TestContainersConfig {
         fixture = new TrackingFixture(context);
         org1 = fixture.seed();
         org2Id = fixture.organization("Dashboard Org 2").getId();
-        String org2Assessment = fixture.assessment(org2Id, null, org1.workflowAId(), "Org 2 assessment");
+        String org2Assessment = fixtureOrg2Assessment = fixture.assessment(org2Id, null, org1.workflowAId(), "Org 2 assessment");
         fixture.save(fixture.finding(org2Assessment, "org2-high-open", VulnerabilitySeverity.HIGH,
                 "Open", LocalDateTime.now().minusDays(5)));
         allReader = token("all-reader-" + UUID.randomUUID(), Permission.VULNERABILITIES_READ_ALL);
@@ -254,6 +256,42 @@ class OrganizationDashboardTest extends TestContainersConfig {
     void subOrganizationId_narrowsToTheSubOrganizationsApplications() throws Exception {
         assertThat(summary(allReader, "organizationIds", org1.organizationId(),
                 "subOrganizationId", org1.subOrganizationId())).isEqualTo(APP_A);
+    }
+
+    // ── assessment types ────────────────────────────────────────────────────────
+
+    private void retype(String assessmentId, String typeId) {
+        jdbcTemplate.update("UPDATE assessments SET assessment_type_id = ? WHERE id = ?", typeId, assessmentId);
+    }
+
+    @Test
+    void summaryNarrowsByAssessmentType() throws Exception {
+        String org = org1.organizationId();
+        retype(org1.assessmentBId(), "type-b");
+
+        Expected typeB = summary(allReader, "organizationIds", org, "assessmentTypeIds", "type-b");
+        Expected typeA = summary(allReader, "organizationIds", org, "assessmentTypeIds", "type-1");
+        Expected both = summary(allReader, "organizationIds", org, "assessmentTypeIds", "type-1,type-b");
+
+        assertThat(typeB.total()).isEqualTo(1);
+        assertThat(typeA.total()).isEqualTo(ORG1.total() - 1);
+        assertThat(both).isEqualTo(ORG1);
+        assertThat(summary(allReader, "organizationIds", org, "assessmentTypeIds", "no-such-type")).isEqualTo(ZERO);
+        // Combined with an organization filter: organization 2 holds none of type-b.
+        assertThat(summary(allReader, "organizationIds", org2Id, "assessmentTypeIds", "type-b")).isEqualTo(ZERO);
+        assertThat(summary(allReader, "organizationIds", org2Id, "assessmentTypeIds", "type-1").total()).isEqualTo(1);
+        // Each count still equals the list it links to.
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "assessmentTypeIds", "type-b"))
+                .isEqualTo(typeB.total());
+    }
+
+    @Test
+    void assessmentTypeFilterNeverWidensScope() throws Exception {
+        retype(fixtureOrg2Assessment, "org2-only-type");
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(summary(orgUser, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
+        assertThat(summary(orgUser, "organizationIds", org2Id, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
     }
 
     // ── refused ─────────────────────────────────────────────────────────────────

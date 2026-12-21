@@ -27,7 +27,7 @@ public class OrganizationDashboardService {
     private final VulnerabilityScopeResolver scopeResolver;
 
     public OrganizationDashboardDto summary(List<String> organizationIds, String subOrganizationId,
-                                            Authentication authentication) {
+                                            List<String> assessmentTypeIds, Authentication authentication) {
         var es = scopeResolver.effectiveScope(organizationIds, (String) null, authentication);
         if (es.denied()) {
             return OrganizationDashboardDto.empty();
@@ -41,6 +41,7 @@ public class OrganizationDashboardService {
                 .applicationIds(es.appIds())
                 .teamIds(es.teamIds())
                 .assessorId(es.assessorId())
+                .assessmentTypeIds(assessmentTypeIds)
                 // The rows count closed findings themselves; the list's "hide closed" must not apply.
                 .includeClosed(true)
                 .build();

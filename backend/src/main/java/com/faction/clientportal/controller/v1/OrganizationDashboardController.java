@@ -51,15 +51,16 @@ public class OrganizationDashboardController {
                     + "workflow) the caller may read: total, open, closed, exceptions, within / outside SLA, "
                     + "active / expiring / expired exceptions, tracked findings per severity, and the untracked "
                     + "findings left out (`notCounted`, per severity, findings with no severity under `NONE`). Narrowed within the caller's scope by "
-                    + "`organizationIds` (multi-valued) and `subOrganizationId`. Each count equals the total of "
+                    + "`organizationIds` (multi-valued), `subOrganizationId` and `assessmentTypeIds` (multi-valued). Each count equals the total of "
                     + "`GET /vulnerabilities` with the matching `tracked`, `statusGroup`, `slaState`, "
-                    + "`exceptionState` and `severities` filters.")
+                    + "`exceptionState`, `severities` and `assessmentTypeIds` filters.")
     public ResponseEntity<JsonApiResponse<OrganizationDashboardDto>> getSummary(
             @RequestParam(required = false) List<String> organizationIds,
             @RequestParam(required = false) String subOrganizationId,
+            @RequestParam(required = false) List<String> assessmentTypeIds,
             Authentication authentication) {
         return ResponseUtil.success("Organization dashboard retrieved successfully",
-                organizationDashboardService.summary(organizationIds, subOrganizationId, authentication));
+                organizationDashboardService.summary(organizationIds, subOrganizationId, assessmentTypeIds, authentication));
     }
 
     @GetMapping("/config")
