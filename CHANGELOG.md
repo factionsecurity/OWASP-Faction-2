@@ -102,9 +102,14 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   too). A new Organizational Dashboard tab in Assessment Config has three
   switches: show or hide the Exceptions section and tile; show a Planned
   Remediation section and tile (open findings with a planned remediation date,
-  how many are within or outside it, and the percentage outside); and exclude
-  exceptions from SLA tracking, so an exception no longer changes how a finding
-  is counted. With every switch at its default nothing changes.
+  how many are within or outside it, and the percentage outside); and
+  Exceptions override SLA tracking. That last switch is on by default, which
+  keeps how exceptions work today: an exception takes a finding out of the open
+  and SLA counts and extends its due date to the exception's expiry. Turned off,
+  an exception no longer changes how a finding is tracked: the finding still
+  counts as open and within or outside its SLA, still appears in the remediation
+  queue and the approaching and past-due emails, and the exception still shows
+  in the tables. With every switch at its default nothing changes.
 - Every vulnerability gets a unique, permanent Vulnerability ID, such as
   `VID-12`: a prefix plus a running number. A Super Admin sets the prefix on the
   new Vulnerability IDs tab in Assessment Config. The ID is the first column of
