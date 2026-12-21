@@ -294,6 +294,82 @@ class OrganizationDashboardTest extends TestContainersConfig {
         assertThat(summary(orgUser, "organizationIds", org2Id, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
     }
 
+    // ── planned remediation ─────────────────────────────────────────────────────
+
+    /** Saves an open HIGH finding in assessment A and dates it {@code days} from the database's today. */
+    private String plannedFinding(String assessmentId, String name, String status, int days) {
+        String id = fixture.save(fixture.finding(assessmentId, name, VulnerabilitySeverity.HIGH, status,
+                LocalDateTime.now().minusDays(5)));
+        jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + ? WHERE id = ?",
+                days, id);
+        return id;
+    }
+
+    private long[] planned(String body) {
+        return new long[] {number(body, "plannedTotal"), number(body, "plannedWithin"),
+                number(body, "plannedOutside")};
+    }
+
+    private String plannedOrg() {
+        return fixture.organization("Planned Org").getId();
+    }
+
+    @Test
+    void plannedRemediationCounts() throws Exception {
+        String org = plannedOrg();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Planned");
+        plannedFinding(assessment, "planned-tomorrow", "Open", 1);
+        plannedFinding(assessment, "planned-today", "Open", 0);
+        plannedFinding(assessment, "planned-yesterday", "Open", -1);
+
+        assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(3, 2, 1);
+    }
+
+    @Test
+    void plannedCountsLeaveOutClosedExceptedAndUntracked() throws Exception {
+        String org = plannedOrg();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Planned");
+        plannedFinding(assessment, "planned-tomorrow", "Open", 1);
+        plannedFinding(assessment, "planned-yesterday", "Open", -1);
+        plannedFinding(assessment, "planned-closed", "Closed", 1);
+        plannedFinding(assessment, "planned-excepted", "Exception", 1);
+        String untracked = fixture.save(fixture.finding(assessment, "planned-untracked",
+                VulnerabilitySeverity.INFORMATIONAL, "Open", LocalDateTime.now().minusDays(5)));
+        jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + 1 WHERE id = ?",
+                untracked);
+
+        assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(2, 1, 1);
+    }
+
+    @Test
+    void plannedCountsEqualListTotals() throws Exception {
+        String org = plannedOrg();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Planned");
+        plannedFinding(assessment, "planned-tomorrow", "Open", 1);
+        plannedFinding(assessment, "planned-today", "Open", 0);
+        plannedFinding(assessment, "planned-yesterday", "Open", -1);
+        plannedFinding(assessment, "planned-closed", "Closed", 1);
+        plannedFinding(assessment, "planned-excepted", "Exception", -1);
+
+        long[] tiles = planned(summaryBody(allReader, "organizationIds", org));
+
+        assertThat(tiles).containsExactly(3, 2, 1);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "ANY"))
+                .isEqualTo(tiles[0]);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "PLANNED"))
+                .isEqualTo(tiles[1]);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "PAST"))
+                .isEqualTo(tiles[2]);
+    }
+
+    @Test
+    void emptyScopeReturnsZeroPlannedCounts() throws Exception {
+        String orgUser = externalUser(fixture.organization("Empty Planned Org").getId(),
+                Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(planned(summaryBody(orgUser))).containsExactly(0, 0, 0);
+    }
+
     // ── refused ─────────────────────────────────────────────────────────────────
 
     @Test

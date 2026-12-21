@@ -51,6 +51,7 @@ public class OrganizationDashboardService {
     private static OrganizationDashboardDto toDto(List<DashboardRow> rows) {
         long total = 0, open = 0, closed = 0, exceptions = 0, withinSla = 0, outsideSla = 0;
         long exceptionActive = 0, exceptionExpiring = 0, exceptionExpired = 0, notCounted = 0;
+        long plannedTotal = 0, plannedWithin = 0, plannedOutside = 0;
         long untrackedWithoutSeverity = 0;
         VulnerabilitySeverity[] severities = VulnerabilitySeverity.values();
         long[] trackedBySeverity = new long[severities.length];
@@ -73,6 +74,9 @@ public class OrganizationDashboardService {
             exceptionActive += row.exceptionActive();
             exceptionExpiring += row.exceptionExpiring();
             exceptionExpired += row.exceptionExpired();
+            plannedTotal += row.plannedTotal();
+            plannedWithin += row.plannedWithin();
+            plannedOutside += row.plannedOutside();
             if (named) trackedBySeverity[row.severity()] += row.total();
         }
         Map<String, Long> notCountedBySeverity = bySeverity(untrackedBySeverity);
@@ -81,6 +85,7 @@ public class OrganizationDashboardService {
         }
         return new OrganizationDashboardDto(total, open, closed, exceptions, withinSla, outsideSla,
                 exceptionActive, exceptionExpiring, exceptionExpired,
+                plannedTotal, plannedWithin, plannedOutside,
                 bySeverity(trackedBySeverity), notCounted, notCountedBySeverity);
     }
 
