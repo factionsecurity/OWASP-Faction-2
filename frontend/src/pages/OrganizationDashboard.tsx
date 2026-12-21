@@ -128,9 +128,13 @@ function DateField({ label, value, min, max, onCommit }: {
         onChange={(e) => {
           const next = e.target.value;
           setDraft(next);
+          // A partly filled date (one segment blanked) reports '' with badInput: not a clear.
+          if (next === '' && e.target.validity.badInput) return;
           if (next === '' ? value !== '' : plausibleDay(next) && next !== value) onCommit(next);
         }}
-        onBlur={() => { if (draft !== '' && !plausibleDay(draft)) setDraft(value); }}
+        onBlur={(e) => {
+          if ((draft !== '' && !plausibleDay(draft)) || e.target.validity.badInput) setDraft(value);
+        }}
       />
     </label>
   );
@@ -143,10 +147,11 @@ function DateField({ label, value, min, max, onCommit }: {
  * measured (the consumer then keeps its natural width).
  */
 function useTileRowWidth(tileKey: string) {
-  const rowRef = useRef<HTMLDivElement>(null);
+  // The element is held in state (a callback ref), so the observer re-attaches whenever the row
+  // itself is replaced, e.g. after the error branch unmounted it and a later load mounted a new one.
+  const [row, rowRef] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
-    const row = rowRef.current;
     if (!row) return;
     const measure = () => {
       const left = row.getBoundingClientRect().left;
@@ -160,7 +165,7 @@ function useTileRowWidth(tileKey: string) {
     const observer = new ResizeObserver(measure);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [tileKey]);
+  }, [row, tileKey]);
   return { rowRef, width };
 }
 
@@ -463,9 +468,11 @@ export default function OrganizationDashboard() {
     const extra = allTypeOptions.filter(o => assessmentTypeIds.includes(o.value) && !offered.includes(o));
     return [...offered, ...extra];
   }, [allTypeOptions, typeData, assessmentTypeIds]);
-  const showTypePicker = typeOptions.length > 0;
+  // Shown whenever assessment types exist at all, even if the narrowed list is empty, so the
+  // layout does not shift.
+  const showTypePicker = allTypeOptions.length > 0;
   if (!showTypePicker && assessmentTypeIds.length > 0) {
-    // The picker is only hidden when no types loaded, so no name is known: say how many instead.
+    // The picker is only hidden when no assessment types exist, so no name is known: say how many instead.
     hiddenFilterChips.push({
       key: 'assessmentTypeIds',
       label: `${assessmentTypeIds.length} assessment ${assessmentTypeIds.length === 1 ? 'type' : 'types'} selected`,
@@ -591,26 +598,26 @@ export default function OrganizationDashboard() {
               </div>
             )}
           </div>
-            <div className="orgdash-dates">
-              <DateField label="Opened from" value={openedFrom ?? ''} max={openedTo}
-                onCommit={(v) => updateFilters({ openedFrom: v })} />
-              <DateField label="Opened to" value={openedTo ?? ''} min={openedFrom}
-                onCommit={(v) => updateFilters({ openedTo: v })} />
-              <Select
-                className="orgdash-range"
-                aria-label="Date range"
-                value={activePreset}
-                onChange={(e) => {
-                  const preset = OPENED_PRESETS.find(p => p.label === e.target.value);
-                  if (preset) applyPreset(preset.range);
-                  else if (e.target.value === RANGE_ALL) updateFilters({ openedFrom: '', openedTo: '' });
-                }}
-              >
-                <option value={RANGE_ALL}>All</option>
-                {OPENED_PRESETS.map(p => <option key={p.label} value={p.label}>{p.label}</option>)}
-                {rangeIsCustom && <option value={RANGE_CUSTOM}>Custom</option>}
-              </Select>
-            </div>
+          <div className="orgdash-dates">
+            <DateField label="Opened from" value={openedFrom ?? ''} max={openedTo}
+              onCommit={(v) => updateFilters({ openedFrom: v })} />
+            <DateField label="Opened to" value={openedTo ?? ''} min={openedFrom}
+              onCommit={(v) => updateFilters({ openedTo: v })} />
+            <Select
+              className="orgdash-range"
+              aria-label="Date range"
+              value={activePreset}
+              onChange={(e) => {
+                const preset = OPENED_PRESETS.find(p => p.label === e.target.value);
+                if (preset) applyPreset(preset.range);
+                else if (e.target.value === RANGE_ALL) updateFilters({ openedFrom: '', openedTo: '' });
+              }}
+            >
+              <option value={RANGE_ALL}>All</option>
+              {OPENED_PRESETS.map(p => <option key={p.label} value={p.label}>{p.label}</option>)}
+              {rangeIsCustom && <option value={RANGE_CUSTOM}>Custom</option>}
+            </Select>
+          </div>
         </div>
 
         {error ? (

@@ -373,11 +373,12 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     const changes: Record<string, string | undefined> = {};
     if (draftShowClosed !== showClosed) changes.includeClosed = draftShowClosed ? undefined : 'false';
     if (draftRemediationPlan !== (remediationPlan ?? '')) changes.remediationPlan = draftRemediationPlan || undefined;
-    // An unfinished or implausible date is not applied; the input is reset to what is in effect.
+    // An unfinished or implausible date is not applied: what is in effect stays untouched and the
+    // input is reset to it.
     const openedFromNext = plausibleDay(draftOpenedFrom);
     const openedToNext = plausibleDay(draftOpenedTo);
-    changes.openedFrom = openedFromNext;
-    changes.openedTo = openedToNext;
+    changes.openedFrom = draftOpenedFrom && !openedFromNext ? (filterOpenedFrom || undefined) : openedFromNext;
+    changes.openedTo = draftOpenedTo && !openedToNext ? (filterOpenedTo || undefined) : openedToNext;
     if (draftOpenedFrom && !openedFromNext) setDraftOpenedFrom(filterOpenedFrom);
     if (draftOpenedTo && !openedToNext) setDraftOpenedTo(filterOpenedTo);
     setAddressFilters(changes);
