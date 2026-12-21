@@ -1,0 +1,154 @@
+package com.faction.clientportal.service;
+
+import com.faction.clientportal.audit.UserActivityLogRepository;
+import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.dto.OrganizationDashboardConfigDto;
+import com.faction.clientportal.model.LoginOption;
+import com.faction.clientportal.model.Role;
+import com.faction.clientportal.model.User;
+import com.faction.clientportal.repository.OrganizationDashboardConfigRepository;
+import com.faction.clientportal.repository.RoleRepository;
+import com.faction.clientportal.repository.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class OrganizationDashboardConfigTest extends TestContainersConfig {
+
+    private static final String URL = "/api/v1/organization-dashboard/config";
+
+    @Autowired private OrganizationDashboardConfigService service;
+    @Autowired private OrganizationDashboardConfigRepository repository;
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private UserRepository userRepository;
+    @Autowired private RoleRepository roleRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private JwtService jwtService;
+    @Autowired private UserActivityLogRepository activityLog;
+
+    private String adminToken;
+    private String managerToken;
+    private String readerToken;
+
+    @BeforeEach
+    void setUp() {
+        repository.deleteAll();
+        activityLog.deleteAll();
+        User admin = user("orgdash-config-admin", role("OrgDashConfigSuperAdmin", "super_admin"));
+        User manager = user("orgdash-config-manager", role("OrgDashConfigManager", "assessments:read:all"));
+        User reader = user("orgdash-config-reader", role("OrgDashConfigReader", "vulnerabilities:read:org"));
+        adminToken = jwtService.generateToken(admin.getUsername(), List.of(new SimpleGrantedAuthority("super_admin")));
+        managerToken = jwtService.generateToken(manager.getUsername(),
+                List.of(new SimpleGrantedAuthority("assessments:read:all")));
+        readerToken = jwtService.generateToken(reader.getUsername(),
+                List.of(new SimpleGrantedAuthority("vulnerabilities:read:org")));
+    }
+
+    private Role role(String name, String permission) {
+        return roleRepository.findByName(name).orElseGet(() -> roleRepository.save(Role.builder()
+                .name(name).permissions(List.of(permission)).build()));
+    }
+
+    private User user(String username, Role role) {
+        return userRepository.findByUsername(username).orElseGet(() -> userRepository.save(User.builder()
+                .username(username).firstName("Test").lastName("User").email(username + "@test.com")
+                .password(passwordEncoder.encode("password")).loginOption(LoginOption.NATIVE)
+                .roleIds(List.of(role.getId())).isInternal(true).createdAt(LocalDateTime.now())
+                .failedLoginAttempts(0).build()));
+    }
+
+
+    @Test
+    void defaultsWhenNoRowExists() {
+        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(true, false, false));
+        assertThat(service.exceptionsTrackedAsOpen()).isFalse();
+    }
+
+    @Test
+    void updatePersistsAndReadsBack() {
+        var auth = new UsernamePasswordAuthenticationToken("orgdash-config-admin", null, List.of());
+
+        OrganizationDashboardConfigDto saved = service.update(new OrganizationDashboardConfigDto(false, true, true), auth);
+
+        assertThat(saved).isEqualTo(new OrganizationDashboardConfigDto(false, true, true));
+        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(false, true, true));
+        assertThat(service.exceptionsTrackedAsOpen()).isTrue();
+    }
+
+    @Test
+    void putRequiresSuperAdmin() throws Exception {
+        String body = "{\"showExceptions\":false,\"showPlannedRemediation\":true,\"exceptionsTrackedAsOpen\":true}";
+
+        mockMvc.perform(put(URL).header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put(URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.showExceptions").value(false))
+                .andExpect(jsonPath("$.data.showPlannedRemediation").value(true))
+                .andExpect(jsonPath("$.data.exceptionsTrackedAsOpen").value(true));
+    }
+
+    @Test
+    void getIsOpenToDashboardReaders() throws Exception {
+        mockMvc.perform(get(URL).header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.showExceptions").value(true))
+                .andExpect(jsonPath("$.data.showPlannedRemediation").value(false))
+                .andExpect(jsonPath("$.data.exceptionsTrackedAsOpen").value(false));
+    }
+
+    @Test
+    void updateIsActivityLoggedWithOldAndNewValues() throws Exception {
+        mockMvc.perform(put(URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"showExceptions\":false,\"showPlannedRemediation\":false,"
+                                + "\"exceptionsTrackedAsOpen\":false}"))
+                .andExpect(status().isOk());
+
+        assertThat(activityLog.findAll()).singleElement().satisfies(row -> {
+            assertThat(row.getRecordType()).isEqualTo("organizational dashboard settings");
+            assertThat(row.getChanges()).anySatisfy(change -> {
+                assertThat(change.field()).isEqualTo("Show exceptions");
+                assertThat(change.before()).isNotEqualTo(change.after());
+            });
+        });
+
+        activityLog.deleteAll();
+        mockMvc.perform(put(URL).header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"showExceptions\":false,\"showPlannedRemediation\":true,"
+                                + "\"exceptionsTrackedAsOpen\":false}"))
+                .andExpect(status().isOk());
+
+        assertThat(activityLog.findAll()).singleElement().satisfies(row ->
+                assertThat(row.getChanges()).singleElement().satisfies(change -> {
+                    assertThat(change.field()).isEqualTo("Show planned remediation");
+                    assertThat(change.before()).isNotEqualTo(change.after());
+                }));
+    }
+}

@@ -7,6 +7,7 @@ import com.faction.clientportal.model.AssessmentWorkflow;
 import com.faction.clientportal.model.EmailConfig;
 import com.faction.clientportal.model.EmailNotificationConfig;
 import com.faction.clientportal.model.EntityFieldConfig;
+import com.faction.clientportal.model.OrganizationDashboardConfig;
 import com.faction.clientportal.model.PasswordPolicy;
 import com.faction.clientportal.model.RegionConfig;
 import com.faction.clientportal.model.RemediationStage;
@@ -98,6 +99,17 @@ public class SettingsActivityDescriptors {
                 // Moves on every create; not a setting anyone edits.
                 .ignore("nextNumber")
                 .ignore("createdBy", "lastUpdatedBy", "createdAt", "updatedAt")
+                .build();
+    }
+
+    @Bean
+    ActivityRecordDescriptor<OrganizationDashboardConfig> organizationDashboardActivity() {
+        return ActivityRecordDescriptor.of(OrganizationDashboardConfig.class, "organizational dashboard settings")
+                .settings(() -> OrganizationDashboardConfig.builder().build())
+                .field("showExceptions", "Show exceptions")
+                .field("showPlannedRemediation", "Show planned remediation")
+                .field("exceptionsTrackedAsOpen", "Exclude exceptions from SLA tracking")
+                .ignore("updatedAt", "updatedBy")
                 .build();
     }
 
