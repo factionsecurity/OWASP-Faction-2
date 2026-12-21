@@ -529,9 +529,9 @@ export default function PeerReviewDiff({ review, assessment, onAccepted, readOnl
           {displayVulns.map(vuln => (
             <div key={vuln.vulnerabilityId} className="pr-diff-vuln">
               <div className="pr-diff-vuln-title">
-        {vuln.displayId && <VulnId value={vuln.displayId} />}
-        <span>{vuln.name}</span>
-      </div>
+                {vuln.displayId && <VulnId value={vuln.displayId} />}
+                <span>{vuln.name}</span>
+              </div>
               {vulnDiffEntries(vuln).map(entry => (
                 <div key={entry.key} className="pr-diff-field">
                   <div className="pr-diff-field-header">

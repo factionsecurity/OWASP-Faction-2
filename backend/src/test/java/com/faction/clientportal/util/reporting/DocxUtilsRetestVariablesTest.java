@@ -115,4 +115,23 @@ class DocxUtilsRetestVariablesTest {
         assertThat(xml).contains("A|VID-12|FCT-1").contains("B||");
         assertThat(xml).doesNotContain("${vulnId}");
     }
+
+    @Test
+    void vulnIdRendersInTheFindingsTableAndBlankWhenNull() throws Exception {
+        WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+        pkg.getMainDocumentPart().addObject(XmlUtils.unmarshalString(
+                "<w:tbl xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+              + "<w:tr><w:tc><w:p><w:r><w:t>${vulnTable}</w:t></w:r></w:p></w:tc></w:tr>"
+              + "<w:tr><w:tc><w:p><w:r><w:t>${loop}${vulnName}|${vulnId}|${tracking}</w:t></w:r></w:p></w:tc></w:tr>"
+              + "</w:tbl>"));
+        ReportData.ReportVulnerability withId = vuln("A");
+        withId.setDisplayId("VID-12");
+        withId.setTrackingId("FCT-1");
+        DocxUtils utils = new DocxUtils(pkg, ReportData.builder()
+                .vulnerabilities(new ArrayList<>(List.of(withId, vuln("B")))).build());
+        String xml = XmlUtils.marshaltoString(utils.generateDocx("", null).getMainDocumentPart().getJaxbElement(), true, false);
+
+        assertThat(xml).contains("A|VID-12|FCT-1").contains("B||");
+        assertThat(xml).doesNotContain("${vulnId}");
+    }
 }

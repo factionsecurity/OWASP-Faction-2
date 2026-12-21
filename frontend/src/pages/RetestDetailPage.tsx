@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import VulnId from '../components/VulnId';
 import { useNavigate, useParams } from 'react-router-dom';
 import { retestApi, vulnerabilitiesApi, reportsApi, applicationsApi, assessmentsApi, inlineImagesApi } from '../api';
 import { DEFAULT_WORKFLOW_ID, useWorkflow } from '../hooks/useWorkflow';
@@ -10,6 +9,7 @@ import { Copy, Check } from 'lucide-react';
 import { usePageTitle } from '../context/PageTitleContext';
 import RichTextEditor from '../components/RichTextEditor';
 import ConfirmDialog from '../components/ConfirmDialog';
+import VulnId from '../components/VulnId';
 import Page from '../components/Page';
 import { SeverityBadge } from '../components';
 import { usePermissions } from '../utils/permissions';
