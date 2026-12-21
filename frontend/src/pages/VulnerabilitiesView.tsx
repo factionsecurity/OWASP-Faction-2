@@ -571,6 +571,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         },
       })),
     { header: 'Closed', sortKey: 'closedAt', render: (v) => <span className="cell-nowrap">{v.closedAt ? new Date(v.closedAt).toLocaleDateString() : '-'}</span> },
+    { header: 'Updated', sortKey: 'updatedAt', render: (v) => <span className="cell-nowrap" title={v.updatedAt ? new Date(v.updatedAt).toLocaleString() : undefined}>{v.updatedAt ? new Date(v.updatedAt).toLocaleDateString() : '-'}</span> },
     {
       header: 'Actions',
       // Kept from reaching the row, which opens the same panel, so it isn't fetched twice.

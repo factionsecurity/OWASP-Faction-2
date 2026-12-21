@@ -1531,6 +1531,8 @@ export interface VulnerabilityListItem {
   cvssScore?: number;
   openedAt?: string;
   closedAt?: string;
+  /** When the vulnerability was last changed. */
+  updatedAt?: string;
   plannedRemediationDate?: string | null;
   /** Server-computed: `planned` (on track), `past` (date passed), or null (no date, or closed). */
   plannedRemediationState?: 'planned' | 'past' | null;

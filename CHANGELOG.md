@@ -95,6 +95,8 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 - Two permissions, `applications:decommission` and `applications:purge`, can be
   granted to roles. Core does not check them itself, so they take effect only
   with an extension that uses them.
+- The Vulnerabilities page has a sortable Updated column, so the most recently
+  changed vulnerabilities can be brought to the top.
 - Every vulnerability gets a unique, permanent Vulnerability ID, such as
   `VID-12`: a prefix plus a running number. A Super Admin sets the prefix on the
   new Vulnerability IDs tab in Assessment Config. The ID is the first column of
