@@ -56,6 +56,29 @@ public class OrganizationDashboardService {
         return toDto(vulnerabilityRepository.dashboardCounts(criteria));
     }
 
+    /**
+     * The assessment type ids that have at least one finding the dashboard would count in the
+     * organization / sub-organization slice, within the caller's scope. Assessment type, application
+     * and date filters do not apply: this only says which types have data. Empty when the scope is denied.
+     */
+    public List<String> assessmentTypeIds(List<String> organizationIds, String subOrganizationId,
+                                          Authentication authentication) {
+        var es = scopeResolver.effectiveScope(organizationIds, (String) null, authentication);
+        if (es.denied()) {
+            return List.of();
+        }
+        var criteria = VulnerabilitySearchCriteria.builder()
+                .organizationIds(es.orgIds())
+                .scopeAppIds(es.scopeAppIds())
+                .subOrganizationId(subOrganizationId == null || subOrganizationId.isBlank() ? null : subOrganizationId)
+                .applicationIds(es.appIds())
+                .teamIds(es.teamIds())
+                .assessorId(es.assessorId())
+                .includeClosed(true)
+                .build();
+        return vulnerabilityRepository.dashboardAssessmentTypeIds(criteria);
+    }
+
     private static OrganizationDashboardDto toDto(List<DashboardRow> rows) {
         long total = 0, open = 0, closed = 0, exceptions = 0, withinSla = 0, outsideSla = 0;
         long exceptionActive = 0, exceptionExpiring = 0, exceptionExpired = 0, notCounted = 0;

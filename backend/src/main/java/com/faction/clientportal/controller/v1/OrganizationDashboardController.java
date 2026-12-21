@@ -71,6 +71,25 @@ public class OrganizationDashboardController {
                         assessmentTypeIds, applicationIds, openedFrom, openedTo), authentication));
     }
 
+    @GetMapping("/assessment-types")
+    @RequiresPermission({
+            Permission.VULNERABILITIES_READ_ALL,
+            Permission.VULNERABILITIES_READ_ORG,
+            Permission.VULNERABILITIES_READ_OWNED
+    })
+    @Operation(summary = "Assessment types with findings on the dashboard",
+            description = "The ids of the assessment types that have at least one finding the dashboard would count "
+                    + "within the caller's scope, narrowed by `organizationIds` (multi-valued) and `subOrganizationId`. "
+                    + "Assessment type, application and date filters are not accepted: this only answers which types "
+                    + "have data in the slice.")
+    public ResponseEntity<JsonApiResponse<List<String>>> getAssessmentTypes(
+            @RequestParam(required = false) List<String> organizationIds,
+            @RequestParam(required = false) String subOrganizationId,
+            Authentication authentication) {
+        return ResponseUtil.success("Organization dashboard assessment types retrieved successfully",
+                organizationDashboardService.assessmentTypeIds(organizationIds, subOrganizationId, authentication));
+    }
+
     @GetMapping("/config")
     @RequiresPermission({
             Permission.VULNERABILITIES_READ_ALL,

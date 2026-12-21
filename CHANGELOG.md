@@ -113,6 +113,8 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   counts as open and within or outside its SLA, still appears in the remediation
   queue and the approaching and past-due emails, and the exception still shows
   in the tables. With every switch at its default nothing changes.
+  The assessment type filter only offers the types that have findings in the
+  selected organizations and sub-organization.
 - Every vulnerability gets a unique, permanent Vulnerability ID, such as
   `VID-12`: a prefix plus a running number. A Super Admin sets the prefix on the
   new Vulnerability IDs tab in Assessment Config. The ID is the first column of

@@ -550,6 +550,20 @@ export const organizationDashboardApi = {
     return response.data;
   },
 
+  /**
+   * Ids of the assessment types with findings in the given organizations / sub-organization (within the
+   * caller's scope). Only those two filters apply; the others are never sent.
+   */
+  getAssessmentTypeIds: async (
+    filters: Pick<OrganizationDashboardFilters, 'organizationIds' | 'subOrganizationId'> = {},
+  ): Promise<ApiResponse<string[]>> => {
+    const params: Record<string, string> = {};
+    if (filters.organizationIds?.length) params.organizationIds = filters.organizationIds.join(',');
+    if (filters.subOrganizationId) params.subOrganizationId = filters.subOrganizationId;
+    const response = await api.get<ApiResponse<string[]>>('/organization-dashboard/assessment-types', { params });
+    return response.data;
+  },
+
   getConfig: async (): Promise<ApiResponse<OrganizationDashboardConfig>> => {
     const response = await api.get<ApiResponse<OrganizationDashboardConfig>>('/organization-dashboard/config');
     return response.data;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ElementType, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -136,6 +136,34 @@ function DateField({ label, value, min, max, onCommit }: {
   );
 }
 
+/**
+ * The width of the used part of a tile grid: from its left edge to the right edge of its right-most
+ * tile. On a wide screen the tiles fill only the first columns; wrapped, they fill every column.
+ * Re-measured when the grid resizes and when `tileKey` (the tile set) changes. Undefined until
+ * measured (the consumer then keeps its natural width).
+ */
+function useTileRowWidth(tileKey: string) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const measure = () => {
+      const left = row.getBoundingClientRect().left;
+      let right = left;
+      Array.from(row.children).forEach(c => { right = Math.max(right, c.getBoundingClientRect().right); });
+      const next = Math.round((right - left) * 100) / 100;
+      setWidth(prev => (prev === next || next <= 0 ? prev : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [tileKey]);
+  return { rowRef, width };
+}
+
 function Section({ title, subtitle, action, children }: {
   title: string; subtitle?: string; /** A control beside the title. */ action?: ReactNode; children: ReactNode;
 }) {
@@ -200,7 +228,12 @@ export default function OrganizationDashboard() {
 
   const [orgOptions, setOrgOptions] = useState<SelectOption[]>([]);
   const [subOrganizations, setSubOrganizations] = useState<SubOrganization[]>([]);
-  const [typeOptions, setTypeOptions] = useState<SelectOption[]>([]);
+  // Every assessment type, and the ids with findings for the organization selection they were fetched
+  // for. `typeData` is undefined until the first answer and again after a failed one (then all types
+  // show); while a new request is in flight the previous answer keeps the picker steady.
+  const [allTypeOptions, setAllTypeOptions] = useState<SelectOption[]>([]);
+  const [typeData, setTypeData] = useState<{ key: string; ids: string[] } | undefined>(undefined);
+  const typeReq = useRef(0);
   // Applications: a starter list (narrowed to the selected organizations / sub-organization) that
   // typing re-searches on the server, plus everything seen so far by id, so a selected application
   // keeps its name and its organization when the list moves on.
@@ -228,9 +261,9 @@ export default function OrganizationDashboard() {
       .then(r => setSubOrganizations(r.data ?? []))
       .catch(() => setSubOrganizations([]));
     assessmentTypesApi.getAll(0, 1000)
-      .then(r => setTypeOptions((r.data ?? []).map(t => (
+      .then(r => setAllTypeOptions((r.data ?? []).map(t => (
         { value: t.id, label: t.active ? t.name : `${t.name} (inactive)` }))))
-      .catch(() => setTypeOptions([]));
+      .catch(() => setAllTypeOptions([]));
     organizationDashboardApi.getConfig()
       .then(r => setConfig(r.data))
       .catch(() => setConfig({ showExceptions: true, showPlannedRemediation: false, exceptionsOverrideSla: true }));
@@ -271,6 +304,19 @@ export default function OrganizationDashboard() {
     searchApps('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organizationIdsJoined, subOrganizationId]);
+
+  // Assessment types follow the organization selection: only those with findings in it are offered.
+  const typeKey = `${organizationIdsJoined}|${subOrganizationId}`;
+  useEffect(() => {
+    const reqId = ++typeReq.current;
+    organizationDashboardApi.getAssessmentTypeIds({
+      organizationIds: organizationIds.length ? organizationIds : undefined,
+      subOrganizationId: subOrganizationId || undefined,
+    })
+      .then(r => { if (reqId === typeReq.current) setTypeData({ key: typeKey, ids: r.data ?? [] }); })
+      .catch(() => { if (reqId === typeReq.current) setTypeData(undefined); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typeKey]);
 
   // Saved ids that are not in what has been loaded (a bookmark, or a list too long to hold them)
   // are looked up once by id, so they get a name and an organization.
@@ -379,6 +425,9 @@ export default function OrganizationDashboard() {
   const notCountedEntries = Object.entries(s?.notCountedBySeverity ?? {});
   const notCounted = s?.notCounted ?? 0;
 
+  const topTileCount = 4 + (config?.showExceptions ? 1 : 0) + (config?.showPlannedRemediation ? 1 : 0);
+  const topRow = useTileRowWidth(String(topTileCount));
+
   const plannedTotalTile: VulnDrilldownFilters = { tracked: true, statusGroup: 'OPEN', remediationPlan: 'any' };
 
   const countTile = (label: string, n: number | undefined, icon: ElementType, tone: Tone,
@@ -407,6 +456,13 @@ export default function OrganizationDashboard() {
       onRemove: () => updateFilters({ subOrganizationId: '' }),
     });
   }
+  // Selected types that are real but not (yet) among the narrowed options stay listed, so a pending
+  // narrowing never turns them into an "unknown" chip.
+  const typeOptions = useMemo(() => {
+    const offered = typeData ? allTypeOptions.filter(o => typeData.ids.includes(o.value)) : allTypeOptions;
+    const extra = allTypeOptions.filter(o => assessmentTypeIds.includes(o.value) && !offered.includes(o));
+    return [...offered, ...extra];
+  }, [allTypeOptions, typeData, assessmentTypeIds]);
   const showTypePicker = typeOptions.length > 0;
   if (!showTypePicker && assessmentTypeIds.length > 0) {
     // The picker is only hidden when no types loaded, so no name is known: say how many instead.
@@ -418,7 +474,7 @@ export default function OrganizationDashboard() {
   }
   // With the picker showing, ids that are not among the loaded types cannot be shown as selected.
   // They still narrow the numbers, so they get their own removable chip (never a raw id).
-  const knownTypeIds = showTypePicker ? assessmentTypeIds.filter(id => typeOptions.some(o => o.value === id)) : assessmentTypeIds;
+  const knownTypeIds = showTypePicker ? assessmentTypeIds.filter(id => allTypeOptions.some(o => o.value === id)) : assessmentTypeIds;
   const unknownTypeIds = showTypePicker ? assessmentTypeIds.filter(id => !knownTypeIds.includes(id)) : [];
   if (unknownTypeIds.length > 0) {
     hiddenFilterChips.push({
@@ -427,6 +483,19 @@ export default function OrganizationDashboard() {
       onRemove: () => updateFilters({ assessmentTypeIds: knownTypeIds }),
     });
   }
+
+  // Once the answer for the current selection has arrived, selected types with no findings in it are
+  // dropped (like applications); never on an in-flight or failed request. Ids that are not types stay.
+  const staleTypeIds = typeData && typeData.key === typeKey
+    ? assessmentTypeIds.filter(id => allTypeOptions.some(o => o.value === id) && !typeData.ids.includes(id))
+    : [];
+  const staleTypeKey = staleTypeIds.join(',');
+  useEffect(() => {
+    if (staleTypeIds.length > 0) {
+      updateFilters({ assessmentTypeIds: assessmentTypeIds.filter(id => !staleTypeIds.includes(id)) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staleTypeKey]);
 
   // Applications: the picker is hidden only when the list is empty and nobody is searching (none
   // visible, or the load failed). Ids with no known name are never shown raw — they get a chip.
@@ -549,7 +618,7 @@ export default function OrganizationDashboard() {
         ) : (
           <>
             <Section title="Vulnerabilities">
-              <div className="orgdash-tiles">
+              <div className="orgdash-tiles" ref={topRow.rowRef}>
                 {countTile('Total', s?.total, ListChecks, 'primary', { tracked: true, includeClosed: true })}
                 {countTile('Open', s?.open, CircleDot, 'warning', { tracked: true, statusGroup: 'OPEN' })}
                 {countTile('Closed', s?.closed, CheckCircle2, 'success', { tracked: true, statusGroup: 'CLOSED' })}
@@ -561,7 +630,10 @@ export default function OrganizationDashboard() {
               </div>
 
               {notCounted > 0 && (
-                <Link className="orgdash-note" to={link({ tracked: false, includeClosed: true })}>
+                <Link
+                  className="orgdash-note"
+                  style={topRow.width ? { maxWidth: topRow.width } : undefined}
+                  to={link({ tracked: false, includeClosed: true })}>
                   <Info size={18} className="orgdash-note-icon" aria-hidden="true" />
                   <span className="orgdash-note-text">
                     {exact(notCounted)}{' '}

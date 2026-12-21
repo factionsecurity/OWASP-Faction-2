@@ -53,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrganizationDashboardTest extends TestContainersConfig {
 
     private static final String SUMMARY = "/api/v1/organization-dashboard/summary";
+    private static final String TYPES = "/api/v1/organization-dashboard/assessment-types";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtService jwtService;
@@ -311,6 +312,65 @@ class OrganizationDashboardTest extends TestContainersConfig {
         assertThat(summary(orgUser, "organizationIds", org2Id, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
     }
 
+    // ── assessment types with data ──────────────────────────────────────────────
+
+    private List<String> typeIds(String token, String... params) throws Exception {
+        MockHttpServletRequestBuilder request = get(TYPES).header("Authorization", "Bearer " + token);
+        for (int i = 0; i + 1 < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+        }
+        String body = mockMvc.perform(request).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.data");
+    }
+
+    @Test
+    void assessmentTypesWithDataAreListed() throws Exception {
+        String typeB = "type-b-" + UUID.randomUUID();
+        String typeX = "type-x-" + UUID.randomUUID();
+        String ghostDeleted = "ghost-deleted-" + UUID.randomUUID();
+        String ghostUnopened = "ghost-unopened-" + UUID.randomUUID();
+        retype(org1.assessmentBId(), typeB);
+        retype(fixtureOrg2Assessment, typeX);
+        // Types whose only findings are deleted or never opened do not count as having data.
+        LocalDateTime opened = LocalDateTime.now().minusDays(5);
+        String deletedAssessment = fixture.assessment(org1.organizationId(), null, org1.workflowAId(), "Ghost deleted");
+        retype(deletedAssessment, ghostDeleted);
+        String deletedFinding = fixture.save(fixture.finding(deletedAssessment, "deleted", VulnerabilitySeverity.HIGH, "Open", opened));
+        jdbcTemplate.update("UPDATE vulnerabilities SET deleted_at = now() WHERE id = ?", deletedFinding);
+        String unopenedAssessment = fixture.assessment(org1.organizationId(), null, org1.workflowAId(), "Ghost unopened");
+        retype(unopenedAssessment, ghostUnopened);
+        fixture.save(fixture.finding(unopenedAssessment, "unopened", VulnerabilitySeverity.HIGH, "Open", null));
+
+        assertThat(typeIds(allReader)).contains("type-1", typeB, typeX)
+                .doesNotContain(ghostDeleted, ghostUnopened);
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId()))
+                .containsExactlyInAnyOrder("type-1", typeB);
+        assertThat(typeIds(allReader, "organizationIds", org2Id)).containsExactly(typeX);
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId() + "," + org2Id))
+                .containsExactlyInAnyOrder("type-1", typeB, typeX);
+        // The sub-organization holds only application A's findings, none of type B.
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId(),
+                "subOrganizationId", org1.subOrganizationId())).containsExactly("type-1");
+        // Type, application and date filters have no effect.
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId(),
+                "assessmentTypeIds", typeB, "applicationIds", org1.applicationAId(),
+                "openedFrom", "2000-01-01T00:00:00", "openedTo", "2000-01-02T00:00:00"))
+                .containsExactlyInAnyOrder("type-1", typeB);
+    }
+
+    @Test
+    void assessmentTypeListNeverLeaksOutOfScope() throws Exception {
+        String typeX = "type-x-" + UUID.randomUUID();
+        retype(fixtureOrg2Assessment, typeX);
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(typeIds(orgUser)).contains("type-1").doesNotContain(typeX);
+        assertThat(typeIds(orgUser, "organizationIds", org2Id)).isEmpty();
+        assertThat(typeIds(orgUser, "organizationIds", org1.organizationId() + "," + org2Id))
+                .contains("type-1").doesNotContain(typeX);
+    }
+
     // ── applications ────────────────────────────────────────────────────────────
 
     @Test
@@ -533,6 +593,35 @@ class OrganizationDashboardTest extends TestContainersConfig {
 
         assertThat(read(summaryBody(allReader, "organizationIds", org))).isEqualTo(overridden);
         assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(0, 0, 0);
+    }
+
+    @Test
+    void openSeveritiesIncludeExceptedFindings_whenExceptionsDoNotOverrideSla() throws Exception {
+        String org = fixture.organization("Open Severities Tracked Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Open severities tracked");
+        LocalDateTime opened = LocalDateTime.now().minusDays(5);
+        fixture.save(fixture.finding(assessment, "high-open", VulnerabilitySeverity.HIGH, "Open", opened));
+        Vulnerability excepted = fixture.finding(assessment, "high-excepted", VulnerabilitySeverity.HIGH,
+                "Exception", opened);
+        excepted.setExceptionExpiryDate(LocalDateTime.now().plusDays(100));
+        fixture.save(excepted);
+
+        assertThat(counts(summaryBody(allReader, "organizationIds", org), "openSeverities"))
+                .containsExactly(Map.entry("HIGH", 1L));
+
+        exceptionsOverrideSla(false);
+
+        Map<String, Long> openSeverities = counts(summaryBody(allReader, "organizationIds", org), "openSeverities");
+        assertThat(openSeverities).containsExactly(Map.entry("HIGH", 2L));
+        for (VulnerabilitySeverity severity : VulnerabilitySeverity.values()) {
+            assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "severities", severity.name()))
+                    .as("open %s", severity).isEqualTo(openSeverities.getOrDefault(severity.name(), 0L));
+        }
+
+        exceptionsOverrideSla(true);
+
+        assertThat(counts(summaryBody(allReader, "organizationIds", org), "openSeverities"))
+                .containsExactly(Map.entry("HIGH", 1L));
     }
 
     // ── refused ─────────────────────────────────────────────────────────────────
