@@ -54,8 +54,19 @@ export function applicationIdsFromParams(params: URLSearchParams): string[] {
 export function validDay(date: string | null | undefined): string | undefined {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
   const [y, m, d] = date.split('-').map(Number);
-  const parsed = new Date(y, m - 1, d);
+  // setFullYear, not the Date constructor, which maps years 0-99 to 1900-1999.
+  const parsed = new Date(2000, 0, 1);
+  parsed.setFullYear(y, m - 1, d);
   return parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d ? date : undefined;
+}
+
+/**
+ * A complete date a person could mean (a real `YYYY-MM-DD` with year 1000 or later). A date input
+ * reports `0002-03-15` while a year is still being typed; that is real but not plausible.
+ */
+export function plausibleDay(date: string | null | undefined): string | undefined {
+  const day = validDay(date);
+  return day && Number(day.slice(0, 4)) >= 1000 ? day : undefined;
 }
 
 /** The opened-date range from `openedFrom` / `openedTo` (`YYYY-MM-DD`); an invalid value is ignored. */

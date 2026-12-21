@@ -8,15 +8,15 @@ import {
 import Page from '../components/Page';
 import SearchableSelect, { MultiSelect, type SelectOption } from '../components/SearchableSelect';
 import { applicationsApi, assessmentTypesApi, organizationDashboardApi, organizationsApi, subOrganizationsApi } from '../api';
-import { Button, Input } from '../components';
+import { Input, Select } from '../components';
 import type {
-  Application, OrganizationDashboard as Summary, OrganizationDashboardConfig, SubOrganization, VulnDrilldownFilters, VulnerabilitySeverity,
+  Application, OrganizationDashboard as Summary, OrganizationDashboardConfig, SubOrganization, VulnDrilldownFilters,
 } from '../types';
 import { useTerminology } from '../context/TerminologyContext';
 import { usePageTitle } from '../context/PageTitleContext';
 import {
   applicationIdsFromParams, assessmentTypeIdsFromParams, dayEnd, dayStart, openedRangeFromParams,
-  organizationIdsFromParams, vulnerabilitiesLink,
+  organizationIdsFromParams, plausibleDay, vulnerabilitiesLink,
 } from '../utils/vulnDrilldown';
 import { SEVERITY_COLORS } from '../utils/vulnSeverity';
 import '../components/DataTable.css';
@@ -43,6 +43,9 @@ function localDay(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+const RANGE_ALL = 'all';
+const RANGE_CUSTOM = 'custom';
 
 /** Quick picks for the opened-date range, computed from the browser's local date. */
 const OPENED_PRESETS: { label: string; range: (today: Date) => [string, string] }[] = [
@@ -103,6 +106,36 @@ function Tile({ label, value, icon: Icon, tone, iconColor, to }: {
   );
 }
 
+/**
+ * A labeled date input that keeps what is typed. The browser reports partial values while a year is
+ * being typed (`0002-03-15`); only an empty or complete, plausible date is committed, so nothing is
+ * written to the address (and no request is sent) mid-typing. On blur an unfinished draft reverts
+ * to the value in effect; when that value changes elsewhere the draft follows it.
+ */
+function DateField({ label, value, min, max, onCommit }: {
+  label: string; value: string; min?: string; max?: string; onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { setDraft(value); }, [value]);
+  return (
+    <label className="orgdash-date">
+      <span>{label}</span>
+      <Input
+        type="date"
+        value={draft}
+        min={min}
+        max={max}
+        onChange={(e) => {
+          const next = e.target.value;
+          setDraft(next);
+          if (next === '' ? value !== '' : plausibleDay(next) && next !== value) onCommit(next);
+        }}
+        onBlur={() => { if (draft !== '' && !plausibleDay(draft)) setDraft(value); }}
+      />
+    </label>
+  );
+}
+
 function Section({ title, subtitle, action, children }: {
   title: string; subtitle?: string; /** A control beside the title. */ action?: ReactNode; children: ReactNode;
 }) {
@@ -128,7 +161,7 @@ function Section({ title, subtitle, action, children }: {
 export default function OrganizationDashboard() {
   const {
     organizationSingular, organizationPlural, organizationLower, organizationsLower,
-    subOrganizationSingular, subOrganizationPlural, subOrganizationLower, severityLabel,
+    subOrganizationSingular, subOrganizationPlural, subOrganizationLower, severityLabel, severityOptions,
   } = useTerminology();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -242,8 +275,9 @@ export default function OrganizationDashboard() {
   // Saved ids that are not in what has been loaded (a bookmark, or a list too long to hold them)
   // are looked up once by id, so they get a name and an organization.
   useEffect(() => {
-    const missing = applicationIds.filter(id => !appInfo[id] && !appLookedUp.current.has(id))
-      .slice(0, APP_LOOKUP_LIMIT);
+    // A total cap for the page visit: ids already looked up count against it.
+    const room = Math.max(0, APP_LOOKUP_LIMIT - appLookedUp.current.size);
+    const missing = applicationIds.filter(id => !appInfo[id] && !appLookedUp.current.has(id)).slice(0, room);
     missing.forEach(id => {
       appLookedUp.current.add(id);
       applicationsApi.getById(id)
@@ -336,12 +370,12 @@ export default function OrganizationDashboard() {
   };
   const link = (tile: VulnDrilldownFilters) => vulnerabilitiesLink({ ...pageFilters, ...tile });
 
-  const count = (n: number | undefined) => (loading || n === undefined ? '…' : exact(n));
+  const count = (n: number | undefined) => (loading ? '…' : exact(n ?? 0));
   const pct = (part: number | undefined, whole: number | undefined) =>
-    (loading || part === undefined || whole === undefined ? '…' : `${percent(part, whole)}%`);
+    (loading ? '…' : `${percent(part ?? 0, whole ?? 0)}%`);
 
   const s = loading ? undefined : summary;
-  const severityEntries = Object.entries((severityOpen ? s?.openSeverities : s?.severities) ?? {});
+  const severityCounts: Record<string, number> = (severityOpen ? s?.openSeverities : s?.severities) ?? {};
   const notCountedEntries = Object.entries(s?.notCountedBySeverity ?? {});
   const notCounted = s?.notCounted ?? 0;
 
@@ -417,14 +451,14 @@ export default function OrganizationDashboard() {
     ...appOptions,
   ];
 
-  // Opened-date range: a chip with a clear, beside the two inputs and the quick picks.
-  const openedLabel = (d?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString() : '…');
-  if (openedFrom || openedTo) {
-    hiddenFilterChips.push({
-      key: 'opened', label: `Opened: ${openedLabel(openedFrom)} – ${openedLabel(openedTo)}`,
-      onRemove: () => updateFilters({ openedFrom: '', openedTo: '' }),
-    });
-  }
+  // The preset whose range is exactly what is in effect today, else none (so the dropdown never
+  // claims a range that is not applied).
+  const matchedPreset = OPENED_PRESETS.find(p => {
+    const [from, to] = p.range(new Date());
+    return from === openedFrom && to === openedTo;
+  })?.label;
+  const rangeIsCustom = !matchedPreset && Boolean(openedFrom || openedTo);
+  const activePreset = matchedPreset ?? (rangeIsCustom ? RANGE_CUSTOM : RANGE_ALL);
   const applyPreset = (range: (today: Date) => [string, string]) => {
     const [from, to] = range(new Date());
     updateFilters({ openedFrom: from, openedTo: to });
@@ -434,7 +468,7 @@ export default function OrganizationDashboard() {
   return (
     <Page className="orgdash-page">
       <div className="orgdash">
-        {(
+        <div className="orgdash-filters">
           <div className="ss-filter-bar">
             {showOrgPicker && (
               <MultiSelect
@@ -470,23 +504,6 @@ export default function OrganizationDashboard() {
                 placeholder="All Applications"
               />
             )}
-            <div className="orgdash-dates">
-              <label className="orgdash-date">
-                <span>Opened from</span>
-                <Input type="date" value={openedFrom ?? ''} max={openedTo}
-                  onChange={(e) => updateFilters({ openedFrom: e.target.value })} />
-              </label>
-              <label className="orgdash-date">
-                <span>Opened to</span>
-                <Input type="date" value={openedTo ?? ''} min={openedFrom}
-                  onChange={(e) => updateFilters({ openedTo: e.target.value })} />
-              </label>
-              {OPENED_PRESETS.map(p => (
-                <Button key={p.label} variant="secondary" size="sm" onClick={() => applyPreset(p.range)}>
-                  {p.label}
-                </Button>
-              ))}
-            </div>
             {hiddenFilterChips.length > 0 && (
               <div className="filter-chips orgdash-filter-chips">
                 {hiddenFilterChips.map(chip => (
@@ -505,7 +522,27 @@ export default function OrganizationDashboard() {
               </div>
             )}
           </div>
-        )}
+            <div className="orgdash-dates">
+              <DateField label="Opened from" value={openedFrom ?? ''} max={openedTo}
+                onCommit={(v) => updateFilters({ openedFrom: v })} />
+              <DateField label="Opened to" value={openedTo ?? ''} min={openedFrom}
+                onCommit={(v) => updateFilters({ openedTo: v })} />
+              <Select
+                className="orgdash-range"
+                aria-label="Date range"
+                value={activePreset}
+                onChange={(e) => {
+                  const preset = OPENED_PRESETS.find(p => p.label === e.target.value);
+                  if (preset) applyPreset(preset.range);
+                  else if (e.target.value === RANGE_ALL) updateFilters({ openedFrom: '', openedTo: '' });
+                }}
+              >
+                <option value={RANGE_ALL}>All</option>
+                {OPENED_PRESETS.map(p => <option key={p.label} value={p.label}>{p.label}</option>)}
+                {rangeIsCustom && <option value={RANGE_CUSTOM}>Custom</option>}
+              </Select>
+            </div>
+        </div>
 
         {error ? (
           <div className="orgdash-error" role="alert">{error}</div>
@@ -558,17 +595,15 @@ export default function OrganizationDashboard() {
             >
               {loading ? (
                 <p className="orgdash-empty">Loading…</p>
-              ) : severityEntries.length === 0 ? (
-                <p className="orgdash-empty">{severityOpen ? 'No open tracked findings.' : 'No tracked findings.'}</p>
               ) : (
                 <div className="orgdash-tiles">
-                  {severityEntries.map(([sev, n]) => (
+                  {severityOptions.map(({ value: sev }) => (
                     <Tile
                       key={sev}
                       label={severityLabel(sev)}
-                      value={exact(n)}
+                      value={exact(severityCounts[sev] ?? 0)}
                       icon={Bug}
-                      iconColor={SEVERITY_COLORS[sev as VulnerabilitySeverity] ?? 'var(--text-muted)'}
+                      iconColor={SEVERITY_COLORS[sev] ?? 'var(--text-muted)'}
                       to={link(severityOpen
                         ? { tracked: true, statusGroup: 'OPEN', severities: [sev] }
                         : { tracked: true, includeClosed: true, severities: [sev] })}

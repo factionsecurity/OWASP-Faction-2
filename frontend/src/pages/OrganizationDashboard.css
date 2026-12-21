@@ -29,6 +29,12 @@
 }
 
 /* Opened-date range: two labeled inputs and the quick picks, wrapping as one group when narrow. */
+.orgdash-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .orgdash-dates {
   display: flex;
   align-items: center;
@@ -268,3 +274,5 @@
     transform: none;
   }
 }
+
+.orgdash-dates .orgdash-range { width: auto; min-width: 8.5rem; }

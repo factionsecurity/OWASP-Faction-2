@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
 import {
-  trackingFiltersFromParams, organizationIdsFromParams, assessmentTypeIdsFromParams, applicationIdsFromParams, openedRangeFromParams, dayStart, dayEnd,
+  trackingFiltersFromParams, organizationIdsFromParams, assessmentTypeIdsFromParams, applicationIdsFromParams, openedRangeFromParams, plausibleDay, dayStart, dayEnd,
   severitiesFromParams, showClosedFromParams, REMEDIATION_PLAN_FILTERS,
 } from '../utils/vulnDrilldown';
 import { Download, Eye, RefreshCw } from 'lucide-react';
@@ -373,8 +373,13 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     const changes: Record<string, string | undefined> = {};
     if (draftShowClosed !== showClosed) changes.includeClosed = draftShowClosed ? undefined : 'false';
     if (draftRemediationPlan !== (remediationPlan ?? '')) changes.remediationPlan = draftRemediationPlan || undefined;
-    changes.openedFrom = draftOpenedFrom || undefined;
-    changes.openedTo = draftOpenedTo || undefined;
+    // An unfinished or implausible date is not applied; the input is reset to what is in effect.
+    const openedFromNext = plausibleDay(draftOpenedFrom);
+    const openedToNext = plausibleDay(draftOpenedTo);
+    changes.openedFrom = openedFromNext;
+    changes.openedTo = openedToNext;
+    if (draftOpenedFrom && !openedFromNext) setDraftOpenedFrom(filterOpenedFrom);
+    if (draftOpenedTo && !openedToNext) setDraftOpenedTo(filterOpenedTo);
     setAddressFilters(changes);
     setTablePage(0);
   };
