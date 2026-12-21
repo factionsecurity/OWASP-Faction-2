@@ -1,0 +1,41 @@
+/* The shared .ai-toggle hides its input with display:none, which removes it from the tab order.
+   On this tab the input stays focusable and the track shows the focus ring. */
+.od-switch input {
+  display: inline-block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  clip: rect(0 0 0 0);
+  overflow: hidden;
+  margin: 0;
+}
+
+.od-switch {
+  position: relative;
+}
+
+.od-switch input:focus-visible ~ .ai-toggle-track {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.od-switch-label {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.od-switch-help {
+  margin: 4px 0 0 44px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.od-section-heading {
+  margin: 8px 0 0;
+  font-size: 0.9375rem;
+}
+
+.od-form {
+  max-width: 560px;
+}

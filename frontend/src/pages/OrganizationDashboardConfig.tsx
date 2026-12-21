@@ -5,8 +5,8 @@ import { Button } from '../components';
 import Toast from '../components/Toast';
 import './ApplicationIdConfig.css';
 import './AiConfigPage.css';
+import './OrganizationDashboardConfig.css';
 
-/** Only ever rendered as a tab of Assessment Config, so it carries no {@code Page} wrapper. */
 interface SwitchProps {
   id: string;
   label: string;
@@ -19,28 +19,31 @@ interface SwitchProps {
 function Switch({ id, label, help, checked, disabled, onChange }: SwitchProps) {
   return (
     <div>
-      <label className="ai-toggle" htmlFor={id}>
+      <label className="ai-toggle od-switch" htmlFor={id}>
         <input
           id={id}
           type="checkbox"
           role="switch"
+          aria-describedby={`${id}-help`}
           checked={checked}
           disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
         />
         <span className="ai-toggle-track" />
-        <span className="ai-toggle-label" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{label}</span>
+        <span className="ai-toggle-label od-switch-label">{label}</span>
       </label>
-      <p style={{ margin: '4px 0 0 44px', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>{help}</p>
+      <p id={`${id}-help`} className="od-switch-help">{help}</p>
     </div>
   );
 }
 
+/** Only ever rendered as a tab of Assessment Config, so it carries no Page wrapper. */
 export default function OrganizationDashboardConfig() {
   const [saved, setSaved] = useState<Config | null>(null);
   const [draft, setDraft] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
@@ -50,8 +53,11 @@ export default function OrganizationDashboardConfig() {
         setSaved(r.data as Config);
         setDraft(r.data as Config);
       })
-      .catch((err: any) =>
-        setToast({ type: 'error', message: err.response?.data?.message || 'Failed to load configuration' }))
+      .catch((err: any) => {
+        const message = err.response?.data?.message || 'Failed to load configuration';
+        setLoadError(message);
+        setToast({ type: 'error', message });
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -81,8 +87,9 @@ export default function OrganizationDashboardConfig() {
   return (
     <>
       {toast && <Toast message={toast.message} onDone={() => setToast(null)} variant={toast.type === 'success' ? 'success' : 'danger'} />}
+      {loadError && <div className="error-message" role="alert">{loadError}</div>}
       {draft && (
-        <div className="aic-form" style={{ maxWidth: 560 }}>
+        <div className="aic-form od-form">
           <Switch
             id="od-show-exceptions"
             label="Show exceptions"
@@ -99,7 +106,7 @@ export default function OrganizationDashboardConfig() {
             disabled={saving}
             onChange={(v) => set({ showPlannedRemediation: v })}
           />
-          <h3 style={{ margin: '8px 0 0', fontSize: '0.9375rem' }}>SLA tracking</h3>
+          <h3 className="od-section-heading">SLA tracking</h3>
           <Switch
             id="od-exceptions-open"
             label="Exclude exceptions from SLA tracking"

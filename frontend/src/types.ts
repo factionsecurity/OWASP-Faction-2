@@ -2885,11 +2885,6 @@ export interface VulnDrilldownFilters {
 }
 
 // ── Organizational Dashboard (GET /organization-dashboard/summary) ────────────
-/**
- * Counts for the Organizational Dashboard. Every top-level count is over tracked findings only
- * (severity has an SLA in the finding's own workflow). Both maps are keyed by severity enum name,
- * ordered CRITICAL → INFORMATIONAL, and omit severities with a count of 0.
- */
 /** What the Organizational Dashboard shows and how it tracks exceptions; edited under Assessment Config. */
 export interface OrganizationDashboardConfig {
   showExceptions: boolean;
@@ -2897,6 +2892,11 @@ export interface OrganizationDashboardConfig {
   exceptionsTrackedAsOpen: boolean;
 }
 
+/**
+ * Counts for the Organizational Dashboard. Every top-level count is over tracked findings only
+ * (severity has an SLA in the finding's own workflow). Both maps are keyed by severity enum name,
+ * ordered CRITICAL → INFORMATIONAL, and omit severities with a count of 0.
+ */
 export interface OrganizationDashboard {
   total: number;
   open: number;
