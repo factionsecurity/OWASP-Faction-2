@@ -138,6 +138,7 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                 .build());
         vulnerabilityRepository.save(Vulnerability.builder()
                 .name("Critical Finding")
+                .displayId("VID-7")
                 .severity(VulnerabilitySeverity.CRITICAL)
                 .status("Open")
                 .assessmentId(redCompleted.getId())
@@ -526,6 +527,16 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].assessmentName", not(hasItem("Blue Draft Assessment"))));
+    }
+
+    @Test
+    void vulnerabilities_RowsCarryTheDisplayId() throws Exception {
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("severities", "CRITICAL")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("Critical Finding"))
+                .andExpect(jsonPath("$.data[0].displayId").value("VID-7"));
     }
 
     @Test

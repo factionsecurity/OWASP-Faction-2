@@ -367,6 +367,7 @@ public class ManagerDashboardService {
             Vulnerability v, AssessmentDto assessment, Map<String, String> categoryNamesById) {
         return ManagerDashboardVulnerabilityDto.builder()
                 .id(v.getId())
+                .displayId(v.getDisplayId())
                 .name(v.getName())
                 .severity(v.getSeverity())
                 .cvssScore(v.getCvssScore())

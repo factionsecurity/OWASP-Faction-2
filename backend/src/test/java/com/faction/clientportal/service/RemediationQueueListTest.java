@@ -129,6 +129,22 @@ class RemediationQueueListTest extends TestContainersConfig {
         return service.list(null, null, null, null, null, null, null, null, true, PAGE, superAdmin()).getContent();
     }
 
+    // ── Vulnerability ID ─────────────────────────────────────────────────────────
+
+    @Test
+    void bothRowTypesCarryTheUnderlyingVulnerabilitysDisplayId() {
+        vulnBuilder("PastDueVuln", VulnerabilitySeverity.CRITICAL, 10).displayId("VID-7").save();
+        String target = vulnBuilder("RetestTarget", VulnerabilitySeverity.HIGH, 0).displayId("VID-8").save();
+        retestRepository.save(baseRetest(target, "SCHEDULED", assessmentId, appId)
+                .scheduledEndDate(LocalDateTime.now().plusDays(3)).build());
+
+        var rows = list();
+        var vulnRow = rows.stream().filter(r -> "VULNERABILITY".equals(r.getType())).findFirst().orElseThrow();
+        var retestRow = rows.stream().filter(r -> "RETEST".equals(r.getType())).findFirst().orElseThrow();
+        assertThat(vulnRow.getVulnerabilityDisplayId()).isEqualTo("VID-7");
+        assertThat(retestRow.getVulnerabilityDisplayId()).isEqualTo("VID-8");
+    }
+
     @Test
     void completedRetestsAreHiddenByDefault() {
         retest("OpenRetest", "IN_PROGRESS", -10, -5);
@@ -984,6 +1000,7 @@ class RemediationQueueListTest extends TestContainersConfig {
         VulnBuilder openedAtNull() { b.openedAt(null); return this; }
         VulnBuilder softDeleted() { b.deletedAt(LocalDateTime.now()); return this; }
         VulnBuilder assessment(String id) { b.assessmentId(id); return this; }
+        VulnBuilder displayId(String id) { b.displayId(id); return this; }
         String save() {
             Vulnerability v = b.build();
             // Stored dates from the config in force now, as every real write sets them.

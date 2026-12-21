@@ -25,6 +25,7 @@ public class RemediationRowDto {
     private String id;                  // the row entity's own id (retest id on retest rows, vuln id on vuln rows)
     private String type;                // "VULNERABILITY" | "RETEST"
     private String vulnerabilityId;
+    private String vulnerabilityDisplayId; // the underlying vulnerability's Vulnerability ID, on both row types
     private String vulnerabilityName;
     private VulnerabilitySeverity severity;
     private String assessmentId;

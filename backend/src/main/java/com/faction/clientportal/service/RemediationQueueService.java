@@ -289,6 +289,7 @@ public class RemediationQueueService {
                     .id(r.rowId())
                     .type(r.rowType())
                     .vulnerabilityId(r.vulnerabilityId())
+                    .vulnerabilityDisplayId(r.vulnerabilityDisplayId())
                     .vulnerabilityName(r.name())
                     .severity(severityFromOrdinal(r.severity()))
                     .assessmentId(r.assessmentId())

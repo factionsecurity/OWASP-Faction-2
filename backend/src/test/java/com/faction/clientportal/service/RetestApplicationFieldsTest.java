@@ -58,6 +58,24 @@ class RetestApplicationFieldsTest extends TestContainersConfig {
     }
 
     @Test
+    void aRetestCarriesItsVulnerabilitysDisplayId() {
+        String displayId = "VID-" + UUID.randomUUID();
+        String asmt = assessmentRepository.save(Assessment.builder()
+                .name("A").assessmentTypeId("t").status("Testing")
+                .createdAt(LocalDateTime.now()).build()).getId();
+        String vuln = vulnerabilityRepository.save(Vulnerability.builder()
+                .name("SQLi").displayId(displayId).assessmentId(asmt)
+                .severity(VulnerabilitySeverity.HIGH).order(0)
+                .status("Open").openedAt(LocalDateTime.now())
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build()).getId();
+        Retest r = retestRepository.save(Retest.builder()
+                .vulnerabilityId(vuln).assessmentId(asmt).status("PASSED")
+                .createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
+
+        assertThat(retestService.getById(r.getId()).getVulnerabilityDisplayId()).isEqualTo(displayId);
+    }
+
+    @Test
     void aRetestWithNoApplicationLeavesThemBlank() {
         Retest r = retestRepository.save(Retest.builder()
                 .vulnerabilityId("missing").assessmentId("missing").status("PASSED")

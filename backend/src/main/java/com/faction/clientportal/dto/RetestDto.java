@@ -12,6 +12,8 @@ import java.util.List;
 public class RetestDto {
     private String id;
     private String vulnerabilityId;
+    /** The retested vulnerability's Vulnerability ID (e.g. VID-42), resolved by the service. */
+    private String vulnerabilityDisplayId;
     private String vulnerabilityName;
     private String vulnerabilitySeverity;
     private String assessmentId;
