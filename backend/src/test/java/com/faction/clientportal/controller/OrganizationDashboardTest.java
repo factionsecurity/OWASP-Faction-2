@@ -95,13 +95,13 @@ class OrganizationDashboardTest extends TestContainersConfig {
         allReader = token("all-reader-" + UUID.randomUUID(), Permission.VULNERABILITIES_READ_ALL);
     }
 
-    /** Other suites share the database: the switch is always off when a test ends. */
+    /** Other suites share the database: the override is always back on when a test ends. */
     @AfterEach
-    void trackExceptionsAsExceptionsAgain() {
-        exceptionsTrackedAsOpen(false);
+    void exceptionsOverrideSlaAgain() {
+        exceptionsOverrideSla(true);
     }
 
-    private void exceptionsTrackedAsOpen(boolean on) {
+    private void exceptionsOverrideSla(boolean on) {
         OrganizationDashboardConfigDto current = dashboardConfig.get();
         dashboardConfig.update(new OrganizationDashboardConfigDto(
                 current.showExceptions(), current.showPlannedRemediation(), on), null);
@@ -387,10 +387,10 @@ class OrganizationDashboardTest extends TestContainersConfig {
         assertThat(planned(summaryBody(orgUser))).containsExactly(0, 0, 0);
     }
 
-    // ── exceptions tracked as open ──────────────────────────────────────────────
+    // ── exceptions override SLA tracking: off ───────────────────────────────────
 
     @Test
-    void exceptedFindingsCountAsOpen_whenTrackedAsOpen() throws Exception {
+    void exceptedFindingsCountAsOpen_whenExceptionsDoNotOverrideSla() throws Exception {
         String org = fixture.organization("Tracked Exceptions Org").getId();
         String assessment = fixture.assessment(org, null, org1.workflowAId(), "Tracked exceptions");
         fixture.save(fixture.finding(assessment, "open-within", VulnerabilitySeverity.HIGH, "Open",
@@ -405,27 +405,29 @@ class OrganizationDashboardTest extends TestContainersConfig {
         jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + 1 WHERE id = ?",
                 exceptedId);
 
-        String offBody = summaryBody(allReader, "organizationIds", org);
-        Expected off = read(offBody);
-        assertThat(List.of(off.total(), off.open(), off.closed(), off.exceptions(), off.withinSla(), off.outsideSla()))
+        String overriddenBody = summaryBody(allReader, "organizationIds", org);
+        Expected overridden = read(overriddenBody);
+        assertThat(List.of(overridden.total(), overridden.open(), overridden.closed(), overridden.exceptions(),
+                overridden.withinSla(), overridden.outsideSla()))
                 .containsExactly(3L, 1L, 1L, 1L, 1L, 0L);
-        assertThat(planned(offBody)).containsExactly(0, 0, 0);
+        assertThat(planned(overriddenBody)).containsExactly(0, 0, 0);
 
-        exceptionsTrackedAsOpen(true);
+        exceptionsOverrideSla(false);
 
-        String onBody = summaryBody(allReader, "organizationIds", org);
-        Expected on = read(onBody);
-        assertThat(List.of(on.total(), on.open(), on.closed(), on.exceptions(), on.withinSla(), on.outsideSla()))
+        String trackedBody = summaryBody(allReader, "organizationIds", org);
+        Expected tracked = read(trackedBody);
+        assertThat(List.of(tracked.total(), tracked.open(), tracked.closed(), tracked.exceptions(),
+                tracked.withinSla(), tracked.outsideSla()))
                 .containsExactly(3L, 2L, 1L, 1L, 1L, 1L);
-        assertThat(on.total()).isEqualTo(on.open() + on.closed());
-        assertThat(on.exceptionActive()).isEqualTo(1);
-        assertThat(planned(onBody)).containsExactly(1, 1, 0);
-        assertEveryTileEqualsItsList(org, on);
+        assertThat(tracked.total()).isEqualTo(tracked.open() + tracked.closed());
+        assertThat(tracked.exceptionActive()).isEqualTo(1);
+        assertThat(planned(trackedBody)).containsExactly(1, 1, 0);
+        assertEveryTileEqualsItsList(org, tracked);
         assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "ANY")).isEqualTo(1);
 
-        exceptionsTrackedAsOpen(false);
+        exceptionsOverrideSla(true);
 
-        assertThat(read(summaryBody(allReader, "organizationIds", org))).isEqualTo(off);
+        assertThat(read(summaryBody(allReader, "organizationIds", org))).isEqualTo(overridden);
         assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(0, 0, 0);
     }
 

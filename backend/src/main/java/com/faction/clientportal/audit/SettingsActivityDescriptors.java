@@ -108,7 +108,7 @@ public class SettingsActivityDescriptors {
                 .settings(() -> OrganizationDashboardConfig.builder().build())
                 .field("showExceptions", "Show exceptions")
                 .field("showPlannedRemediation", "Show planned remediation")
-                .field("exceptionsTrackedAsOpen", "Exclude exceptions from SLA tracking")
+                .field("exceptionsOverrideSla", "Exceptions override SLA tracking")
                 .ignore("updatedAt", "updatedBy")
                 .build();
     }

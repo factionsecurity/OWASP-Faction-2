@@ -91,7 +91,7 @@ class SettingsActivityRoundTripTest extends TestContainersConfig {
         edits.put("vulnerability ID settings", () -> json(put("/api/v1/admin/vulnerability-id-config"),
                 "{\"prefix\":\"RTRIP\"}"));
         edits.put("organizational dashboard settings", () -> json(put("/api/v1/organization-dashboard/config"),
-                "{\"showExceptions\":false,\"showPlannedRemediation\":true,\"exceptionsTrackedAsOpen\":false}"));
+                "{\"showExceptions\":false,\"showPlannedRemediation\":true,\"exceptionsOverrideSla\":true}"));
         edits.put("email settings", () -> json(put("/api/v1/admin/email-config"),
                 "{\"fromName\":\"Round Trip Sender\"}"));
         edits.put("email notification settings", () -> json(put("/api/v1/admin/email-notification-config"),

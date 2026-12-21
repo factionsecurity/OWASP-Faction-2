@@ -45,13 +45,16 @@ public class OrganizationDashboardConfigService {
         }
     }
 
-    /** True when an exception does not change how a finding is tracked. */
+    /**
+     * True when an exception does not change how a finding is tracked: "Exceptions override SLA
+     * tracking" is off.
+     */
     public boolean exceptionsTrackedAsOpen() {
-        return get().exceptionsTrackedAsOpen();
+        return !get().exceptionsOverrideSla();
     }
 
     /**
-     * Saves the settings. Changing {@code exceptionsTrackedAsOpen} recalculates the stored due dates
+     * Saves the settings. Changing {@code exceptionsOverrideSla} recalculates the stored due dates
      * of every open finding under an exception before returning.
      */
     @Transactional
@@ -59,10 +62,10 @@ public class OrganizationDashboardConfigService {
         OrganizationDashboardConfig config = repository.findById(OrganizationDashboardConfig.DEFAULT_ID)
                 .orElseGet(() -> OrganizationDashboardConfig.builder()
                         .id(OrganizationDashboardConfig.DEFAULT_ID).build());
-        boolean trackingChanged = config.isExceptionsTrackedAsOpen() != dto.exceptionsTrackedAsOpen();
+        boolean trackingChanged = config.isExceptionsOverrideSla() != dto.exceptionsOverrideSla();
         config.setShowExceptions(dto.showExceptions());
         config.setShowPlannedRemediation(dto.showPlannedRemediation());
-        config.setExceptionsTrackedAsOpen(dto.exceptionsTrackedAsOpen());
+        config.setExceptionsOverrideSla(dto.exceptionsOverrideSla());
         config.setUpdatedAt(LocalDateTime.now());
         config.setUpdatedBy(auth == null ? null : auth.getName());
         OrganizationDashboardConfig saved = repository.save(config);
@@ -76,6 +79,6 @@ public class OrganizationDashboardConfigService {
 
     private static OrganizationDashboardConfigDto toDto(OrganizationDashboardConfig config) {
         return new OrganizationDashboardConfigDto(config.isShowExceptions(),
-                config.isShowPlannedRemediation(), config.isExceptionsTrackedAsOpen());
+                config.isShowPlannedRemediation(), config.isExceptionsOverrideSla());
     }
 }

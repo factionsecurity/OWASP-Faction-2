@@ -2889,7 +2889,8 @@ export interface VulnDrilldownFilters {
 export interface OrganizationDashboardConfig {
   showExceptions: boolean;
   showPlannedRemediation: boolean;
-  exceptionsTrackedAsOpen: boolean;
+  /** On: an exception takes a finding out of the open and SLA counts and extends its due date. */
+  exceptionsOverrideSla: boolean;
 }
 
 /**

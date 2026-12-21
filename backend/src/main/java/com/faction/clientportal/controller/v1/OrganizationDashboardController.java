@@ -3,6 +3,7 @@ package com.faction.clientportal.controller.v1;
 import com.faction.clientportal.audit.LogActivity;
 import com.faction.clientportal.dto.OrganizationDashboardConfigDto;
 import com.faction.clientportal.dto.OrganizationDashboardDto;
+import com.faction.clientportal.dto.UpdateOrganizationDashboardConfigRequest;
 import com.faction.clientportal.dto.common.JsonApiResponse;
 import com.faction.clientportal.model.Permission;
 import com.faction.clientportal.security.RequiresPermission;
@@ -12,6 +13,7 @@ import com.faction.clientportal.util.ResponseUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -71,7 +73,7 @@ public class OrganizationDashboardController {
     })
     @Operation(summary = "Organizational dashboard settings",
             description = "Whether the dashboard shows the Exceptions section and tile, whether it shows planned "
-                    + "remediation, and whether exceptions are tracked as open. Defaults apply until saved.")
+                    + "remediation, and whether exceptions override SLA tracking. Defaults apply until saved.")
     public ResponseEntity<JsonApiResponse<OrganizationDashboardConfigDto>> getConfig() {
         return ResponseUtil.success("Organization dashboard settings retrieved successfully", configService.get());
     }
@@ -81,9 +83,9 @@ public class OrganizationDashboardController {
     @LogActivity(type = "organizational dashboard settings")
     @Operation(summary = "Update organizational dashboard settings (Super Admin only)")
     public ResponseEntity<JsonApiResponse<OrganizationDashboardConfigDto>> updateConfig(
-            @RequestBody OrganizationDashboardConfigDto request,
+            @Valid @RequestBody UpdateOrganizationDashboardConfigRequest request,
             Authentication authentication) {
         return ResponseUtil.success("Organization dashboard settings updated",
-                configService.update(request, authentication));
+                configService.update(request.toDto(), authentication));
     }
 }

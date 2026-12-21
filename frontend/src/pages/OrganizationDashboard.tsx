@@ -150,7 +150,7 @@ export default function OrganizationDashboard() {
       .catch(() => setTypeOptions([]));
     organizationDashboardApi.getConfig()
       .then(r => setConfig(r.data))
-      .catch(() => setConfig({ showExceptions: true, showPlannedRemediation: false, exceptionsTrackedAsOpen: false }));
+      .catch(() => setConfig({ showExceptions: true, showPlannedRemediation: false, exceptionsOverrideSla: true }));
   }, []);
 
   // Divisions of the selected organizations, or every visible one when none is selected — then

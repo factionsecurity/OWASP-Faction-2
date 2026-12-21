@@ -24,8 +24,9 @@ import java.util.Map;
  * stored dates never lag the row they describe. The rules mirror what the readers compute today:
  * due is {@code openedAt + pastDueDays}; the warning window opens {@code warningDays} before that;
  * a finding under exception whose expiry is later than that is due at the expiry instead — unless
- * exceptions are tracked as open ({@link OrganizationDashboardConfigService#exceptionsTrackedAsOpen}),
- * when an exception leaves the due date alone. A finding's SLAs are its assessment's workflow's.
+ * "Exceptions override SLA tracking" is off
+ * ({@link OrganizationDashboardConfigService#exceptionsTrackedAsOpen}), when an exception leaves the
+ * due date alone. A finding's SLAs are its assessment's workflow's.
  */
 @Service
 @RequiredArgsConstructor
@@ -95,7 +96,7 @@ public class SlaService {
 
     /**
      * The SLAs of one workflow keyed by severity. A null workflow has none. Exceptions extend the due
-     * date unless the dashboard settings track them as open.
+     * date unless "Exceptions override SLA tracking" is off.
      */
     public SlaPolicy policyFor(AssessmentWorkflow workflow) {
         return SlaPolicy.of(workflow == null ? null : workflow.getVulnerabilitySlas(),

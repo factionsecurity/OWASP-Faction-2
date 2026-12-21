@@ -4,5 +4,5 @@ package com.faction.clientportal.dto;
 public record OrganizationDashboardConfigDto(
         boolean showExceptions,
         boolean showPlannedRemediation,
-        boolean exceptionsTrackedAsOpen) {
+        boolean exceptionsOverrideSla) {
 }

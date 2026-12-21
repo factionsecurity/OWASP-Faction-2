@@ -148,7 +148,7 @@ class SlaServiceTest {
     }
 
     @Test
-    void exceptionDoesNotExtendDueDate_whenTrackedAsOpen() {
+    void exceptionDoesNotExtendDueDate_whenExceptionsDoNotOverrideSla() {
         when(dashboardConfigService.exceptionsTrackedAsOpen()).thenReturn(true);
         Vulnerability v = open(VulnerabilitySeverity.HIGH);
         v.setStatus("Exception");
@@ -162,7 +162,7 @@ class SlaServiceTest {
     }
 
     @Test
-    void exceptionExtendsDueDateThroughTheService_whenNotTrackedAsOpen() {
+    void exceptionExtendsDueDateThroughTheService_whenExceptionsOverrideSla() {
         when(dashboardConfigService.exceptionsTrackedAsOpen()).thenReturn(false);
         Vulnerability v = open(VulnerabilitySeverity.HIGH);
         v.setStatus("Exception");

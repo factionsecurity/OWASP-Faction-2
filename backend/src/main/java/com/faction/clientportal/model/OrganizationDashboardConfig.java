@@ -38,10 +38,14 @@ public class OrganizationDashboardConfig {
     @Column(name = "show_planned_remediation", nullable = false)
     private boolean showPlannedRemediation = false;
 
-    /** An exception does not change tracking: the finding still counts as open and as within or outside its SLA. */
+    /**
+     * An exception takes the finding out of the open and SLA counts and extends its due date to the
+     * exception's expiry. Off: an exception does not change tracking, so the finding still counts as
+     * open and as within or outside its SLA.
+     */
     @Builder.Default
-    @Column(name = "exceptions_tracked_as_open", nullable = false)
-    private boolean exceptionsTrackedAsOpen = false;
+    @Column(name = "exceptions_override_sla", nullable = false)
+    private boolean exceptionsOverrideSla = true;
 
     private LocalDateTime updatedAt;
 

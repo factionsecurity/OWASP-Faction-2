@@ -81,7 +81,7 @@ export default function OrganizationDashboardConfig() {
   const changed = !!saved && !!draft && (
     saved.showExceptions !== draft.showExceptions
     || saved.showPlannedRemediation !== draft.showPlannedRemediation
-    || saved.exceptionsTrackedAsOpen !== draft.exceptionsTrackedAsOpen);
+    || saved.exceptionsOverrideSla !== draft.exceptionsOverrideSla);
   const set = (patch: Partial<Config>) => setDraft((d) => (d ? { ...d, ...patch } : d));
 
   return (
@@ -108,12 +108,12 @@ export default function OrganizationDashboardConfig() {
           />
           <h3 className="od-section-heading">SLA tracking</h3>
           <Switch
-            id="od-exceptions-open"
-            label="Exclude exceptions from SLA tracking"
-            help="An exception does not change how a finding is tracked: it still counts as open and as within or outside its SLA."
-            checked={draft.exceptionsTrackedAsOpen}
+            id="od-exceptions-override-sla"
+            label="Exceptions override SLA tracking"
+            help="An exception takes a finding out of the open and SLA counts and extends its due date to the exception's expiry. When off, an exception does not change how a finding is tracked."
+            checked={draft.exceptionsOverrideSla}
             disabled={saving}
-            onChange={(v) => set({ exceptionsTrackedAsOpen: v })}
+            onChange={(v) => set({ exceptionsOverrideSla: v })}
           />
           <div className="aic-actions">
             <Button onClick={handleSave} disabled={saving || !changed}>

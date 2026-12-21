@@ -75,12 +75,12 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
     }
 
     /**
-     * Other suites share the database: the switch is turned off through the service, so excepted
-     * findings get their extended due dates back, not just the row reset.
+     * Other suites share the database: the override is turned back on through the service, so
+     * excepted findings get their extended due dates back, not just the row reset.
      */
     @AfterEach
-    void trackExceptionsAsExceptionsAgain() {
-        service.update(new OrganizationDashboardConfigDto(true, false, false), null);
+    void exceptionsOverrideSlaAgain() {
+        service.update(new OrganizationDashboardConfigDto(true, false, true), null);
     }
 
     private Role role(String name, String permission) {
@@ -99,7 +99,7 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
 
     @Test
     void defaultsWhenNoRowExists() {
-        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(true, false, false));
+        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(true, false, true));
         assertThat(service.exceptionsTrackedAsOpen()).isFalse();
     }
 
@@ -107,16 +107,17 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
     void updatePersistsAndReadsBack() {
         var auth = new UsernamePasswordAuthenticationToken("orgdash-config-admin", null, List.of());
 
-        OrganizationDashboardConfigDto saved = service.update(new OrganizationDashboardConfigDto(false, true, true), auth);
+        OrganizationDashboardConfigDto saved = service.update(new OrganizationDashboardConfigDto(false, true, false), auth);
 
-        assertThat(saved).isEqualTo(new OrganizationDashboardConfigDto(false, true, true));
-        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(false, true, true));
+        assertThat(saved).isEqualTo(new OrganizationDashboardConfigDto(false, true, false));
+        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(false, true, false));
+        // Override off: an exception no longer changes how a finding is tracked.
         assertThat(service.exceptionsTrackedAsOpen()).isTrue();
     }
 
     @Test
     void putRequiresSuperAdmin() throws Exception {
-        String body = "{\"showExceptions\":false,\"showPlannedRemediation\":true,\"exceptionsTrackedAsOpen\":true}";
+        String body = "{\"showExceptions\":false,\"showPlannedRemediation\":true,\"exceptionsOverrideSla\":false}";
 
         mockMvc.perform(put(URL).header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -127,7 +128,24 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.showExceptions").value(false))
                 .andExpect(jsonPath("$.data.showPlannedRemediation").value(true))
-                .andExpect(jsonPath("$.data.exceptionsTrackedAsOpen").value(true));
+                .andExpect(jsonPath("$.data.exceptionsOverrideSla").value(false));
+    }
+
+    @Test
+    void putRejectsABodyMissingAField() throws Exception {
+        // A missing boolean must not read as false: that would silently turn the override off.
+        for (String body : List.of(
+                "{\"showExceptions\":true,\"showPlannedRemediation\":false}",
+                "{\"showPlannedRemediation\":false,\"exceptionsOverrideSla\":true}",
+                "{\"showExceptions\":true,\"exceptionsOverrideSla\":true}",
+                "{\"showExceptions\":true,\"showPlannedRemediation\":false,\"exceptionsOverrideSla\":null}")) {
+            mockMvc.perform(put(URL).header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+
+        assertThat(repository.findAll()).isEmpty();
+        assertThat(service.get()).isEqualTo(new OrganizationDashboardConfigDto(true, false, true));
     }
 
     @Test
@@ -136,7 +154,7 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.showExceptions").value(true))
                 .andExpect(jsonPath("$.data.showPlannedRemediation").value(false))
-                .andExpect(jsonPath("$.data.exceptionsTrackedAsOpen").value(false));
+                .andExpect(jsonPath("$.data.exceptionsOverrideSla").value(true));
     }
 
     @Test
@@ -144,7 +162,7 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
         mockMvc.perform(put(URL).header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"showExceptions\":false,\"showPlannedRemediation\":false,"
-                                + "\"exceptionsTrackedAsOpen\":false}"))
+                                + "\"exceptionsOverrideSla\":true}"))
                 .andExpect(status().isOk());
 
         assertThat(activityLog.findAll()).singleElement().satisfies(row -> {
@@ -159,7 +177,7 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
         mockMvc.perform(put(URL).header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"showExceptions\":false,\"showPlannedRemediation\":true,"
-                                + "\"exceptionsTrackedAsOpen\":false}"))
+                                + "\"exceptionsOverrideSla\":true}"))
                 .andExpect(status().isOk());
 
         assertThat(activityLog.findAll()).singleElement().satisfies(row ->
@@ -188,13 +206,13 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
         assertThat(dueAt(exceptedId)).isEqualTo(expiry);
         assertThat(dueAt(closedId)).isNull();
 
-        service.update(new OrganizationDashboardConfigDto(true, false, true), auth);
+        service.update(new OrganizationDashboardConfigDto(true, false, false), auth);
 
         // Workflow A's HIGH SLA is 60 days.
         assertThat(dueAt(exceptedId)).isEqualTo(opened.plusDays(60));
         assertThat(dueAt(closedId)).isNull();
 
-        service.update(new OrganizationDashboardConfigDto(true, false, false), auth);
+        service.update(new OrganizationDashboardConfigDto(true, false, true), auth);
 
         assertThat(dueAt(exceptedId)).isEqualTo(expiry);
         assertThat(dueAt(closedId)).isNull();
