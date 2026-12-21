@@ -88,6 +88,8 @@ class SettingsActivityRoundTripTest extends TestContainersConfig {
         edits.put("region settings", () -> json(put("/api/v1/config/regions"), "[\"Mars\",\"Venus\"]"));
         edits.put("application ID settings", () -> json(put("/api/v1/admin/application-id-config"),
                 "{\"prefix\":\"APPX\",\"nextNumber\":7,\"enabled\":true}"));
+        edits.put("vulnerability ID settings", () -> json(put("/api/v1/admin/vulnerability-id-config"),
+                "{\"prefix\":\"RTRIP\"}"));
         edits.put("email settings", () -> json(put("/api/v1/admin/email-config"),
                 "{\"fromName\":\"Round Trip Sender\"}"));
         edits.put("email notification settings", () -> json(put("/api/v1/admin/email-notification-config"),

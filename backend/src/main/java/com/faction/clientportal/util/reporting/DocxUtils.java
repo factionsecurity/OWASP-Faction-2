@@ -859,7 +859,7 @@ public class DocxUtils {
                 nxml = nxml.replaceAll("\\$\\{tracking\\}",
                         v.getTrackingId() == null ? "" : v.getTrackingId());
                 nxml = nxml.replaceAll("\\$\\{vulnId\\}",
-                        v.getDisplayId() == null ? "" : v.getDisplayId());
+                        Matcher.quoteReplacement(v.getDisplayId() == null ? "" : v.getDisplayId()));
                 if (!assetLocationIsLinked(v)) {
                     nxml = nxml.replaceAll("\\$\\{assetLocation\\}", assetLocation(v));
                 }

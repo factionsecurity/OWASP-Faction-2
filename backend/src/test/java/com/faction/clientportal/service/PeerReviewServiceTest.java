@@ -136,6 +136,35 @@ class PeerReviewServiceTest {
         assertThat(pendingReview.getReviewerUserIds()).containsExactly("user-2", "user-9");
     }
 
+    /**
+     * The Vulnerability ID cannot be edited anywhere. A reviewer's client sends the whole
+     * vulnerability snapshot back on save; whatever ID it carries is ignored and the stored one kept.
+     */
+    @Test
+    void updateReview_keepsTheStoredDisplayIdWhateverTheClientSends() {
+        pendingReview.setVulnerabilities(new ArrayList<>(List.of(
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-1").displayId("VID-7").name("SQLi").build(),
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-2").displayId("VID-8").name("XSS").build())));
+        when(peerReviewRepository.findById("review-1")).thenReturn(Optional.of(pendingReview));
+        when(assessmentRepository.findByIdAndDeletedAtIsNull("assess-1")).thenReturn(Optional.of(assessment));
+        when(peerReviewRepository.save(any(PeerReview.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdatePeerReviewRequest request = new UpdatePeerReviewRequest();
+        request.setVulnerabilities(List.of(
+                com.faction.clientportal.dto.PeerReviewVulnerabilityDto.builder()
+                        .vulnerabilityId("vuln-1").displayId("VID-999").name("SQLi")
+                        .revisedDescription("edited").build(),
+                com.faction.clientportal.dto.PeerReviewVulnerabilityDto.builder()
+                        .vulnerabilityId("vuln-2").displayId("").name("XSS").build()));
+
+        service.updateReview("review-1", request, "amy");
+
+        assertThat(pendingReview.getVulnerabilities())
+                .extracting(PeerReviewVulnerability::getDisplayId)
+                .containsExactly("VID-7", "VID-8");
+        assertThat(pendingReview.getVulnerabilities().get(0).getRevisedDescription()).isEqualTo("edited");
+    }
+
     // ── submitForPeerReview ───────────────────────────────────────────────────
 
     @Test

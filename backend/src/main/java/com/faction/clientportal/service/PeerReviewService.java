@@ -425,8 +425,16 @@ public class PeerReviewService {
             review.setFieldNotes(new HashMap<>(request.getFieldNotes()));
         }
         if (request.getVulnerabilities() != null) {
+            // The Vulnerability ID is not editable: keep the snapshot's own, whatever the client sent.
+            Map<String, String> storedDisplayIds = new HashMap<>();
+            if (review.getVulnerabilities() != null) {
+                review.getVulnerabilities().forEach(v -> {
+                    if (v.getVulnerabilityId() != null) storedDisplayIds.put(v.getVulnerabilityId(), v.getDisplayId());
+                });
+            }
             List<PeerReviewVulnerability> updatedVulns = request.getVulnerabilities().stream()
                     .map(PeerReviewVulnerabilityDto::toEntity)
+                    .peek(v -> v.setDisplayId(storedDisplayIds.get(v.getVulnerabilityId())))
                     .collect(Collectors.toList());
             review.setVulnerabilities(updatedVulns);
         }
