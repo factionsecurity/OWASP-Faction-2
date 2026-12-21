@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,9 +27,13 @@ public class OrganizationDashboardService {
     private final VulnerabilityRepository vulnerabilityRepository;
     private final VulnerabilityScopeResolver scopeResolver;
 
-    public OrganizationDashboardDto summary(List<String> organizationIds, String subOrganizationId,
-                                            List<String> assessmentTypeIds, Authentication authentication) {
-        var es = scopeResolver.effectiveScope(organizationIds, (String) null, authentication);
+    /** The dashboard's narrowing filters; every one is optional and only narrows within the caller's scope. */
+    public record Filters(List<String> organizationIds, String subOrganizationId,
+                          List<String> assessmentTypeIds, List<String> applicationIds,
+                          LocalDateTime openedFrom, LocalDateTime openedTo) {}
+
+    public OrganizationDashboardDto summary(Filters filters, Authentication authentication) {
+        var es = scopeResolver.effectiveScope(filters.organizationIds(), (String) null, authentication);
         if (es.denied()) {
             return OrganizationDashboardDto.empty();
         }
@@ -37,11 +42,14 @@ public class OrganizationDashboardService {
         var criteria = VulnerabilitySearchCriteria.builder()
                 .organizationIds(es.orgIds())
                 .scopeAppIds(es.scopeAppIds())
-                .subOrganizationId(subOrganizationId == null || subOrganizationId.isBlank() ? null : subOrganizationId)
+                .subOrganizationId(filters.subOrganizationId() == null || filters.subOrganizationId().isBlank() ? null : filters.subOrganizationId())
                 .applicationIds(es.appIds())
                 .teamIds(es.teamIds())
                 .assessorId(es.assessorId())
-                .assessmentTypeIds(assessmentTypeIds)
+                .assessmentTypeIds(filters.assessmentTypeIds())
+                .filterApplicationIds(filters.applicationIds())
+                .openedFrom(filters.openedFrom())
+                .openedTo(filters.openedTo())
                 // The rows count closed findings themselves; the list's "hide closed" must not apply.
                 .includeClosed(true)
                 .build();
@@ -55,6 +63,7 @@ public class OrganizationDashboardService {
         long untrackedWithoutSeverity = 0;
         VulnerabilitySeverity[] severities = VulnerabilitySeverity.values();
         long[] trackedBySeverity = new long[severities.length];
+        long[] openBySeverity = new long[severities.length];
         long[] untrackedBySeverity = new long[severities.length];
 
         for (DashboardRow row : rows) {
@@ -77,7 +86,10 @@ public class OrganizationDashboardService {
             plannedTotal += row.plannedTotal();
             plannedWithin += row.plannedWithin();
             plannedOutside += row.plannedOutside();
-            if (named) trackedBySeverity[row.severity()] += row.total();
+            if (named) {
+                trackedBySeverity[row.severity()] += row.total();
+                openBySeverity[row.severity()] += row.open();
+            }
         }
         Map<String, Long> notCountedBySeverity = bySeverity(untrackedBySeverity);
         if (untrackedWithoutSeverity > 0) {
@@ -86,7 +98,7 @@ public class OrganizationDashboardService {
         return new OrganizationDashboardDto(total, open, closed, exceptions, withinSla, outsideSla,
                 exceptionActive, exceptionExpiring, exceptionExpired,
                 plannedTotal, plannedWithin, plannedOutside,
-                bySeverity(trackedBySeverity), notCounted, notCountedBySeverity);
+                bySeverity(trackedBySeverity), notCounted, notCountedBySeverity, bySeverity(openBySeverity));
     }
 
     /** Severity name → count in severity order (CRITICAL first), leaving out severities with none. */

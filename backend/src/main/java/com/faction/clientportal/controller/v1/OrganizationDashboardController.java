@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -53,16 +55,20 @@ public class OrganizationDashboardController {
                     + "workflow) the caller may read: total, open, closed, exceptions, within / outside SLA, "
                     + "active / expiring / expired exceptions, tracked findings per severity, and the untracked "
                     + "findings left out (`notCounted`, per severity, findings with no severity under `NONE`). Narrowed within the caller's scope by "
-                    + "`organizationIds` (multi-valued), `subOrganizationId` and `assessmentTypeIds` (multi-valued). Each count equals the total of "
+                    + "`organizationIds` (multi-valued), `subOrganizationId`, `assessmentTypeIds` and `applicationIds` (multi-valued), and an `openedFrom`/`openedTo` date-time range (ISO, inclusive) over when each finding was opened. `openSeverities` counts the open tracked findings per severity. Each count equals the total of "
                     + "`GET /vulnerabilities` with the matching `tracked`, `statusGroup`, `slaState`, "
-                    + "`exceptionState`, `severities` and `assessmentTypeIds` filters.")
+                    + "`exceptionState`, `severities`, `assessmentTypeIds`, `applicationIds` and `openedFrom`/`openedTo` filters.")
     public ResponseEntity<JsonApiResponse<OrganizationDashboardDto>> getSummary(
             @RequestParam(required = false) List<String> organizationIds,
             @RequestParam(required = false) String subOrganizationId,
             @RequestParam(required = false) List<String> assessmentTypeIds,
+            @RequestParam(required = false) List<String> applicationIds,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime openedFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime openedTo,
             Authentication authentication) {
         return ResponseUtil.success("Organization dashboard retrieved successfully",
-                organizationDashboardService.summary(organizationIds, subOrganizationId, assessmentTypeIds, authentication));
+                organizationDashboardService.summary(new OrganizationDashboardService.Filters(organizationIds, subOrganizationId,
+                        assessmentTypeIds, applicationIds, openedFrom, openedTo), authentication));
     }
 
     @GetMapping("/config")

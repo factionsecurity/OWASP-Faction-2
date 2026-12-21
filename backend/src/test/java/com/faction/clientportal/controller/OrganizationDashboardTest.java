@@ -311,6 +311,110 @@ class OrganizationDashboardTest extends TestContainersConfig {
         assertThat(summary(orgUser, "organizationIds", org2Id, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
     }
 
+    // ── applications ────────────────────────────────────────────────────────────
+
+    @Test
+    void summaryNarrowsByApplication() throws Exception {
+        String org = org1.organizationId();
+        String appA = org1.applicationAId();
+        String appB = org1.applicationBId();
+
+        Expected a = summary(allReader, "organizationIds", org, "applicationIds", appA);
+        Expected b = summary(allReader, "organizationIds", org, "applicationIds", appB);
+        Expected both = summary(allReader, "organizationIds", org, "applicationIds", appA + "," + appB);
+
+        assertThat(a).isEqualTo(APP_A);
+        assertThat(b.total()).isEqualTo(1);
+        assertThat(both).isEqualTo(ORG1);
+        assertThat(summary(allReader, "organizationIds", org, "applicationIds", "no-such-app")).isEqualTo(ZERO);
+        // Combined with an organization filter: organization 2 holds neither application.
+        assertThat(summary(allReader, "organizationIds", org2Id, "applicationIds", appA)).isEqualTo(ZERO);
+        // The counts still equal the lists they link to.
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "applicationIds", appA))
+                .isEqualTo(a.total());
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "applicationIds", appA + "," + appB))
+                .isEqualTo(both.open());
+    }
+
+    @Test
+    void applicationFilterNeverWidensScope() throws Exception {
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+        String org2App = applicationRepository.save(Application.builder()
+                .name("Org 2 App " + UUID.randomUUID()).organizationId(org2Id).build()).getId();
+        jdbcTemplate.update("UPDATE assessments SET application_id = ? WHERE id = ?", org2App, fixtureOrg2Assessment);
+
+        // Control: the filter does find the application for someone who may read organization 2.
+        assertThat(summary(allReader, "organizationIds", org2Id, "applicationIds", org2App).total()).isEqualTo(1);
+        assertThat(summary(orgUser, "applicationIds", org2App)).isEqualTo(ZERO);
+        assertThat(summary(orgUser, "organizationIds", org2Id, "applicationIds", org2App)).isEqualTo(ZERO);
+    }
+
+    // ── opened date ─────────────────────────────────────────────────────────────
+
+    @Test
+    void summaryNarrowsByOpenedDate() throws Exception {
+        String org = fixture.organization("Opened Date Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Opened dates");
+        for (var entry : List.of(
+                Map.entry("before", LocalDateTime.of(2025, 1, 10, 12, 0, 0)),
+                Map.entry("at-from", LocalDateTime.of(2025, 6, 1, 0, 0, 0)),
+                Map.entry("inside", LocalDateTime.of(2025, 6, 15, 12, 0, 0)),
+                Map.entry("at-to", LocalDateTime.of(2025, 6, 30, 23, 59, 59)),
+                Map.entry("after", LocalDateTime.of(2025, 7, 1, 0, 0, 0)))) {
+            fixture.save(fixture.finding(assessment, entry.getKey(), VulnerabilitySeverity.HIGH, "Open",
+                    entry.getValue()));
+        }
+
+        Expected all = summary(allReader, "organizationIds", org);
+        Expected range = summary(allReader, "organizationIds", org,
+                "openedFrom", "2025-06-01T00:00:00", "openedTo", "2025-06-30T23:59:59");
+        Expected fromOnly = summary(allReader, "organizationIds", org, "openedFrom", "2025-06-15T12:00:00");
+        Expected toOnly = summary(allReader, "organizationIds", org, "openedTo", "2025-06-01T00:00:00");
+
+        assertThat(all.total()).isEqualTo(5);
+        assertThat(range.total()).isEqualTo(3);
+        assertThat(fromOnly.total()).isEqualTo(3);
+        assertThat(toOnly.total()).isEqualTo(2);
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true",
+                "openedFrom", "2025-06-01T00:00:00", "openedTo", "2025-06-30T23:59:59")).isEqualTo(range.total());
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "openedFrom", "2025-06-15T12:00:00"))
+                .isEqualTo(fromOnly.total());
+    }
+
+    // ── open-only severities ────────────────────────────────────────────────────
+
+    @Test
+    void openSeveritiesCountOnlyOpenTrackedFindings() throws Exception {
+        String org = fixture.organization("Open Severities Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Open severities");
+        LocalDateTime opened = LocalDateTime.now().minusDays(5);
+        fixture.save(fixture.finding(assessment, "high-open", VulnerabilitySeverity.HIGH, "Open", opened));
+        fixture.save(fixture.finding(assessment, "high-open-2", VulnerabilitySeverity.HIGH, "Open", opened));
+        fixture.save(fixture.finding(assessment, "high-closed", VulnerabilitySeverity.HIGH, "Closed", opened));
+        Vulnerability excepted = fixture.finding(assessment, "high-excepted", VulnerabilitySeverity.HIGH,
+                "Exception", opened);
+        excepted.setExceptionExpiryDate(LocalDateTime.now().plusDays(100));
+        fixture.save(excepted);
+        fixture.save(fixture.finding(assessment, "medium-closed", VulnerabilitySeverity.MEDIUM, "Closed", opened));
+        // The fixture workflow sets no SLA for INFORMATIONAL: open, but not tracked.
+        fixture.save(fixture.finding(assessment, "info-open", VulnerabilitySeverity.INFORMATIONAL, "Open", opened));
+
+        String body = summaryBody(allReader, "organizationIds", org);
+        Map<String, Long> severities = counts(body, "severities");
+        Map<String, Long> openSeverities = counts(body, "openSeverities");
+
+        assertThat(severities).containsExactly(Map.entry("HIGH", 4L), Map.entry("MEDIUM", 1L));
+        assertThat(openSeverities).containsExactly(Map.entry("HIGH", 2L));
+        assertThat(openSeverities).doesNotContainKey("MEDIUM").doesNotContainKey("INFORMATIONAL");
+        for (VulnerabilitySeverity severity : VulnerabilitySeverity.values()) {
+            assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "severities", severity.name()))
+                    .as("open %s", severity).isEqualTo(openSeverities.getOrDefault(severity.name(), 0L));
+        }
+        // Always returned, even with nothing open.
+        assertThat(counts(summaryBody(allReader, "organizationIds", fixture.organization("Nothing Open").getId()),
+                "openSeverities")).isEmpty();
+    }
+
     // ── planned remediation ─────────────────────────────────────────────────────
 
     /** Saves an open HIGH finding in assessment A and dates it {@code days} from the database's today. */
