@@ -98,11 +98,15 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 - Every vulnerability gets a unique, permanent Vulnerability ID, such as
   `VID-12`: a prefix plus a running number. A Super Admin sets the prefix on the
   new Vulnerability IDs tab in Assessment Config. The ID is the first column of
-  every vulnerability table and is shown at the top of every vulnerability view
-  (the panel, retests, remediation and the peer review diff), so findings with
-  the same name are easy to tell apart. Every vulnerability search matches it,
-  alongside the Tracking ID. It is the first column of the vulnerability CSV
-  exports, a `${vulnId}` variable in report templates, and a `displayId`
+  the vulnerability tables and lists (the Vulnerabilities page, an assessment's
+  vulnerability list, application detail, assessment history, vulnerability
+  alerts, the App Owner dashboard, the Retests page, the Pentester dashboard's
+  retests and the retest activity log) and is shown at the top of every
+  vulnerability view (the vulnerability panel, the retest page, the assessment's
+  vulnerability edit form, Schedule Retest and peer review), so findings with
+  the same name are easy to tell apart. Every vulnerability search matches it;
+  the Vulnerabilities page and the top-bar search also match the Tracking ID.
+  It is the first column of the vulnerability CSV exports, a `${vulnId}` variable in report templates, and a `displayId`
   property in the SARIF and CycloneDX exports. It is never editable; a new
   vulnerability's Tracking ID defaults to it and can still be overridden.
 
@@ -138,7 +142,9 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
 
 ### Upgrade notes
 - Existing vulnerabilities are numbered from `VID-1` on upgrade, oldest first.
-  Any blank Tracking ID is filled with the vulnerability's new ID.
+  Any blank Tracking ID is filled with the vulnerability's new ID. Deleted
+  vulnerabilities are numbered too, so the visible numbering has gaps. Numbers
+  are never handed out again, even after an application is purged.
 - The MCP log was kept for 90 days. It now follows the shared log retention setting, which defaults to 30 days. Raise the setting before upgrading, or MCP entries older than 30 days are removed on the first night.
 - The IP address in the user access and activity logs is read from the
   request headers named in `CLIENT_IP_HEADERS` (comma-separated, in order),

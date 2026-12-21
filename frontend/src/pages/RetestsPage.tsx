@@ -132,8 +132,10 @@ function groupCompletedRetests(
   return Array.from(groups.values()).sort((a, b) => b.newestClosedDate.localeCompare(a.newestClosedDate));
 }
 
-function CompletedGroupCard({ group, onRowClick, onOpenReports }: {
+function CompletedGroupCard({ group, idChars, onRowClick, onOpenReports }: {
   group: RetestGroup;
+  /** Characters in the longest Vulnerability ID across every card, so the ID column fits it. */
+  idChars: number;
   onRowClick: (id: string) => void;
   onOpenReports: (group: RetestGroup) => void;
 }) {
@@ -174,7 +176,8 @@ function CompletedGroupCard({ group, onRowClick, onOpenReports }: {
       <table className="retest-group-table">
         {/* Fixed widths so the columns line up from one assessment card to the next. */}
         <colgroup>
-          <col style={{ width: '90px' }} />
+          {/* As wide as the longest ID on the page (IDs never wrap), the same on every card. */}
+          <col className="retest-group-id-col" style={{ width: `calc(${idChars}ch + 1.7rem)` }} />
           <col />
           <col style={{ width: '120px' }} />
           <col style={{ width: '100px' }} />
@@ -314,6 +317,13 @@ export default function RetestsPage() {
     return groupCompletedRetests(inRange, readyReports, untestedCounts);
   }, [completedRetests, readyReports, untestedCounts, showAllDates]);
 
+  // The ID column's width, in characters of the ID font: the longest ID in any group, and never
+  // narrower than the "ID" header or the "—" placeholder.
+  const completedIdChars = useMemo(() => completedGroups.reduce(
+    (max, g) => g.retests.reduce((m, r) => Math.max(m, (r.vulnerabilityDisplayId || '').length), max),
+    3,
+  ), [completedGroups]);
+
   const completedFiltered = useMemo(() => {
     if (!search) return completedGroups;
     const q = search.toLowerCase();
@@ -340,6 +350,7 @@ export default function RetestsPage() {
       render: group => (
         <CompletedGroupCard
           group={group}
+          idChars={completedIdChars}
           onRowClick={id => navigate(`/retests/${id}`)}
           onOpenReports={setReportsFor}
         />
@@ -418,7 +429,7 @@ export default function RetestsPage() {
             onPageSizeChange={handlePageSizeChange}
             initialSearch={search}
             onSearchChange={handleSearchChange}
-            searchPlaceholder="Search assessment, application or app ID"
+            searchPlaceholder="Search assessment, application, app ID, vulnerability or Vulnerability ID"
             headerChildren={
               <>
                 {tabToggle}

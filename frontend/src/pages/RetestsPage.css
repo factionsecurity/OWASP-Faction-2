@@ -136,6 +136,12 @@
   font-size: 0.8125rem;
 }
 
+/* The ID column's width is set in ch, so measure ch in the ID's own font (VulnId.css). */
+.retest-group-id-col {
+  font-family: 'Fira Code', 'Courier New', monospace;
+  font-size: 0.8125rem;
+}
+
 .retest-group-vuln {
   overflow: hidden;
   text-overflow: ellipsis;
