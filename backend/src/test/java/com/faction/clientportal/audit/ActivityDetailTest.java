@@ -523,6 +523,7 @@ class ActivityDetailTest extends TestContainersConfig {
             Map.entry("RegionConfigController#updateRegions", "region settings"),
             Map.entry("ApplicationIdConfigController#updateConfig", "application ID settings"),
             Map.entry("VulnerabilityIdConfigController#updateConfig", "vulnerability ID settings"),
+            Map.entry("OrganizationDashboardController#updateConfig", "organizational dashboard settings"),
             Map.entry("EmailConfigController#updateConfig", "email settings"),
             Map.entry("EmailNotificationConfigController#updateConfig", "email notification settings"),
             Map.entry("AiProviderConfigController#updateWebSearchConfig", "web search settings"),

@@ -44,7 +44,10 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   Dashboard page: organization users land on it, and app owners and staff get
   it as a tab beside their own dashboard. Only findings whose severity has an SLA in their assessment's workflow
   are counted; the rest are shown as "not counted", by severity, so the totals
-  always add up.
+  always add up. It can be filtered by application and by the date a finding
+  was opened (with quick picks for this year, last year and the last 90 days),
+  and the Severity section has a Show only open option; the Vulnerabilities
+  page honors all of these from a tile's link.
 - The Vulnerabilities list, its summary and its CSV export can be filtered by
   counted or not counted, open / closed / under exception, within or outside
   SLA, exception active / expiring / expired, and sub-organization. The list
@@ -97,6 +100,21 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   with an extension that uses them.
 - The Vulnerabilities page has a sortable Updated column, so the most recently
   changed vulnerabilities can be brought to the top.
+- The Organizational Dashboard can be filtered by assessment type, next to the
+  organization and sub-organization filters (the Vulnerabilities page honors it
+  too). A new Organizational Dashboard tab in Assessment Config has three
+  switches: show or hide the Exceptions section and tile; show a Planned
+  Remediation section and tile (open findings with a planned remediation date,
+  how many are within or outside it, and the percentage outside); and
+  Exceptions override SLA tracking. That last switch is on by default, which
+  keeps how exceptions work today: an exception takes a finding out of the open
+  and SLA counts and extends its due date to the exception's expiry. Turned off,
+  an exception no longer changes how a finding is tracked: the finding still
+  counts as open and within or outside its SLA, still appears in the remediation
+  queue and the approaching and past-due emails, and the exception still shows
+  in the tables. With every switch at its default nothing changes.
+  The assessment type filter only offers the types that have findings in the
+  selected organizations and sub-organization.
 - Every vulnerability gets a unique, permanent Vulnerability ID, such as
   `VID-12`: a prefix plus a running number. A Super Admin sets the prefix on the
   new Vulnerability IDs tab in Assessment Config. The ID is the first column of

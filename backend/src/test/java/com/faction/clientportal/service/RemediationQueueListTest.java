@@ -1,6 +1,7 @@
 package com.faction.clientportal.service;
 
 import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.dto.OrganizationDashboardConfigDto;
 import com.faction.clientportal.dto.RemediationRowDto;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.AssessmentWorkflow;
@@ -22,6 +23,7 @@ import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.faction.clientportal.security.RequiresPermissionAuthorizationManager;
 import com.faction.clientportal.testsupport.TestWorkflows;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +68,7 @@ class RemediationQueueListTest extends TestContainersConfig {
     @Autowired private UserRepository userRepository;
     @Autowired private AssessmentWorkflowRepository workflowConfigRepository;
     @Autowired private SlaService slaService;
+    @Autowired private OrganizationDashboardConfigService dashboardConfig;
 
     private static final Pageable PAGE = PageRequest.of(0, 50);
 
@@ -93,6 +96,19 @@ class RemediationQueueListTest extends TestContainersConfig {
         orgId = organization("Acme").getId();
         appId = application(orgId, "Payments API").getId();
         assessmentId = assessment(orgId, appId, "Q3 Pentest");
+    }
+
+    /** Other suites share the database: the override is always back on when a test ends. */
+    @AfterEach
+    void exceptionsOverrideSlaAgain() {
+        exceptionsOverrideSla(true);
+    }
+
+    /** Through the service, so excepted findings' stored due dates follow the setting. */
+    private void exceptionsOverrideSla(boolean on) {
+        OrganizationDashboardConfigDto current = dashboardConfig.get();
+        dashboardConfig.update(new OrganizationDashboardConfigDto(
+                current.showExceptions(), current.showPlannedRemediation(), on), null);
     }
 
     private List<RemediationRowDto> list() {
@@ -334,6 +350,61 @@ class RemediationQueueListTest extends TestContainersConfig {
         vulnBuilder("OnDeletedAssessment", VulnerabilitySeverity.HIGH, 40).assessment(goneAssessment).save();
 
         assertThat(names(list())).containsExactly("Kept");
+    }
+
+    // ── Exceptions override SLA tracking: off ────────────────────────────────────
+
+    /**
+     * An excepted finding in its warning window (no expiry, so its due date is its SLA date in both
+     * modes) and one past its SLA date under an exception that runs on (due at the expiry while the
+     * override is on, at its SLA date while it is off).
+     */
+    private void seedExceptions() {
+        vuln("Kept", VulnerabilitySeverity.HIGH, 40);
+        vulnBuilder("ExceptedInWindow", VulnerabilitySeverity.HIGH, 20).status("Exception").save();
+        vulnBuilder("ExceptedPastSla", VulnerabilitySeverity.HIGH, 40).status("Exception")
+                .exceptionExpiry(LocalDateTime.now().plusDays(100)).save();
+        retest("OpenRetest", "IN_PROGRESS", -10, -5);
+    }
+
+    @Test
+    void exceptedFindingsAreNotQueued_whileExceptionsOverrideSla() {
+        seedExceptions();
+
+        assertThat(names(list())).containsExactlyInAnyOrder("Kept", "OpenRetest");
+        assertThat(summary(superAdmin()).total()).isEqualTo(2);
+    }
+
+    @Test
+    void exceptedFindingsAreQueuedLikeAnyOther_whenExceptionsDoNotOverrideSla() {
+        seedExceptions();
+
+        exceptionsOverrideSla(false);
+
+        var rows = list();
+        assertThat(names(rows)).containsExactlyInAnyOrder("Kept", "ExceptedInWindow", "ExceptedPastSla", "OpenRetest");
+        assertThat(row(rows, "ExceptedInWindow").isWarning()).isTrue();
+        assertThat(row(rows, "ExceptedInWindow").getVulnerabilityStatus()).isEqualTo("Exception");
+        assertThat(row(rows, "ExceptedPastSla").isUrgent()).isTrue();
+        assertThat(names(byStatus("Exception"))).containsExactlyInAnyOrder("ExceptedInWindow", "ExceptedPastSla");
+
+        // The page's count and the badges agree with the rows.
+        var page = service.list(null, null, null, null, null, null, null, null, false,
+                PageRequest.of(0, 1), superAdmin());
+        assertThat(page.getTotalElements()).isEqualTo(4);
+        assertThat(page.getContent()).hasSize(1);
+        var s = summary(superAdmin());
+        assertThat(s.pastDue()).isEqualTo(2);
+        assertThat(s.dueSoon()).isEqualTo(1);
+        assertThat(s.total()).isEqualTo(4);
+        assertThat(service.queueCount(superAdmin())).isEqualTo(4);
+
+        exceptionsOverrideSla(true);
+
+        assertThat(names(list())).containsExactlyInAnyOrder("Kept", "OpenRetest");
+        var paged = service.list(null, null, null, null, null, null, null, null, false,
+                PageRequest.of(0, 1), superAdmin());
+        assertThat(paged.getTotalElements()).isEqualTo(2);
     }
 
     // ── Retest exclusions ─────────────────────────────────────────────────────────
@@ -1033,6 +1104,7 @@ class RemediationQueueListTest extends TestContainersConfig {
         VulnBuilder softDeleted() { b.deletedAt(LocalDateTime.now()); return this; }
         VulnBuilder assessment(String id) { b.assessmentId(id); return this; }
         VulnBuilder displayId(String id) { b.displayId(id); return this; }
+        VulnBuilder exceptionExpiry(LocalDateTime at) { b.exceptionExpiryDate(at); return this; }
         String save() {
             Vulnerability v = b.build();
             // Stored dates from the config in force now, as every real write sets them.

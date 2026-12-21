@@ -1,6 +1,7 @@
 package com.faction.clientportal.controller;
 
 import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.dto.OrganizationDashboardConfigDto;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.AssignedUser;
 import com.faction.clientportal.model.LoginOption;
@@ -12,10 +13,13 @@ import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.faction.clientportal.repository.VulnerabilityRepositoryCustom.DashboardRow;
 import com.faction.clientportal.repository.VulnerabilitySearchCriteria;
+import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.service.JwtService;
+import com.faction.clientportal.service.OrganizationDashboardConfigService;
 import com.faction.clientportal.testsupport.TrackingFixture;
 import com.faction.clientportal.testsupport.TrackingFixture.Seeded;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrganizationDashboardTest extends TestContainersConfig {
 
     private static final String SUMMARY = "/api/v1/organization-dashboard/summary";
+    private static final String TYPES = "/api/v1/organization-dashboard/assessment-types";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtService jwtService;
@@ -56,10 +61,13 @@ class OrganizationDashboardTest extends TestContainersConfig {
     @Autowired private UserRepository userRepository;
     @Autowired private ApplicationRepository applicationRepository;
     @Autowired private VulnerabilityRepository vulnerabilityRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Autowired private OrganizationDashboardConfigService dashboardConfig;
 
     private TrackingFixture fixture;
     private Seeded org1;
     private String org2Id;
+    private String fixtureOrg2Assessment;
     private String allReader;
 
     /** The whole DTO for organization 1, as the brief fixes it. */
@@ -82,10 +90,22 @@ class OrganizationDashboardTest extends TestContainersConfig {
         fixture = new TrackingFixture(context);
         org1 = fixture.seed();
         org2Id = fixture.organization("Dashboard Org 2").getId();
-        String org2Assessment = fixture.assessment(org2Id, null, org1.workflowAId(), "Org 2 assessment");
+        String org2Assessment = fixtureOrg2Assessment = fixture.assessment(org2Id, null, org1.workflowAId(), "Org 2 assessment");
         fixture.save(fixture.finding(org2Assessment, "org2-high-open", VulnerabilitySeverity.HIGH,
                 "Open", LocalDateTime.now().minusDays(5)));
         allReader = token("all-reader-" + UUID.randomUUID(), Permission.VULNERABILITIES_READ_ALL);
+    }
+
+    /** Other suites share the database: the override is always back on when a test ends. */
+    @AfterEach
+    void exceptionsOverrideSlaAgain() {
+        exceptionsOverrideSla(true);
+    }
+
+    private void exceptionsOverrideSla(boolean on) {
+        OrganizationDashboardConfigDto current = dashboardConfig.get();
+        dashboardConfig.update(new OrganizationDashboardConfigDto(
+                current.showExceptions(), current.showPlannedRemediation(), on), null);
     }
 
     // ── the whole DTO ───────────────────────────────────────────────────────────
@@ -254,6 +274,354 @@ class OrganizationDashboardTest extends TestContainersConfig {
     void subOrganizationId_narrowsToTheSubOrganizationsApplications() throws Exception {
         assertThat(summary(allReader, "organizationIds", org1.organizationId(),
                 "subOrganizationId", org1.subOrganizationId())).isEqualTo(APP_A);
+    }
+
+    // ── assessment types ────────────────────────────────────────────────────────
+
+    private void retype(String assessmentId, String typeId) {
+        jdbcTemplate.update("UPDATE assessments SET assessment_type_id = ? WHERE id = ?", typeId, assessmentId);
+    }
+
+    @Test
+    void summaryNarrowsByAssessmentType() throws Exception {
+        String org = org1.organizationId();
+        retype(org1.assessmentBId(), "type-b");
+
+        Expected typeB = summary(allReader, "organizationIds", org, "assessmentTypeIds", "type-b");
+        Expected typeA = summary(allReader, "organizationIds", org, "assessmentTypeIds", "type-1");
+        Expected both = summary(allReader, "organizationIds", org, "assessmentTypeIds", "type-1,type-b");
+
+        assertThat(typeB.total()).isEqualTo(1);
+        assertThat(typeA.total()).isEqualTo(ORG1.total() - 1);
+        assertThat(both).isEqualTo(ORG1);
+        assertThat(summary(allReader, "organizationIds", org, "assessmentTypeIds", "no-such-type")).isEqualTo(ZERO);
+        // Combined with an organization filter: organization 2 holds none of type-b.
+        assertThat(summary(allReader, "organizationIds", org2Id, "assessmentTypeIds", "type-b")).isEqualTo(ZERO);
+        assertThat(summary(allReader, "organizationIds", org2Id, "assessmentTypeIds", "type-1").total()).isEqualTo(1);
+        // Each count still equals the list it links to.
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "assessmentTypeIds", "type-b"))
+                .isEqualTo(typeB.total());
+    }
+
+    @Test
+    void assessmentTypeFilterNeverWidensScope() throws Exception {
+        retype(fixtureOrg2Assessment, "org2-only-type");
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(summary(orgUser, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
+        assertThat(summary(orgUser, "organizationIds", org2Id, "assessmentTypeIds", "org2-only-type")).isEqualTo(ZERO);
+    }
+
+    // ── assessment types with data ──────────────────────────────────────────────
+
+    private List<String> typeIds(String token, String... params) throws Exception {
+        MockHttpServletRequestBuilder request = get(TYPES).header("Authorization", "Bearer " + token);
+        for (int i = 0; i + 1 < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+        }
+        String body = mockMvc.perform(request).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.data");
+    }
+
+    @Test
+    void assessmentTypesWithDataAreListed() throws Exception {
+        String typeB = "type-b-" + UUID.randomUUID();
+        String typeX = "type-x-" + UUID.randomUUID();
+        String ghostDeleted = "ghost-deleted-" + UUID.randomUUID();
+        String ghostUnopened = "ghost-unopened-" + UUID.randomUUID();
+        retype(org1.assessmentBId(), typeB);
+        retype(fixtureOrg2Assessment, typeX);
+        // Types whose only findings are deleted or never opened do not count as having data.
+        LocalDateTime opened = LocalDateTime.now().minusDays(5);
+        String deletedAssessment = fixture.assessment(org1.organizationId(), null, org1.workflowAId(), "Ghost deleted");
+        retype(deletedAssessment, ghostDeleted);
+        String deletedFinding = fixture.save(fixture.finding(deletedAssessment, "deleted", VulnerabilitySeverity.HIGH, "Open", opened));
+        jdbcTemplate.update("UPDATE vulnerabilities SET deleted_at = now() WHERE id = ?", deletedFinding);
+        String unopenedAssessment = fixture.assessment(org1.organizationId(), null, org1.workflowAId(), "Ghost unopened");
+        retype(unopenedAssessment, ghostUnopened);
+        fixture.save(fixture.finding(unopenedAssessment, "unopened", VulnerabilitySeverity.HIGH, "Open", null));
+
+        assertThat(typeIds(allReader)).contains("type-1", typeB, typeX)
+                .doesNotContain(ghostDeleted, ghostUnopened);
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId()))
+                .containsExactlyInAnyOrder("type-1", typeB);
+        assertThat(typeIds(allReader, "organizationIds", org2Id)).containsExactly(typeX);
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId() + "," + org2Id))
+                .containsExactlyInAnyOrder("type-1", typeB, typeX);
+        // The sub-organization holds only application A's findings, none of type B.
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId(),
+                "subOrganizationId", org1.subOrganizationId())).containsExactly("type-1");
+        // Type, application and date filters have no effect.
+        assertThat(typeIds(allReader, "organizationIds", org1.organizationId(),
+                "assessmentTypeIds", typeB, "applicationIds", org1.applicationAId(),
+                "openedFrom", "2000-01-01T00:00:00", "openedTo", "2000-01-02T00:00:00"))
+                .containsExactlyInAnyOrder("type-1", typeB);
+    }
+
+    @Test
+    void assessmentTypeListNeverLeaksOutOfScope() throws Exception {
+        String typeX = "type-x-" + UUID.randomUUID();
+        retype(fixtureOrg2Assessment, typeX);
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(typeIds(orgUser)).contains("type-1").doesNotContain(typeX);
+        assertThat(typeIds(orgUser, "organizationIds", org2Id)).isEmpty();
+        assertThat(typeIds(orgUser, "organizationIds", org1.organizationId() + "," + org2Id))
+                .contains("type-1").doesNotContain(typeX);
+    }
+
+    // ── applications ────────────────────────────────────────────────────────────
+
+    @Test
+    void summaryNarrowsByApplication() throws Exception {
+        String org = org1.organizationId();
+        String appA = org1.applicationAId();
+        String appB = org1.applicationBId();
+
+        Expected a = summary(allReader, "organizationIds", org, "applicationIds", appA);
+        Expected b = summary(allReader, "organizationIds", org, "applicationIds", appB);
+        Expected both = summary(allReader, "organizationIds", org, "applicationIds", appA + "," + appB);
+
+        assertThat(a).isEqualTo(APP_A);
+        assertThat(b.total()).isEqualTo(1);
+        assertThat(both).isEqualTo(ORG1);
+        assertThat(summary(allReader, "organizationIds", org, "applicationIds", "no-such-app")).isEqualTo(ZERO);
+        // Combined with an organization filter: organization 2 holds neither application.
+        assertThat(summary(allReader, "organizationIds", org2Id, "applicationIds", appA)).isEqualTo(ZERO);
+        // The counts still equal the lists they link to.
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "applicationIds", appA))
+                .isEqualTo(a.total());
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "applicationIds", appA + "," + appB))
+                .isEqualTo(both.open());
+    }
+
+    @Test
+    void applicationFilterNeverWidensScope() throws Exception {
+        String orgUser = externalUser(org1.organizationId(), Permission.VULNERABILITIES_READ_ORG);
+        String org2App = applicationRepository.save(Application.builder()
+                .name("Org 2 App " + UUID.randomUUID()).organizationId(org2Id).build()).getId();
+        jdbcTemplate.update("UPDATE assessments SET application_id = ? WHERE id = ?", org2App, fixtureOrg2Assessment);
+
+        // Control: the filter does find the application for someone who may read organization 2.
+        assertThat(summary(allReader, "organizationIds", org2Id, "applicationIds", org2App).total()).isEqualTo(1);
+        assertThat(summary(orgUser, "applicationIds", org2App)).isEqualTo(ZERO);
+        assertThat(summary(orgUser, "organizationIds", org2Id, "applicationIds", org2App)).isEqualTo(ZERO);
+    }
+
+    // ── opened date ─────────────────────────────────────────────────────────────
+
+    @Test
+    void summaryNarrowsByOpenedDate() throws Exception {
+        String org = fixture.organization("Opened Date Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Opened dates");
+        for (var entry : List.of(
+                Map.entry("before", LocalDateTime.of(2025, 1, 10, 12, 0, 0)),
+                Map.entry("at-from", LocalDateTime.of(2025, 6, 1, 0, 0, 0)),
+                Map.entry("inside", LocalDateTime.of(2025, 6, 15, 12, 0, 0)),
+                Map.entry("at-to", LocalDateTime.of(2025, 6, 30, 23, 59, 59)),
+                Map.entry("after", LocalDateTime.of(2025, 7, 1, 0, 0, 0)))) {
+            fixture.save(fixture.finding(assessment, entry.getKey(), VulnerabilitySeverity.HIGH, "Open",
+                    entry.getValue()));
+        }
+
+        Expected all = summary(allReader, "organizationIds", org);
+        Expected range = summary(allReader, "organizationIds", org,
+                "openedFrom", "2025-06-01T00:00:00", "openedTo", "2025-06-30T23:59:59");
+        Expected fromOnly = summary(allReader, "organizationIds", org, "openedFrom", "2025-06-15T12:00:00");
+        Expected toOnly = summary(allReader, "organizationIds", org, "openedTo", "2025-06-01T00:00:00");
+
+        assertThat(all.total()).isEqualTo(5);
+        assertThat(range.total()).isEqualTo(3);
+        assertThat(fromOnly.total()).isEqualTo(3);
+        assertThat(toOnly.total()).isEqualTo(2);
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true",
+                "openedFrom", "2025-06-01T00:00:00", "openedTo", "2025-06-30T23:59:59")).isEqualTo(range.total());
+        assertThat(listTotal(org, "tracked", "true", "includeClosed", "true", "openedFrom", "2025-06-15T12:00:00"))
+                .isEqualTo(fromOnly.total());
+    }
+
+    // ── open-only severities ────────────────────────────────────────────────────
+
+    @Test
+    void openSeveritiesCountOnlyOpenTrackedFindings() throws Exception {
+        String org = fixture.organization("Open Severities Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Open severities");
+        LocalDateTime opened = LocalDateTime.now().minusDays(5);
+        fixture.save(fixture.finding(assessment, "high-open", VulnerabilitySeverity.HIGH, "Open", opened));
+        fixture.save(fixture.finding(assessment, "high-open-2", VulnerabilitySeverity.HIGH, "Open", opened));
+        fixture.save(fixture.finding(assessment, "high-closed", VulnerabilitySeverity.HIGH, "Closed", opened));
+        Vulnerability excepted = fixture.finding(assessment, "high-excepted", VulnerabilitySeverity.HIGH,
+                "Exception", opened);
+        excepted.setExceptionExpiryDate(LocalDateTime.now().plusDays(100));
+        fixture.save(excepted);
+        fixture.save(fixture.finding(assessment, "medium-closed", VulnerabilitySeverity.MEDIUM, "Closed", opened));
+        // The fixture workflow sets no SLA for INFORMATIONAL: open, but not tracked.
+        fixture.save(fixture.finding(assessment, "info-open", VulnerabilitySeverity.INFORMATIONAL, "Open", opened));
+
+        String body = summaryBody(allReader, "organizationIds", org);
+        Map<String, Long> severities = counts(body, "severities");
+        Map<String, Long> openSeverities = counts(body, "openSeverities");
+
+        assertThat(severities).containsExactly(Map.entry("HIGH", 4L), Map.entry("MEDIUM", 1L));
+        assertThat(openSeverities).containsExactly(Map.entry("HIGH", 2L));
+        assertThat(openSeverities).doesNotContainKey("MEDIUM").doesNotContainKey("INFORMATIONAL");
+        for (VulnerabilitySeverity severity : VulnerabilitySeverity.values()) {
+            assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "severities", severity.name()))
+                    .as("open %s", severity).isEqualTo(openSeverities.getOrDefault(severity.name(), 0L));
+        }
+        // Always returned, even with nothing open.
+        assertThat(counts(summaryBody(allReader, "organizationIds", fixture.organization("Nothing Open").getId()),
+                "openSeverities")).isEmpty();
+    }
+
+    // ── planned remediation ─────────────────────────────────────────────────────
+
+    /** Saves an open HIGH finding in assessment A and dates it {@code days} from the database's today. */
+    private String plannedFinding(String assessmentId, String name, String status, int days) {
+        String id = fixture.save(fixture.finding(assessmentId, name, VulnerabilitySeverity.HIGH, status,
+                LocalDateTime.now().minusDays(5)));
+        jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + ? WHERE id = ?",
+                days, id);
+        return id;
+    }
+
+    private long[] planned(String body) {
+        return new long[] {number(body, "plannedTotal"), number(body, "plannedWithin"),
+                number(body, "plannedOutside")};
+    }
+
+    private String plannedOrg() {
+        return fixture.organization("Planned Org").getId();
+    }
+
+    @Test
+    void plannedRemediationCounts() throws Exception {
+        String org = plannedOrg();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Planned");
+        plannedFinding(assessment, "planned-tomorrow", "Open", 1);
+        plannedFinding(assessment, "planned-today", "Open", 0);
+        plannedFinding(assessment, "planned-yesterday", "Open", -1);
+
+        assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(3, 2, 1);
+    }
+
+    @Test
+    void plannedCountsLeaveOutClosedExceptedAndUntracked() throws Exception {
+        String org = plannedOrg();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Planned");
+        plannedFinding(assessment, "planned-tomorrow", "Open", 1);
+        plannedFinding(assessment, "planned-yesterday", "Open", -1);
+        plannedFinding(assessment, "planned-closed", "Closed", 1);
+        plannedFinding(assessment, "planned-excepted", "Exception", 1);
+        String untracked = fixture.save(fixture.finding(assessment, "planned-untracked",
+                VulnerabilitySeverity.INFORMATIONAL, "Open", LocalDateTime.now().minusDays(5)));
+        jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + 1 WHERE id = ?",
+                untracked);
+
+        assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(2, 1, 1);
+    }
+
+    @Test
+    void plannedCountsEqualListTotals() throws Exception {
+        String org = plannedOrg();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Planned");
+        plannedFinding(assessment, "planned-tomorrow", "Open", 1);
+        plannedFinding(assessment, "planned-today", "Open", 0);
+        plannedFinding(assessment, "planned-yesterday", "Open", -1);
+        plannedFinding(assessment, "planned-closed", "Closed", 1);
+        plannedFinding(assessment, "planned-excepted", "Exception", -1);
+
+        long[] tiles = planned(summaryBody(allReader, "organizationIds", org));
+
+        assertThat(tiles).containsExactly(3, 2, 1);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "ANY"))
+                .isEqualTo(tiles[0]);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "PLANNED"))
+                .isEqualTo(tiles[1]);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "PAST"))
+                .isEqualTo(tiles[2]);
+    }
+
+    @Test
+    void emptyScopeReturnsZeroPlannedCounts() throws Exception {
+        String orgUser = externalUser(fixture.organization("Empty Planned Org").getId(),
+                Permission.VULNERABILITIES_READ_ORG);
+
+        assertThat(planned(summaryBody(orgUser))).containsExactly(0, 0, 0);
+    }
+
+    // ── exceptions override SLA tracking: off ───────────────────────────────────
+
+    @Test
+    void exceptedFindingsCountAsOpen_whenExceptionsDoNotOverrideSla() throws Exception {
+        String org = fixture.organization("Tracked Exceptions Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Tracked exceptions");
+        fixture.save(fixture.finding(assessment, "open-within", VulnerabilitySeverity.HIGH, "Open",
+                LocalDateTime.now().minusDays(5)));
+        fixture.save(fixture.finding(assessment, "closed", VulnerabilitySeverity.HIGH, "Closed",
+                LocalDateTime.now().minusDays(5)));
+        // HIGH is due 60 days after opening: this one is past its SLA date, its exception runs on.
+        Vulnerability excepted = fixture.finding(assessment, "excepted-past-sla", VulnerabilitySeverity.HIGH,
+                "Exception", LocalDateTime.now().minusDays(90));
+        excepted.setExceptionExpiryDate(LocalDateTime.now().plusDays(100));
+        String exceptedId = fixture.save(excepted);
+        jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + 1 WHERE id = ?",
+                exceptedId);
+
+        String overriddenBody = summaryBody(allReader, "organizationIds", org);
+        Expected overridden = read(overriddenBody);
+        assertThat(List.of(overridden.total(), overridden.open(), overridden.closed(), overridden.exceptions(),
+                overridden.withinSla(), overridden.outsideSla()))
+                .containsExactly(3L, 1L, 1L, 1L, 1L, 0L);
+        assertThat(planned(overriddenBody)).containsExactly(0, 0, 0);
+
+        exceptionsOverrideSla(false);
+
+        String trackedBody = summaryBody(allReader, "organizationIds", org);
+        Expected tracked = read(trackedBody);
+        assertThat(List.of(tracked.total(), tracked.open(), tracked.closed(), tracked.exceptions(),
+                tracked.withinSla(), tracked.outsideSla()))
+                .containsExactly(3L, 2L, 1L, 1L, 1L, 1L);
+        assertThat(tracked.total()).isEqualTo(tracked.open() + tracked.closed());
+        assertThat(tracked.exceptionActive()).isEqualTo(1);
+        assertThat(planned(trackedBody)).containsExactly(1, 1, 0);
+        assertEveryTileEqualsItsList(org, tracked);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "ANY")).isEqualTo(1);
+
+        exceptionsOverrideSla(true);
+
+        assertThat(read(summaryBody(allReader, "organizationIds", org))).isEqualTo(overridden);
+        assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(0, 0, 0);
+    }
+
+    @Test
+    void openSeveritiesIncludeExceptedFindings_whenExceptionsDoNotOverrideSla() throws Exception {
+        String org = fixture.organization("Open Severities Tracked Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Open severities tracked");
+        LocalDateTime opened = LocalDateTime.now().minusDays(5);
+        fixture.save(fixture.finding(assessment, "high-open", VulnerabilitySeverity.HIGH, "Open", opened));
+        Vulnerability excepted = fixture.finding(assessment, "high-excepted", VulnerabilitySeverity.HIGH,
+                "Exception", opened);
+        excepted.setExceptionExpiryDate(LocalDateTime.now().plusDays(100));
+        fixture.save(excepted);
+
+        assertThat(counts(summaryBody(allReader, "organizationIds", org), "openSeverities"))
+                .containsExactly(Map.entry("HIGH", 1L));
+
+        exceptionsOverrideSla(false);
+
+        Map<String, Long> openSeverities = counts(summaryBody(allReader, "organizationIds", org), "openSeverities");
+        assertThat(openSeverities).containsExactly(Map.entry("HIGH", 2L));
+        for (VulnerabilitySeverity severity : VulnerabilitySeverity.values()) {
+            assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "severities", severity.name()))
+                    .as("open %s", severity).isEqualTo(openSeverities.getOrDefault(severity.name(), 0L));
+        }
+
+        exceptionsOverrideSla(true);
+
+        assertThat(counts(summaryBody(allReader, "organizationIds", org), "openSeverities"))
+                .containsExactly(Map.entry("HIGH", 1L));
     }
 
     // ── refused ─────────────────────────────────────────────────────────────────

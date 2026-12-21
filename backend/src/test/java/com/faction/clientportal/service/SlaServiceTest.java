@@ -42,6 +42,7 @@ class SlaServiceTest {
     @Mock private AssessmentWorkflowConfigService workflowConfigService;
     @Mock private WorkflowCatalogService workflowCatalogService;
     @Mock private AssessmentRepository assessmentRepository;
+    @Mock private OrganizationDashboardConfigService dashboardConfigService;
     @InjectMocks private SlaService slaService;
 
     private static Vulnerability open(VulnerabilitySeverity severity) {
@@ -144,6 +145,45 @@ class SlaServiceTest {
         SlaService.apply(v, DEFAULTS);
         assertThat(v.getDueAt()).isEqualTo(HIGH_DUE);
         assertThat(v.getWarningAt()).isEqualTo(HIGH_WARNING);
+    }
+
+    @Test
+    void exceptionDoesNotExtendDueDate_whenExceptionsDoNotOverrideSla() {
+        when(dashboardConfigService.exceptionsTrackedAsOpen()).thenReturn(true);
+        Vulnerability v = open(VulnerabilitySeverity.HIGH);
+        v.setStatus("Exception");
+        v.setExceptionExpiryDate(LocalDateTime.of(2026, 4, 15, 0, 0));
+
+        slaService.refresh(v, AssessmentWorkflow.defaultWorkflowBuilder().build());
+
+        // openedAt + pastDueDays, not the expiry.
+        assertThat(v.getDueAt()).isEqualTo(HIGH_DUE);
+        assertThat(v.getWarningAt()).isEqualTo(HIGH_WARNING);
+    }
+
+    @Test
+    void exceptionExtendsDueDateThroughTheService_whenExceptionsOverrideSla() {
+        when(dashboardConfigService.exceptionsTrackedAsOpen()).thenReturn(false);
+        Vulnerability v = open(VulnerabilitySeverity.HIGH);
+        v.setStatus("Exception");
+        v.setExceptionExpiryDate(LocalDateTime.of(2026, 4, 15, 0, 0));
+
+        slaService.refresh(v, AssessmentWorkflow.defaultWorkflowBuilder().build());
+
+        assertThat(v.getDueAt()).isEqualTo(LocalDateTime.of(2026, 4, 15, 0, 0));
+    }
+
+    @Test
+    void aPolicyThatDoesNotExtendForExceptionsKeepsTheSlaDueDate() {
+        SlaService.SlaPolicy policy = SlaService.SlaPolicy.of(AssessmentWorkflow.defaultVulnerabilitySlas(), false);
+        Vulnerability v = open(VulnerabilitySeverity.HIGH);
+        v.setStatus("Exception");
+        v.setExceptionExpiryDate(LocalDateTime.of(2026, 4, 15, 0, 0));
+
+        SlaService.apply(v, policy);
+
+        assertThat(v.getDueAt()).isEqualTo(HIGH_DUE);
+        assertThat(DEFAULTS.exceptionsExtendDueDate()).isTrue();
     }
 
     @Test

@@ -25,7 +25,8 @@ class WorkflowMappingServiceTest {
     private static final LocalDateTime OPENED = LocalDateTime.of(2099, 1, 1, 9, 0);
 
     private final SlaService slaService = new SlaService(
-            mock(AssessmentWorkflowConfigService.class), mock(WorkflowCatalogService.class), mock(AssessmentRepository.class));
+            mock(AssessmentWorkflowConfigService.class), mock(WorkflowCatalogService.class), mock(AssessmentRepository.class),
+            mock(OrganizationDashboardConfigService.class));
     private final WorkflowMappingService mapping = new WorkflowMappingService(slaService);
     private final AssessmentWorkflow defaults = AssessmentWorkflow.defaultWorkflowBuilder().build();
     private final AssessmentWorkflow second = TestWorkflows.secondWorkflow();

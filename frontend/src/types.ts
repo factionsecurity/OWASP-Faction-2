@@ -478,7 +478,7 @@ export interface VulnerabilityTrendSummary {
   pastDue: Record<string, number>;
   openOnTime: Record<string, number>;
   closed12mo: Record<string, number>;
-  /** Opened, not closed, status ≠ 'Exception' (not SLA-gated) — disjoint from `exceptions`. */
+  /** Opened, not closed, status ≠ 'Exception' (not SLA-gated) — disjoint from `exceptions`, unless exceptions are tracked as open findings, in which case an excepted finding is counted in both. */
   openFindings: Record<string, number>;
   /** Opened, not closed, status = 'Exception'. */
   exceptions: Record<string, number>;
@@ -2864,8 +2864,11 @@ export interface LogRetention {
 export type VulnStatusGroup = 'OPEN' | 'CLOSED' | 'EXCEPTION';
 export type VulnSlaState = 'WITHIN' | 'OUTSIDE';
 export type VulnExceptionState = 'ACTIVE' | 'EXPIRING' | 'EXPIRED';
-/** none: no planned date; planned: a date is set; past: the date has passed on a finding that is still open. */
-export type VulnRemediationPlanFilter = 'none' | 'planned' | 'past';
+/**
+ * none: no planned date; planned: a date is set and has not passed; past: the date has passed on a
+ * finding that is still open; any: a date is set, whether or not it has passed.
+ */
+export type VulnRemediationPlanFilter = 'none' | 'planned' | 'past' | 'any';
 
 /** The filters the Vulnerabilities page reads from its address; built into a link by `vulnerabilitiesLink`. */
 export interface VulnDrilldownFilters {
@@ -2876,11 +2879,24 @@ export interface VulnDrilldownFilters {
   remediationPlan?: VulnRemediationPlanFilter;
   organizationIds?: string[];
   subOrganizationId?: string;
+  assessmentTypeIds?: string[];
+  applicationIds?: string[];
+  /** Opened-date range bounds as plain `YYYY-MM-DD` dates (inclusive); the page widens them to day bounds. */
+  openedFrom?: string;
+  openedTo?: string;
   severities?: string[];
   includeClosed?: boolean;
 }
 
 // ── Organizational Dashboard (GET /organization-dashboard/summary) ────────────
+/** What the Organizational Dashboard shows and how it tracks exceptions; edited under Assessment Config. */
+export interface OrganizationDashboardConfig {
+  showExceptions: boolean;
+  showPlannedRemediation: boolean;
+  /** On: an exception takes a finding out of the open and SLA counts and extends its due date. */
+  exceptionsOverrideSla: boolean;
+}
+
 /**
  * Counts for the Organizational Dashboard. Every top-level count is over tracked findings only
  * (severity has an SLA in the finding's own workflow). Both maps are keyed by severity enum name,
@@ -2897,15 +2913,29 @@ export interface OrganizationDashboard {
   exceptionExpiring: number;
   exceptionExpired: number;
   severities: Record<string, number>;
+  /** Same shape as `severities`, counting only open tracked findings. */
+  openSeverities: Record<string, number>;
   /** Findings left out of every tile because their severity has no SLA in their workflow. */
   notCounted: number;
   /** Per severity name, most severe first, then `NONE` for findings with no severity; sums to `notCounted`. */
   notCountedBySeverity: Record<string, number>;
+  /** Open findings with a planned remediation date, and how many of them are inside / past it. */
+  plannedTotal: number;
+  plannedWithin: number;
+  plannedOutside: number;
 }
 
 export interface OrganizationDashboardFilters {
   organizationIds?: string[];
   subOrganizationId?: string;
+  assessmentTypeIds?: string[];
+  applicationIds?: string[];
+  /**
+   * Opened-date range bounds as ISO date-times without a zone, inclusive: `YYYY-MM-DDT00:00:00` for
+   * from, `YYYY-MM-DDT23:59:59` for to. A bare date is rejected by the server.
+   */
+  openedFrom?: string;
+  openedTo?: string;
 }
 
 export interface VulnerabilityIdConfig {
