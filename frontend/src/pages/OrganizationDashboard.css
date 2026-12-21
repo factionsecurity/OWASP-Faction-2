@@ -13,6 +13,40 @@
   gap: 0.75rem;
 }
 
+.orgdash-section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.orgdash-check .form-checkbox { width: 15px; height: 15px; }
+.orgdash-check .form-checkbox-text {
+  margin-left: 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Opened-date range: two labeled inputs and the quick picks, wrapping as one group when narrow. */
+.orgdash-dates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.orgdash-date {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.orgdash-date .form-input { width: 9.5rem; }
+
 .orgdash-section-title {
   display: flex;
   align-items: baseline;

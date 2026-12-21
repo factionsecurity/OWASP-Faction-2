@@ -44,7 +44,10 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   Dashboard page: organization users land on it, and app owners and staff get
   it as a tab beside their own dashboard. Only findings whose severity has an SLA in their assessment's workflow
   are counted; the rest are shown as "not counted", by severity, so the totals
-  always add up.
+  always add up. It can be filtered by application and by the date a finding
+  was opened (with quick picks for this year, last year and the last 90 days),
+  and the Severity section has a Show only open option; the Vulnerabilities
+  page honors all of these from a tile's link.
 - The Vulnerabilities list, its summary and its CSV export can be filtered by
   counted or not counted, open / closed / under exception, within or outside
   SLA, exception active / expiring / expired, and sub-organization. The list

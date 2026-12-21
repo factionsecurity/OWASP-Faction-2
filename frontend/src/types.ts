@@ -2880,6 +2880,10 @@ export interface VulnDrilldownFilters {
   organizationIds?: string[];
   subOrganizationId?: string;
   assessmentTypeIds?: string[];
+  applicationIds?: string[];
+  /** Opened-date range bounds as plain `YYYY-MM-DD` dates (inclusive); the page widens them to day bounds. */
+  openedFrom?: string;
+  openedTo?: string;
   severities?: string[];
   includeClosed?: boolean;
 }
@@ -2909,6 +2913,8 @@ export interface OrganizationDashboard {
   exceptionExpiring: number;
   exceptionExpired: number;
   severities: Record<string, number>;
+  /** Same shape as `severities`, counting only open tracked findings. */
+  openSeverities: Record<string, number>;
   /** Findings left out of every tile because their severity has no SLA in their workflow. */
   notCounted: number;
   /** Per severity name, most severe first, then `NONE` for findings with no severity; sums to `notCounted`. */
@@ -2923,6 +2929,13 @@ export interface OrganizationDashboardFilters {
   organizationIds?: string[];
   subOrganizationId?: string;
   assessmentTypeIds?: string[];
+  applicationIds?: string[];
+  /**
+   * Opened-date range bounds as ISO date-times without a zone, inclusive: `YYYY-MM-DDT00:00:00` for
+   * from, `YYYY-MM-DDT23:59:59` for to. A bare date is rejected by the server.
+   */
+  openedFrom?: string;
+  openedTo?: string;
 }
 
 export interface VulnerabilityIdConfig {

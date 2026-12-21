@@ -7,13 +7,17 @@ import {
 } from 'lucide-react';
 import Page from '../components/Page';
 import SearchableSelect, { MultiSelect, type SelectOption } from '../components/SearchableSelect';
-import { assessmentTypesApi, organizationDashboardApi, organizationsApi, subOrganizationsApi } from '../api';
+import { applicationsApi, assessmentTypesApi, organizationDashboardApi, organizationsApi, subOrganizationsApi } from '../api';
+import { Button, Input } from '../components';
 import type {
-  OrganizationDashboard as Summary, OrganizationDashboardConfig, SubOrganization, VulnDrilldownFilters, VulnerabilitySeverity,
+  Application, OrganizationDashboard as Summary, OrganizationDashboardConfig, SubOrganization, VulnDrilldownFilters, VulnerabilitySeverity,
 } from '../types';
 import { useTerminology } from '../context/TerminologyContext';
 import { usePageTitle } from '../context/PageTitleContext';
-import { assessmentTypeIdsFromParams, organizationIdsFromParams, vulnerabilitiesLink } from '../utils/vulnDrilldown';
+import {
+  applicationIdsFromParams, assessmentTypeIdsFromParams, dayEnd, dayStart, openedRangeFromParams,
+  organizationIdsFromParams, vulnerabilitiesLink,
+} from '../utils/vulnDrilldown';
 import { SEVERITY_COLORS } from '../utils/vulnSeverity';
 import '../components/DataTable.css';
 import './Dashboard.css';
@@ -28,6 +32,25 @@ function percent(part: number, whole: number): number {
 
 /** `notCountedBySeverity`'s key for findings with no severity. */
 const NO_SEVERITY = 'NONE';
+
+/** The application picker lists this many at most; typing searches the rest on the server. */
+const APP_OPTION_LIMIT = 250;
+/** Saved application ids not in the loaded list are looked up by id, up to this many. */
+const APP_LOOKUP_LIMIT = 50;
+
+/** `YYYY-MM-DD` in the browser's local time. */
+function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Quick picks for the opened-date range, computed from the browser's local date. */
+const OPENED_PRESETS: { label: string; range: (today: Date) => [string, string] }[] = [
+  { label: 'This year', range: t => [localDay(new Date(t.getFullYear(), 0, 1)), localDay(t)] },
+  { label: 'Last year', range: t => [
+    localDay(new Date(t.getFullYear() - 1, 0, 1)), localDay(new Date(t.getFullYear() - 1, 11, 31))] },
+  { label: 'Last 90 days', range: t => [localDay(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 89)), localDay(t)] },
+];
 
 /** An exact count, grouped for the reader's locale ("22,412"); never abbreviated. */
 function exact(n: number): string {
@@ -80,13 +103,18 @@ function Tile({ label, value, icon: Icon, tone, iconColor, to }: {
   );
 }
 
-function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+function Section({ title, subtitle, action, children }: {
+  title: string; subtitle?: string; /** A control beside the title. */ action?: ReactNode; children: ReactNode;
+}) {
   return (
     <section className="orgdash-section">
-      <h2 className="orgdash-section-title">
-        {title}
-        {subtitle && <span className="orgdash-section-sub">{subtitle}</span>}
-      </h2>
+      <div className="orgdash-section-head">
+        <h2 className="orgdash-section-title">
+          {title}
+          {subtitle && <span className="orgdash-section-sub">{subtitle}</span>}
+        </h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -123,10 +151,32 @@ export default function OrganizationDashboard() {
     () => assessmentTypeIdsFromParams(new URLSearchParams({ assessmentTypeIds: assessmentTypeIdsKey })),
     [assessmentTypeIdsKey],
   );
+  const applicationIdsKey = searchParams.get('applicationIds') ?? '';
+  const applicationIds = useMemo(
+    () => applicationIdsFromParams(new URLSearchParams({ applicationIds: applicationIdsKey })),
+    [applicationIdsKey],
+  );
+  const openedFromKey = searchParams.get('openedFrom') ?? '';
+  const openedToKey = searchParams.get('openedTo') ?? '';
+  // An address value that is not a real YYYY-MM-DD date is ignored.
+  const { openedFrom, openedTo } = useMemo(
+    () => openedRangeFromParams(new URLSearchParams({ openedFrom: openedFromKey, openedTo: openedToKey })),
+    [openedFromKey, openedToKey],
+  );
+  const severityOpen = searchParams.get('severityOpen') === 'true';
 
   const [orgOptions, setOrgOptions] = useState<SelectOption[]>([]);
   const [subOrganizations, setSubOrganizations] = useState<SubOrganization[]>([]);
   const [typeOptions, setTypeOptions] = useState<SelectOption[]>([]);
+  // Applications: a starter list (narrowed to the selected organizations / sub-organization) that
+  // typing re-searches on the server, plus everything seen so far by id, so a selected application
+  // keeps its name and its organization when the list moves on.
+  const [appOptions, setAppOptions] = useState<SelectOption[]>([]);
+  const [appInfo, setAppInfo] = useState<Record<string, Application>>({});
+  const [appLoading, setAppLoading] = useState(false);
+  const [appQuery, setAppQuery] = useState('');
+  const appReq = useRef(0);
+  const appLookedUp = useRef(new Set<string>());
   // What the dashboard shows. Undefined until it arrives, so neither optional part flashes in and
   // out; if it cannot be loaded the defaults apply.
   const [config, setConfig] = useState<OrganizationDashboardConfig | undefined>(undefined);
@@ -165,6 +215,43 @@ export default function OrganizationDashboard() {
     }));
   }, [subOrganizations, organizationIds]);
 
+  const organizationIdsJoined = organizationIds.join(',');
+  const searchApps = (query: string) => {
+    const reqId = ++appReq.current;
+    setAppQuery(query);
+    setAppLoading(true);
+    applicationsApi.getAll(0, APP_OPTION_LIMIT, query, '', {
+      organizationIds: organizationIds.length ? organizationIds : undefined,
+      subOrganizationIds: subOrganizationId ? [subOrganizationId] : undefined,
+    })
+      .then(r => {
+        if (reqId !== appReq.current) return;
+        const apps = r.data ?? [];
+        setAppOptions(apps.map(a => ({ value: a.id, label: a.name })));
+        setAppInfo(prev => ({ ...prev, ...Object.fromEntries(apps.map(a => [a.id, a])) }));
+      })
+      .catch(() => { if (reqId === appReq.current) setAppOptions([]); })
+      .finally(() => { if (reqId === appReq.current) setAppLoading(false); });
+  };
+  // Reload the list when the organization scope changes (and once on load).
+  useEffect(() => {
+    searchApps('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [organizationIdsJoined, subOrganizationId]);
+
+  // Saved ids that are not in what has been loaded (a bookmark, or a list too long to hold them)
+  // are looked up once by id, so they get a name and an organization.
+  useEffect(() => {
+    const missing = applicationIds.filter(id => !appInfo[id] && !appLookedUp.current.has(id))
+      .slice(0, APP_LOOKUP_LIMIT);
+    missing.forEach(id => {
+      appLookedUp.current.add(id);
+      applicationsApi.getById(id)
+        .then(r => { if (r.data) setAppInfo(prev => ({ ...prev, [id]: r.data! })); })
+        .catch(() => { /* stays unknown: shown as a count */ });
+    });
+  }, [applicationIds, appInfo]);
+
   useEffect(() => {
     const reqId = ++summaryReq.current;
     setLoading(true);
@@ -173,6 +260,9 @@ export default function OrganizationDashboard() {
       organizationIds: organizationIds.length ? organizationIds : undefined,
       subOrganizationId: subOrganizationId || undefined,
       assessmentTypeIds: assessmentTypeIds.length ? assessmentTypeIds : undefined,
+      applicationIds: applicationIds.length ? applicationIds : undefined,
+      openedFrom: dayStart(openedFrom),
+      openedTo: dayEnd(openedTo),
     })
       .then(r => { if (reqId === summaryReq.current) setSummary(r.data); })
       .catch((err) => {
@@ -181,31 +271,68 @@ export default function OrganizationDashboard() {
         setError(err?.response?.data?.message || 'Failed to load the dashboard.');
       })
       .finally(() => { if (reqId === summaryReq.current) setLoading(false); });
-  }, [organizationIds, subOrganizationId, assessmentTypeIds]);
+  }, [organizationIds, subOrganizationId, assessmentTypeIds, applicationIds, openedFrom, openedTo]);
 
-  /** Write the filters back to the address; an empty filter leaves the address. */
-  const updateFilters = (nextOrgIds: string[], nextSubOrgId: string, nextTypeIds: string[] = assessmentTypeIds) => {
+  /** Write filters back to the address; a changed field replaces its param, an empty one leaves the address. */
+  const updateFilters = (patch: {
+    organizationIds?: string[]; subOrganizationId?: string; assessmentTypeIds?: string[]; applicationIds?: string[];
+    openedFrom?: string; openedTo?: string; severityOpen?: boolean;
+  }) => {
     const next = new URLSearchParams(searchParams);
-    if (nextOrgIds.length) next.set('organizationIds', nextOrgIds.join(','));
-    else next.delete('organizationIds');
-    if (nextSubOrgId) next.set('subOrganizationId', nextSubOrgId);
-    else next.delete('subOrganizationId');
-    if (nextTypeIds.length) next.set('assessmentTypeIds', nextTypeIds.join(','));
-    else next.delete('assessmentTypeIds');
+    const setList = (key: string, values: string[] | undefined) => {
+      if (values === undefined) return;
+      if (values.length) next.set(key, values.join(','));
+      else next.delete(key);
+    };
+    const setValue = (key: string, value: string | undefined) => {
+      if (value === undefined) return;
+      if (value) next.set(key, value);
+      else next.delete(key);
+    };
+    setList('organizationIds', patch.organizationIds);
+    setValue('subOrganizationId', patch.subOrganizationId);
+    setList('assessmentTypeIds', patch.assessmentTypeIds);
+    setList('applicationIds', patch.applicationIds);
+    setValue('openedFrom', patch.openedFrom);
+    setValue('openedTo', patch.openedTo);
+    if (patch.severityOpen !== undefined) {
+      if (patch.severityOpen) next.set('severityOpen', 'true');
+      else next.delete('severityOpen');
+    }
     setSearchParams(next, { replace: true });
   };
+
+  /** Applications that cannot match the organizations / sub-organization are dropped; unknown ones are kept. */
+  const keepMatchingApps = (ids: string[], orgs: string[], sub: string) => ids.filter(id => {
+    const app = appInfo[id];
+    if (!app) return true;
+    if (orgs.length > 0 && (!app.organizationId || !orgs.includes(app.organizationId))) return false;
+    return !sub || app.subOrganizationId === sub;
+  });
 
   const onOrganizationsChange = (values: string[]) => {
     // A division outside every selected organization could no longer match anything — drop it.
     const sub = subOrganizations.find(s => s.id === subOrganizationId);
     const keepSub = !sub || values.length === 0 || values.includes(sub.organizationId);
-    updateFilters(values, keepSub ? subOrganizationId : '');
+    const nextSub = keepSub ? subOrganizationId : '';
+    updateFilters({
+      organizationIds: values, subOrganizationId: nextSub,
+      applicationIds: keepMatchingApps(applicationIds, values, nextSub),
+    });
   };
+  const onSubOrganizationChange = (value: string) =>
+    updateFilters({
+      subOrganizationId: value,
+      applicationIds: keepMatchingApps(applicationIds, organizationIds, value),
+    });
 
   const pageFilters: VulnDrilldownFilters = {
     organizationIds: organizationIds.length ? organizationIds : undefined,
     subOrganizationId: subOrganizationId || undefined,
     assessmentTypeIds: assessmentTypeIds.length ? assessmentTypeIds : undefined,
+    applicationIds: applicationIds.length ? applicationIds : undefined,
+    openedFrom,
+    openedTo,
   };
   const link = (tile: VulnDrilldownFilters) => vulnerabilitiesLink({ ...pageFilters, ...tile });
 
@@ -214,7 +341,7 @@ export default function OrganizationDashboard() {
     (loading || part === undefined || whole === undefined ? '…' : `${percent(part, whole)}%`);
 
   const s = loading ? undefined : summary;
-  const severityEntries = Object.entries(s?.severities ?? {});
+  const severityEntries = Object.entries((severityOpen ? s?.openSeverities : s?.severities) ?? {});
   const notCountedEntries = Object.entries(s?.notCountedBySeverity ?? {});
   const notCounted = s?.notCounted ?? 0;
 
@@ -243,7 +370,7 @@ export default function OrganizationDashboard() {
     hiddenFilterChips.push({
       key: 'subOrganizationId',
       label: name ? `${subOrganizationSingular}: ${name}` : `1 ${subOrganizationLower} selected`,
-      onRemove: () => updateFilters(organizationIds, ''),
+      onRemove: () => updateFilters({ subOrganizationId: '' }),
     });
   }
   const showTypePicker = typeOptions.length > 0;
@@ -252,7 +379,7 @@ export default function OrganizationDashboard() {
     hiddenFilterChips.push({
       key: 'assessmentTypeIds',
       label: `${assessmentTypeIds.length} assessment ${assessmentTypeIds.length === 1 ? 'type' : 'types'} selected`,
-      onRemove: () => updateFilters(organizationIds, subOrganizationId, []),
+      onRemove: () => updateFilters({ assessmentTypeIds: [] }),
     });
   }
   // With the picker showing, ids that are not among the loaded types cannot be shown as selected.
@@ -263,15 +390,51 @@ export default function OrganizationDashboard() {
     hiddenFilterChips.push({
       key: 'assessmentTypeIds',
       label: `${unknownTypeIds.length} assessment ${unknownTypeIds.length === 1 ? 'type' : 'types'} selected`,
-      onRemove: () => updateFilters(organizationIds, subOrganizationId, knownTypeIds),
+      onRemove: () => updateFilters({ assessmentTypeIds: knownTypeIds }),
     });
   }
+
+  // Applications: the picker is hidden only when the list is empty and nobody is searching (none
+  // visible, or the load failed). Ids with no known name are never shown raw — they get a chip.
+  const showAppPicker = appOptions.length > 0 || appQuery !== '' || appLoading;
+  const knownAppIds = applicationIds.filter(id => appInfo[id]);
+  const unknownAppIds = applicationIds.filter(id => !appInfo[id]);
+  const appCountLabel = (n: number) => `${n} ${n === 1 ? 'application' : 'applications'} selected`;
+  if (!showAppPicker && applicationIds.length > 0) {
+    hiddenFilterChips.push({
+      key: 'applicationIds', label: appCountLabel(applicationIds.length),
+      onRemove: () => updateFilters({ applicationIds: [] }),
+    });
+  } else if (showAppPicker && unknownAppIds.length > 0) {
+    hiddenFilterChips.push({
+      key: 'applicationIds', label: appCountLabel(unknownAppIds.length),
+      onRemove: () => updateFilters({ applicationIds: knownAppIds }),
+    });
+  }
+  // Selected applications stay in the list even once a search moves away from them.
+  const appOptionsShown: SelectOption[] = [
+    ...knownAppIds.filter(id => !appOptions.some(o => o.value === id)).map(id => ({ value: id, label: appInfo[id].name })),
+    ...appOptions,
+  ];
+
+  // Opened-date range: a chip with a clear, beside the two inputs and the quick picks.
+  const openedLabel = (d?: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString() : '…');
+  if (openedFrom || openedTo) {
+    hiddenFilterChips.push({
+      key: 'opened', label: `Opened: ${openedLabel(openedFrom)} – ${openedLabel(openedTo)}`,
+      onRemove: () => updateFilters({ openedFrom: '', openedTo: '' }),
+    });
+  }
+  const applyPreset = (range: (today: Date) => [string, string]) => {
+    const [from, to] = range(new Date());
+    updateFilters({ openedFrom: from, openedTo: to });
+  };
   const severityName = (sev: string) => (sev === NO_SEVERITY ? 'No severity' : severityLabel(sev));
 
   return (
     <Page className="orgdash-page">
       <div className="orgdash">
-        {(showOrgPicker || showSubOrgPicker || showTypePicker || hiddenFilterChips.length > 0) && (
+        {(
           <div className="ss-filter-bar">
             {showOrgPicker && (
               <MultiSelect
@@ -284,7 +447,7 @@ export default function OrganizationDashboard() {
             {showSubOrgPicker && (
               <SearchableSelect
                 value={subOrganizationId}
-                onChange={(value) => updateFilters(organizationIds, value)}
+                onChange={onSubOrganizationChange}
                 options={subOrgOptions}
                 placeholder={`All ${subOrganizationPlural}`}
               />
@@ -292,11 +455,38 @@ export default function OrganizationDashboard() {
             {showTypePicker && (
               <MultiSelect
                 selected={knownTypeIds}
-                onChange={(values) => updateFilters(organizationIds, subOrganizationId, [...values, ...unknownTypeIds])}
+                onChange={(values) => updateFilters({ assessmentTypeIds: [...values, ...unknownTypeIds] })}
                 options={typeOptions}
                 placeholder="All Assessment Types"
               />
             )}
+            {showAppPicker && (
+              <MultiSelect
+                selected={knownAppIds}
+                onChange={(values) => updateFilters({ applicationIds: [...values, ...unknownAppIds] })}
+                options={appOptionsShown}
+                onQueryChange={searchApps}
+                loading={appLoading}
+                placeholder="All Applications"
+              />
+            )}
+            <div className="orgdash-dates">
+              <label className="orgdash-date">
+                <span>Opened from</span>
+                <Input type="date" value={openedFrom ?? ''} max={openedTo}
+                  onChange={(e) => updateFilters({ openedFrom: e.target.value })} />
+              </label>
+              <label className="orgdash-date">
+                <span>Opened to</span>
+                <Input type="date" value={openedTo ?? ''} min={openedFrom}
+                  onChange={(e) => updateFilters({ openedTo: e.target.value })} />
+              </label>
+              {OPENED_PRESETS.map(p => (
+                <Button key={p.label} variant="secondary" size="sm" onClick={() => applyPreset(p.range)}>
+                  {p.label}
+                </Button>
+              ))}
+            </div>
             {hiddenFilterChips.length > 0 && (
               <div className="filter-chips orgdash-filter-chips">
                 {hiddenFilterChips.map(chip => (
@@ -352,11 +542,24 @@ export default function OrganizationDashboard() {
               )}
             </Section>
 
-            <Section title="Severity">
+            <Section
+              title="Severity"
+              action={(
+                <label className="form-checkbox-label orgdash-check">
+                  <input
+                    type="checkbox"
+                    className="form-checkbox"
+                    checked={severityOpen}
+                    onChange={(e) => updateFilters({ severityOpen: e.target.checked })}
+                  />
+                  <span className="form-checkbox-text">Show only open</span>
+                </label>
+              )}
+            >
               {loading ? (
                 <p className="orgdash-empty">Loading…</p>
               ) : severityEntries.length === 0 ? (
-                <p className="orgdash-empty">No tracked findings.</p>
+                <p className="orgdash-empty">{severityOpen ? 'No open tracked findings.' : 'No tracked findings.'}</p>
               ) : (
                 <div className="orgdash-tiles">
                   {severityEntries.map(([sev, n]) => (
@@ -366,7 +569,9 @@ export default function OrganizationDashboard() {
                       value={exact(n)}
                       icon={Bug}
                       iconColor={SEVERITY_COLORS[sev as VulnerabilitySeverity] ?? 'var(--text-muted)'}
-                      to={link({ tracked: true, includeClosed: true, severities: [sev] })}
+                      to={link(severityOpen
+                        ? { tracked: true, statusGroup: 'OPEN', severities: [sev] }
+                        : { tracked: true, includeClosed: true, severities: [sev] })}
                     />
                   ))}
                 </div>

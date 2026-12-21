@@ -45,6 +45,29 @@ export function assessmentTypeIdsFromParams(params: URLSearchParams): string[] {
   return listParam(params.get('assessmentTypeIds'));
 }
 
+/** Application ids from `applicationIds=<id>[,<id>]`. */
+export function applicationIdsFromParams(params: URLSearchParams): string[] {
+  return listParam(params.get('applicationIds'));
+}
+
+/** `date` if it is a real calendar date written `YYYY-MM-DD`, otherwise undefined. */
+export function validDay(date: string | null | undefined): string | undefined {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
+  const [y, m, d] = date.split('-').map(Number);
+  const parsed = new Date(y, m - 1, d);
+  return parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d ? date : undefined;
+}
+
+/** The opened-date range from `openedFrom` / `openedTo` (`YYYY-MM-DD`); an invalid value is ignored. */
+export function openedRangeFromParams(params: URLSearchParams): { openedFrom?: string; openedTo?: string } {
+  return { openedFrom: validDay(params.get('openedFrom')), openedTo: validDay(params.get('openedTo')) };
+}
+
+/** A day as the API's inclusive lower bound (the server rejects a bare date). */
+export const dayStart = (day: string | undefined): string | undefined => (day ? `${day}T00:00:00` : undefined);
+/** A day as the API's inclusive upper bound. */
+export const dayEnd = (day: string | undefined): string | undefined => (day ? `${day}T23:59:59` : undefined);
+
 /** Severities from `severities=<NAME>[,<NAME>]`, restricted to the severities the page offers. */
 export function severitiesFromParams(params: URLSearchParams, allowed: readonly string[]): string[] {
   return listParam(params.get('severities')).filter(s => allowed.includes(s));
@@ -69,6 +92,9 @@ export function vulnerabilitiesLink(filters: VulnDrilldownFilters): string {
   if (filters.organizationIds?.length) q.set('organizationIds', filters.organizationIds.join(','));
   set('subOrganizationId', filters.subOrganizationId);
   if (filters.assessmentTypeIds?.length) q.set('assessmentTypeIds', filters.assessmentTypeIds.join(','));
+  if (filters.applicationIds?.length) q.set('applicationIds', filters.applicationIds.join(','));
+  set('openedFrom', filters.openedFrom);
+  set('openedTo', filters.openedTo);
   if (filters.severities?.length) q.set('severities', filters.severities.join(','));
   if (filters.includeClosed) q.set('includeClosed', 'true');
   const qs = q.toString();
