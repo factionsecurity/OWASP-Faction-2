@@ -39,6 +39,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -143,6 +144,37 @@ class RemediationQueueListTest extends TestContainersConfig {
         var retestRow = rows.stream().filter(r -> "RETEST".equals(r.getType())).findFirst().orElseThrow();
         assertThat(vulnRow.getVulnerabilityDisplayId()).isEqualTo("VID-7");
         assertThat(retestRow.getVulnerabilityDisplayId()).isEqualTo("VID-8");
+    }
+
+    @Test
+    void searchMatchesTheVulnerabilityId_onBothRowTypes() {
+        vulnBuilder("SameName", VulnerabilitySeverity.HIGH, 40).displayId("VID-12").save();
+        vulnBuilder("SameName", VulnerabilitySeverity.HIGH, 40).displayId("VID-3").save();
+        String target = vulnBuilder("RetestTarget", VulnerabilitySeverity.HIGH, 0).displayId("VID-14").save();
+        retestRepository.save(baseRetest(target, "SCHEDULED", assessmentId, appId)
+                .scheduledEndDate(LocalDateTime.now().plusDays(3)).build());
+
+        Function<String, List<String>> ids = text -> list(text, superAdmin()).stream()
+                .map(RemediationRowDto::getVulnerabilityDisplayId).sorted().toList();
+
+        assertThat(ids.apply("VID-12")).containsExactly("VID-12");
+        assertThat(ids.apply("id-1")).containsExactly("VID-12", "VID-14");
+        assertThat(ids.apply("VID_1")).isEmpty();
+    }
+
+    @Test
+    void sortsByVulnerabilityId_numerically_bothDirections_nullsLast() {
+        vulnBuilder("ten", VulnerabilitySeverity.HIGH, 40).displayId("VID-10").save();
+        vulnBuilder("hundred", VulnerabilitySeverity.HIGH, 40).displayId("VID-100").save();
+        vulnBuilder("nine", VulnerabilitySeverity.HIGH, 40).displayId("VID-9").save();
+        vuln("none", VulnerabilitySeverity.HIGH, 40);
+
+        Function<Sort.Direction, List<String>> sorted = dir -> names(service.list(
+                null, null, null, null, null, null, null, null, false,
+                PageRequest.of(0, 50, Sort.by(dir, "displayId")), superAdmin()).getContent());
+
+        assertThat(sorted.apply(Sort.Direction.ASC)).containsExactly("nine", "ten", "hundred", "none");
+        assertThat(sorted.apply(Sort.Direction.DESC)).containsExactly("hundred", "ten", "nine", "none");
     }
 
     @Test

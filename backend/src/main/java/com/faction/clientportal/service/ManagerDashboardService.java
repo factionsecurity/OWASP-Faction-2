@@ -19,6 +19,7 @@ import com.faction.clientportal.repository.TeamRepository;
 import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityCategoryRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
+import com.faction.clientportal.util.VulnerabilityIdOrder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -130,7 +131,7 @@ public class ManagerDashboardService {
     /**
      * Every column this tab shows lives on the already-materialized row, so each is sortable with a
      * comparator — no query rewrite needed. Unsorted keeps {@code collectVulnerabilities}' newest-
-     * opened-first order.
+     * opened-first order. {@code displayId} is ordered in {@code sortVulnerabilityRows}.
      */
     private static final Map<String, Comparator<ManagerDashboardVulnerabilityDto>> VULN_SORTS = Map.of(
             "name", comparingText(ManagerDashboardVulnerabilityDto::getName),
@@ -158,14 +159,25 @@ public class ManagerDashboardService {
             List<ManagerDashboardVulnerabilityDto> rows, Pageable pageable) {
         if (pageable.getSort().isUnsorted()) return rows;
         Sort.Order order = pageable.getSort().iterator().next();
-        Comparator<ManagerDashboardVulnerabilityDto> comparator = VULN_SORTS.get(order.getProperty());
+        Comparator<ManagerDashboardVulnerabilityDto> comparator;
+        boolean reverse = order.isDescending();
+        if ("displayId".equals(order.getProperty())) {
+            // Numeric-aware, and rows with no ID stay last in both directions, as the server-side
+            // lists sort it — so the direction goes inside nullsLast rather than reversing it all.
+            comparator = Comparator.comparing(ManagerDashboardVulnerabilityDto::getDisplayId,
+                    Comparator.nullsLast(reverse ? VulnerabilityIdOrder.ASCENDING.reversed()
+                            : VulnerabilityIdOrder.ASCENDING));
+            reverse = false;
+        } else {
+            comparator = VULN_SORTS.get(order.getProperty());
+        }
         if (comparator == null) return rows;
 
         // Tiebreak on id so paging over equal keys can't repeat or skip a row between requests.
         comparator = comparator.thenComparing(ManagerDashboardVulnerabilityDto::getId,
                 Comparator.nullsLast(Comparator.naturalOrder()));
         List<ManagerDashboardVulnerabilityDto> sorted = new ArrayList<>(rows);
-        sorted.sort(order.isDescending() ? comparator.reversed() : comparator);
+        sorted.sort(reverse ? comparator.reversed() : comparator);
         return sorted;
     }
 
@@ -316,6 +328,7 @@ public class ManagerDashboardService {
             String needle = filters.getSearch().toLowerCase();
             rows = rows.stream()
                     .filter(r -> containsIgnoreCase(r.getName(), needle)
+                            || containsIgnoreCase(r.getDisplayId(), needle)
                             || containsIgnoreCase(r.getAssessmentName(), needle)
                             || containsIgnoreCase(r.getAppId(), needle))
                     .collect(Collectors.toList());

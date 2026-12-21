@@ -73,6 +73,7 @@ public class ManagerDashboardController {
 
     /** Vulnerabilities-tab columns; the service orders these in memory over the collected rows. */
     private static final Map<String, SortField> VULN_SORTABLE_FIELDS = Map.ofEntries(
+            Map.entry("displayId", SortField.value("displayId")),
             Map.entry("name", SortField.text("name")),
             Map.entry("assessmentName", SortField.text("assessmentName")),
             Map.entry("appId", SortField.text("appId")),

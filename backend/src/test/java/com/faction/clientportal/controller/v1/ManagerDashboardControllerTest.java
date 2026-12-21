@@ -540,6 +540,44 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
     }
 
     @Test
+    void vulnerabilities_SearchMatchesTheVulnerabilityId() throws Exception {
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("search", "id-7")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].displayId").value("VID-7"));
+    }
+
+    @Test
+    void vulnerabilities_SortByVulnerabilityId_IsNumeric_WithNoIdLast() throws Exception {
+        for (String id : List.of("VID-10", "VID-100", "VID-9")) {
+            vulnerabilityRepository.save(Vulnerability.builder()
+                    .name("Finding " + id)
+                    .displayId(id)
+                    .severity(VulnerabilitySeverity.LOW)
+                    .status("Open")
+                    .assessmentId(redCompleted.getId())
+                    .openedAt(LocalDateTime.now().minusDays(2))
+                    .createdAt(LocalDateTime.now())
+                    .build());
+        }
+
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("sort", "displayId,asc")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].displayId",
+                        contains("VID-7", "VID-9", "VID-10", "VID-100", null)));
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("sort", "displayId,desc")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].displayId",
+                        contains("VID-100", "VID-10", "VID-9", "VID-7", null)));
+    }
+
+    @Test
     void vulnerabilities_SeverityFilter_ReturnsOnlyMatching() throws Exception {
         mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
                         .param("severities", "CRITICAL")

@@ -70,7 +70,7 @@ class GlobalSearchServiceTest {
         staff(true);
         when(globalVulnerabilityService.quickSearch(anyString(), anyInt(), any()))
                 .thenReturn(page(VulnerabilityListDto.builder().id("v1").name("SQL Injection")
-                        .trackingId("VULN-1").severity(VulnerabilitySeverity.HIGH).assessmentId("a1")
+                        .displayId("VID-3").trackingId("VULN-1").severity(VulnerabilitySeverity.HIGH).assessmentId("a1")
                         .applicationName("Payments API").assessmentName("Q3 Pentest").build()));
         when(assessmentService.searchAssessmentsAdvanced(anyString(), any(), any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(), eq(Boolean.TRUE), any(), any(), any(Pageable.class), any()))
@@ -165,7 +165,7 @@ class GlobalSearchServiceTest {
 
         var vuln = group(result, "vulnerabilities").getItems().get(0);
         assertThat(vuln.getTitle()).isEqualTo("SQL Injection");
-        assertThat(vuln.getSubtitle()).isEqualTo("VULN-1 · Payments API · Q3 Pentest");
+        assertThat(vuln.getSubtitle()).isEqualTo("VID-3 · VULN-1 · Payments API · Q3 Pentest");
         assertThat(vuln.getBadge()).isEqualTo("HIGH");
         assertThat(vuln.getAssessmentId()).isEqualTo("a1");
 
@@ -176,6 +176,18 @@ class GlobalSearchServiceTest {
         var user = group(result, "users").getItems().get(0);
         assertThat(user.getTitle()).isEqualTo("Dana Smith");
         assertThat(user.getSubtitle()).isEqualTo("dsmith · dana@example.com");
+    }
+
+    @Test
+    void aVulnerabilitySubtitleLeadsWithItsIdAndShowsTheTrackingIdOnlyWhenItDiffers() {
+        when(globalVulnerabilityService.quickSearch(anyString(), anyInt(), any()))
+                .thenReturn(page(VulnerabilityListDto.builder().id("v1").name("SQL Injection")
+                        .displayId("VID-3").trackingId("VID-3").severity(VulnerabilitySeverity.HIGH)
+                        .applicationName("Payments API").assessmentName("Q3 Pentest").build()));
+
+        var vuln = group(service.search("pay", null, auth(SUPER_ADMIN)), "vulnerabilities").getItems().get(0);
+
+        assertThat(vuln.getSubtitle()).isEqualTo("VID-3 · Payments API · Q3 Pentest");
     }
 
     @Test
