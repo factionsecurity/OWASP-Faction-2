@@ -6,6 +6,7 @@ import type { RetestActivitySummary, RetestCompletionLog } from '../types';
 import DataTable, { sortParam } from '../components/DataTable';
 import type { Column, SortState } from '../components/DataTable';
 import { SeverityBadge } from '../components';
+import VulnId from '../components/VulnId';
 import { useTerminology } from '../context/TerminologyContext';
 
 /** yyyy-MM-dd for a date input, in local time — `toISOString` would shift the day near midnight. */
@@ -95,6 +96,11 @@ export default function RetestActivityLog() {
   }, [from, to]);
 
   const columns: Column<RetestCompletionLog>[] = [
+    {
+      // Not sortable: the activity log is server-sorted and its query has no ID ordering.
+      header: 'ID',
+      render: r => <VulnId value={r.vulnerabilityDisplayId} />,
+    },
     {
       header: 'Completed',
       sortKey: 'completedAt',

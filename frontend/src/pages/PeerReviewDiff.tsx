@@ -8,6 +8,7 @@ import { peerReviewsApi } from '../api';
 import { peerReviewerLabel } from '../utils/peerReview';
 import TrackChangesResolver from '../components/TrackChangesResolver';
 import PlainEditor from '../components/PlainEditor';
+import VulnId from '../components/VulnId';
 import './PeerReviewDiff.css';
 
 interface Props {
@@ -527,7 +528,10 @@ export default function PeerReviewDiff({ review, assessment, onAccepted, readOnl
 
           {displayVulns.map(vuln => (
             <div key={vuln.vulnerabilityId} className="pr-diff-vuln">
-              <div className="pr-diff-vuln-title">{vuln.name}</div>
+              <div className="pr-diff-vuln-title">
+                {vuln.displayId && <VulnId value={vuln.displayId} />}
+                <span>{vuln.name}</span>
+              </div>
               {vulnDiffEntries(vuln).map(entry => (
                 <div key={entry.key} className="pr-diff-field">
                   <div className="pr-diff-field-header">
@@ -603,7 +607,10 @@ function VulnDiff({ vuln, onResolve, disabled, readOnly = false }: VulnDiffProps
 
   return (
     <div className="pr-diff-vuln">
-      <div className="pr-diff-vuln-title">{vuln.name}</div>
+      <div className="pr-diff-vuln-title">
+        {vuln.displayId && <VulnId value={vuln.displayId} />}
+        <span>{vuln.name}</span>
+      </div>
       {fields.map(f => (
         <div key={f.key} className="pr-diff-field">
           <div className="pr-diff-field-header">

@@ -6,6 +6,7 @@ import { Badge, SeverityBadge } from '../components';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
 import SearchableSelect, { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
+import VulnId from '../components/VulnId';
 import SeverityPillCard, { positiveEmpty } from '../components/SeverityPillCard';
 import Page from '../components/Page';
 import { DEFAULT_VULN_STATUSES, vulnStatusBadgeVariant } from '../utils/vulnStatus';
@@ -209,6 +210,11 @@ export default function AppOwnerDashboard() {
     : null;
 
   const columns: Column<RemediationQueueRow>[] = [
+    {
+      header: 'ID',
+      sortKey: 'displayId',
+      render: r => <VulnId value={r.vulnerabilityDisplayId} />,
+    },
     {
       header: 'Vulnerability',
       sortKey: 'name',

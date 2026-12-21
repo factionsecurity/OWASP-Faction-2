@@ -98,4 +98,56 @@ class DocxUtilsRetestVariablesTest {
 
         assertThat(xml).contains("SQLi|Passed $2|" + AWKWARD_NAME);
     }
+
+    @Test
+    void vulnIdRendersTheVulnerabilityIdAndBlankWhenNull() throws Exception {
+        WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+        for (String p : List.of("${fiBegin}", "${vulnName}|${vulnId}|${tracking}", "${fiEnd}")) {
+            pkg.getMainDocumentPart().addParagraphOfText(p);
+        }
+        ReportData.ReportVulnerability withId = vuln("A");
+        withId.setDisplayId("VID-12");
+        withId.setTrackingId("FCT-1");
+        DocxUtils utils = new DocxUtils(pkg, ReportData.builder()
+                .vulnerabilities(new ArrayList<>(List.of(withId, vuln("B")))).build());
+        String xml = XmlUtils.marshaltoString(utils.generateDocx("", null).getMainDocumentPart().getJaxbElement(), true, false);
+
+        assertThat(xml).contains("A|VID-12|FCT-1").contains("B||");
+        assertThat(xml).doesNotContain("${vulnId}");
+    }
+
+    @Test
+    void vulnIdRendersInTheFindingsTableAndBlankWhenNull() throws Exception {
+        WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+        pkg.getMainDocumentPart().addObject(XmlUtils.unmarshalString(
+                "<w:tbl xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+              + "<w:tr><w:tc><w:p><w:r><w:t>${vulnTable}</w:t></w:r></w:p></w:tc></w:tr>"
+              + "<w:tr><w:tc><w:p><w:r><w:t>${loop}${vulnName}|${vulnId}|${tracking}</w:t></w:r></w:p></w:tc></w:tr>"
+              + "</w:tbl>"));
+        ReportData.ReportVulnerability withId = vuln("A");
+        withId.setDisplayId("VID-12");
+        withId.setTrackingId("FCT-1");
+        DocxUtils utils = new DocxUtils(pkg, ReportData.builder()
+                .vulnerabilities(new ArrayList<>(List.of(withId, vuln("B")))).build());
+        String xml = XmlUtils.marshaltoString(utils.generateDocx("", null).getMainDocumentPart().getJaxbElement(), true, false);
+
+        assertThat(xml).contains("A|VID-12|FCT-1").contains("B||");
+        assertThat(xml).doesNotContain("${vulnId}");
+    }
+
+    /** The ID is inserted literally: a {@code $} or backslash in it is not a regex group reference. */
+    @Test
+    void vulnIdIsInsertedLiterally() throws Exception {
+        WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+        for (String p : List.of("${fiBegin}", "${vulnName}|${vulnId}", "${fiEnd}")) {
+            pkg.getMainDocumentPart().addParagraphOfText(p);
+        }
+        ReportData.ReportVulnerability withId = vuln("A");
+        withId.setDisplayId("V$1\\X-3");
+        DocxUtils utils = new DocxUtils(pkg, ReportData.builder()
+                .vulnerabilities(new ArrayList<>(List.of(withId))).build());
+        String xml = XmlUtils.marshaltoString(utils.generateDocx("", null).getMainDocumentPart().getJaxbElement(), true, false);
+
+        assertThat(xml).contains("A|V$1\\X-3");
+    }
 }

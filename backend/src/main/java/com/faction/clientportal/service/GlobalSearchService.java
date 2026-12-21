@@ -162,7 +162,9 @@ public class GlobalSearchService {
         return Item.builder()
                 .id(v.getId())
                 .title(v.getName())
-                .subtitle(join(v.getTrackingId(), v.getApplicationName(), v.getAssessmentName()))
+                .subtitle(join(v.getDisplayId(),
+                        Objects.equals(v.getTrackingId(), v.getDisplayId()) ? null : v.getTrackingId(),
+                        v.getApplicationName(), v.getAssessmentName()))
                 .badge(v.getSeverity() == null ? null : v.getSeverity().name())
                 .assessmentId(v.getAssessmentId())
                 .build();

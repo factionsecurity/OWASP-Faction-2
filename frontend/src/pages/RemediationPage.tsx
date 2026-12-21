@@ -14,6 +14,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import Modal from '../components/Modal';
 import { Button } from '../components/Button';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
+import VulnId from '../components/VulnId';
 import { DEFAULT_VULN_STATUSES, vulnStatusBadgeVariant } from '../utils/vulnStatus';
 import { usePermissions } from '../utils/permissions';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
@@ -347,6 +348,7 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
           vulnerabilityIds: [retest.vulnerabilityId],
           vulnerabilities: [{
             id: retest.vulnerabilityId,
+            displayId: retest.vulnerabilityDisplayId ?? r.vulnerabilityDisplayId,
             name: retest.vulnerabilityName || retest.vulnerabilityId,
             severity: retest.vulnerabilitySeverity,
           }],
@@ -469,6 +471,12 @@ function RemediationAlerts({ kind }: { kind: RemediationAlertKind }) {
   };
 
   const allColumns: AlertColumn[] = [
+    {
+      // Both row types carry the underlying vulnerability's ID, so it shows on both tabs.
+      header: 'ID',
+      sortKey: 'displayId',
+      render: r => <VulnId value={r.vulnerabilityDisplayId} />,
+    },
     {
       header: 'Vulnerability Name',
       sortKey: 'name',

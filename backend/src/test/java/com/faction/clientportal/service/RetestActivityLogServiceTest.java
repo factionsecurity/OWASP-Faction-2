@@ -80,6 +80,7 @@ class RetestActivityLogServiceTest extends TestContainersConfig {
 
         vulnId = vulnerabilityRepository.save(Vulnerability.builder()
                 .name("SQL Injection").severity(VulnerabilitySeverity.HIGH)
+                .displayId("VID-7")
                 .assessmentId(assessmentId).status("Open")
                 .openedAt(LocalDateTime.now().minusDays(30)).createdAt(LocalDateTime.now())
                 .build()).getId();
@@ -113,6 +114,15 @@ class RetestActivityLogServiceTest extends TestContainersConfig {
 
     private List<RetestCompletionLogDto> lastWeek(String result) {
         return service.list(startOf(6), endOfToday(), result, PAGE).getContent();
+    }
+
+    @Test
+    void aLogLineCarriesTheVulnerabilitysDisplayId() {
+        completed("PASSED", 1, "rverifier");
+
+        assertThat(lastWeek(null))
+                .extracting(RetestCompletionLogDto::getVulnerabilityDisplayId)
+                .containsExactly("VID-7");
     }
 
     @Test

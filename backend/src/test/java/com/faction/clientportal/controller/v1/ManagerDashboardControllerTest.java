@@ -138,6 +138,7 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                 .build());
         vulnerabilityRepository.save(Vulnerability.builder()
                 .name("Critical Finding")
+                .displayId("VID-7")
                 .severity(VulnerabilitySeverity.CRITICAL)
                 .status("Open")
                 .assessmentId(redCompleted.getId())
@@ -529,6 +530,54 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
     }
 
     @Test
+    void vulnerabilities_RowsCarryTheDisplayId() throws Exception {
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("severities", "CRITICAL")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("Critical Finding"))
+                .andExpect(jsonPath("$.data[0].displayId").value("VID-7"));
+    }
+
+    @Test
+    void vulnerabilities_SearchMatchesTheVulnerabilityId() throws Exception {
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("search", "id-7")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].displayId").value("VID-7"));
+    }
+
+    @Test
+    void vulnerabilities_SortByVulnerabilityId_IsNumeric_WithNoIdLast() throws Exception {
+        for (String id : List.of("VID-10", "VID-100", "VID-9")) {
+            vulnerabilityRepository.save(Vulnerability.builder()
+                    .name("Finding " + id)
+                    .displayId(id)
+                    .severity(VulnerabilitySeverity.LOW)
+                    .status("Open")
+                    .assessmentId(redCompleted.getId())
+                    .openedAt(LocalDateTime.now().minusDays(2))
+                    .createdAt(LocalDateTime.now())
+                    .build());
+        }
+
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("sort", "displayId,asc")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].displayId",
+                        contains("VID-7", "VID-9", "VID-10", "VID-100", null)));
+        mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
+                        .param("sort", "displayId,desc")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].displayId",
+                        contains("VID-100", "VID-10", "VID-9", "VID-7", null)));
+    }
+
+    @Test
     void vulnerabilities_SeverityFilter_ReturnsOnlyMatching() throws Exception {
         mockMvc.perform(get("/api/v1/manager-dashboard/vulnerabilities")
                         .param("severities", "CRITICAL")
@@ -601,7 +650,9 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Critical Finding")))
-                .andExpect(content().string(containsString("Ancient Finding")));
+                .andExpect(content().string(containsString("Ancient Finding")))
+                .andExpect(content().string(org.hamcrest.Matchers.startsWith("Vulnerability ID,ID,Name,")))
+                .andExpect(content().string(containsString("\nVID-7,")));
     }
 
     @Test

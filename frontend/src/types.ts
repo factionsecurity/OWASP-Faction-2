@@ -830,6 +830,8 @@ export type AssessmentPeerReviewStatus = 'IN_PROGRESS' | 'IN_PEER_REVIEW' | 'NEE
 export type PeerReviewStatus = 'PENDING' | 'IN_REVIEW' | 'COMPLETED';
 
 export interface PeerReviewVulnerability {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  displayId?: string | null;
   vulnerabilityId: string;
   name: string;
   severity: VulnerabilitySeverity;
@@ -1258,6 +1260,8 @@ export interface ManagerDashboardAssessment {
 }
 
 export interface ManagerDashboardVulnerability {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  displayId?: string | null;
   id: string;
   name: string;
   severity: VulnerabilitySeverity;
@@ -1459,6 +1463,8 @@ export interface VulnerabilityContext {
 }
 
 export interface Vulnerability {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  displayId?: string | null;
   /**
    * The finding this one was carried forward from, when it was added from another assessment's
    * history. Null for a finding raised in place.
@@ -1515,6 +1521,8 @@ export interface Vulnerability {
 /** A row of the global vulnerabilities list (GET /vulnerabilities) — a subset of the vuln fields
  *  plus the joined application/assessment/organization display names, enriched server-side. */
 export interface VulnerabilityListItem {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  displayId?: string | null;
   id: string;
   name: string;
   severity: VulnerabilitySeverity;
@@ -1523,6 +1531,8 @@ export interface VulnerabilityListItem {
   cvssScore?: number;
   openedAt?: string;
   closedAt?: string;
+  /** When the vulnerability was last changed. */
+  updatedAt?: string;
   plannedRemediationDate?: string | null;
   /** Server-computed: `planned` (on track), `past` (date passed), or null (no date, or closed). */
   plannedRemediationState?: 'planned' | 'past' | null;
@@ -1869,6 +1879,8 @@ export interface NotebookSearchResult {
 export type RetestStatus = 'REQUESTED' | 'SCHEDULED' | 'IN_PROGRESS' | 'PASSED' | 'FAILED' | 'CANCELLED';
 
 export interface Retest {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  vulnerabilityDisplayId?: string | null;
   id: string;
   vulnerabilityId: string;
   vulnerabilityName?: string;
@@ -1974,6 +1986,8 @@ export interface RetestReportReady {
  * vulnerabilityStatus is the underlying vulnerability's status, set on both row types.
  */
 export interface RemediationQueueRow {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  vulnerabilityDisplayId?: string | null;
   key: string;
   id: string; // row entity's own id: retest id on retest rows, vuln id on vuln rows
   type: 'VULNERABILITY' | 'RETEST';
@@ -2608,6 +2622,8 @@ export interface ExternalApplication {
  * off. Read from the retests themselves — a completed retest is already the record of the event.
  */
 export interface RetestCompletionLog {
+  /** Short unique ID such as VID-12; null on legacy rows not yet backfilled. */
+  vulnerabilityDisplayId?: string | null;
   retestId: string;
   /** PASSED or FAILED. */
   status: string;
@@ -2890,4 +2906,9 @@ export interface OrganizationDashboard {
 export interface OrganizationDashboardFilters {
   organizationIds?: string[];
   subOrganizationId?: string;
+}
+
+export interface VulnerabilityIdConfig {
+  prefix: string;
+  nextId: string;
 }

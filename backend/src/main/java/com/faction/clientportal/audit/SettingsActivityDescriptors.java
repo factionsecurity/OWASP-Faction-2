@@ -12,6 +12,7 @@ import com.faction.clientportal.model.RegionConfig;
 import com.faction.clientportal.model.RemediationStage;
 import com.faction.clientportal.model.TerminologyConfig;
 import com.faction.clientportal.model.UserDefinedField;
+import com.faction.clientportal.model.VulnerabilityIdConfig;
 import com.faction.clientportal.model.VulnerabilitySla;
 import com.faction.clientportal.model.WebSearchConfig;
 import com.faction.clientportal.service.ai.DelegatedAiRunner;
@@ -84,6 +85,18 @@ public class SettingsActivityDescriptors {
                 .field("nextNumber", "Next Number")
                 .field("padding", "Padding")
                 .field("enabled", "Enable auto-generated appIds")
+                .ignore("createdBy", "lastUpdatedBy", "createdAt", "updatedAt")
+                .build();
+    }
+
+    @Bean
+    ActivityRecordDescriptor<VulnerabilityIdConfig> vulnerabilityIdActivity() {
+        return ActivityRecordDescriptor.of(VulnerabilityIdConfig.class, "vulnerability ID settings")
+                // What VulnerabilityIdService seeds the row with.
+                .settings(() -> VulnerabilityIdConfig.builder().build())
+                .field("prefix", "Prefix")
+                // Moves on every create; not a setting anyone edits.
+                .ignore("nextNumber")
                 .ignore("createdBy", "lastUpdatedBy", "createdAt", "updatedAt")
                 .build();
     }

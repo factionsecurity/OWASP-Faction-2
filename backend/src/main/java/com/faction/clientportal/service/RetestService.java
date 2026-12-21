@@ -998,9 +998,10 @@ public class RetestService {
             dto.setCompletedByName(resolveDisplayName(retest.getCompletedBy()));
         }
 
-        // Enrich with vulnerability name/severity
+        // Enrich with vulnerability ID/name/severity
         vulnerabilityRepository.findByIdAndDeletedAtIsNull(retest.getVulnerabilityId())
                 .ifPresent(v -> {
+                    dto.setVulnerabilityDisplayId(v.getDisplayId());
                     dto.setVulnerabilityName(v.getName());
                     dto.setVulnerabilitySeverity(v.getSeverity() != null ? v.getSeverity().name() : null);
                 });

@@ -39,6 +39,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -127,6 +128,53 @@ class RemediationQueueListTest extends TestContainersConfig {
     /** Queue as a super admin with verified retests included. */
     private List<RemediationRowDto> withCompletedRetests() {
         return service.list(null, null, null, null, null, null, null, null, true, PAGE, superAdmin()).getContent();
+    }
+
+    // ── Vulnerability ID ─────────────────────────────────────────────────────────
+
+    @Test
+    void bothRowTypesCarryTheUnderlyingVulnerabilitysDisplayId() {
+        vulnBuilder("PastDueVuln", VulnerabilitySeverity.CRITICAL, 10).displayId("VID-7").save();
+        String target = vulnBuilder("RetestTarget", VulnerabilitySeverity.HIGH, 0).displayId("VID-8").save();
+        retestRepository.save(baseRetest(target, "SCHEDULED", assessmentId, appId)
+                .scheduledEndDate(LocalDateTime.now().plusDays(3)).build());
+
+        var rows = list();
+        var vulnRow = rows.stream().filter(r -> "VULNERABILITY".equals(r.getType())).findFirst().orElseThrow();
+        var retestRow = rows.stream().filter(r -> "RETEST".equals(r.getType())).findFirst().orElseThrow();
+        assertThat(vulnRow.getVulnerabilityDisplayId()).isEqualTo("VID-7");
+        assertThat(retestRow.getVulnerabilityDisplayId()).isEqualTo("VID-8");
+    }
+
+    @Test
+    void searchMatchesTheVulnerabilityId_onBothRowTypes() {
+        vulnBuilder("SameName", VulnerabilitySeverity.HIGH, 40).displayId("VID-12").save();
+        vulnBuilder("SameName", VulnerabilitySeverity.HIGH, 40).displayId("VID-3").save();
+        String target = vulnBuilder("RetestTarget", VulnerabilitySeverity.HIGH, 0).displayId("VID-14").save();
+        retestRepository.save(baseRetest(target, "SCHEDULED", assessmentId, appId)
+                .scheduledEndDate(LocalDateTime.now().plusDays(3)).build());
+
+        Function<String, List<String>> ids = text -> list(text, superAdmin()).stream()
+                .map(RemediationRowDto::getVulnerabilityDisplayId).sorted().toList();
+
+        assertThat(ids.apply("VID-12")).containsExactly("VID-12");
+        assertThat(ids.apply("id-1")).containsExactly("VID-12", "VID-14");
+        assertThat(ids.apply("VID_1")).isEmpty();
+    }
+
+    @Test
+    void sortsByVulnerabilityId_numerically_bothDirections_nullsLast() {
+        vulnBuilder("ten", VulnerabilitySeverity.HIGH, 40).displayId("VID-10").save();
+        vulnBuilder("hundred", VulnerabilitySeverity.HIGH, 40).displayId("VID-100").save();
+        vulnBuilder("nine", VulnerabilitySeverity.HIGH, 40).displayId("VID-9").save();
+        vuln("none", VulnerabilitySeverity.HIGH, 40);
+
+        Function<Sort.Direction, List<String>> sorted = dir -> names(service.list(
+                null, null, null, null, null, null, null, null, false,
+                PageRequest.of(0, 50, Sort.by(dir, "displayId")), superAdmin()).getContent());
+
+        assertThat(sorted.apply(Sort.Direction.ASC)).containsExactly("nine", "ten", "hundred", "none");
+        assertThat(sorted.apply(Sort.Direction.DESC)).containsExactly("hundred", "ten", "nine", "none");
     }
 
     @Test
@@ -326,15 +374,15 @@ class RemediationQueueListTest extends TestContainersConfig {
 
     @Test
     void exportCsv_writesHeaderAndOneRowPerQueueItem() {
-        vuln("SQL Injection", VulnerabilitySeverity.HIGH, 40);
+        vulnBuilder("SQL Injection", VulnerabilitySeverity.HIGH, 40).displayId("VID-5").save();
 
         var lines = exportCsv(false).split("\n");
 
-        assertThat(lines[0]).isEqualTo("Type,Vulnerability,Severity,Status,Application,Organization,"
+        assertThat(lines[0]).isEqualTo("Vulnerability ID,Type,Vulnerability,Severity,Status,Application,Organization,"
                 + "Due Date,Scheduled Start,Scheduled End,Retest Status,Last Retest,Last Retest Date,"
                 + "Completed Date,Result,Completed By");
         assertThat(lines).hasSize(2);
-        assertThat(lines[1]).contains("VULNERABILITY", "SQL Injection", "HIGH", "Payments API", "Acme");
+        assertThat(lines[1]).startsWith("VID-5,VULNERABILITY,SQL Injection").contains("SQL Injection", "HIGH", "Payments API", "Acme");
     }
 
     @Test
@@ -984,6 +1032,7 @@ class RemediationQueueListTest extends TestContainersConfig {
         VulnBuilder openedAtNull() { b.openedAt(null); return this; }
         VulnBuilder softDeleted() { b.deletedAt(LocalDateTime.now()); return this; }
         VulnBuilder assessment(String id) { b.assessmentId(id); return this; }
+        VulnBuilder displayId(String id) { b.displayId(id); return this; }
         String save() {
             Vulnerability v = b.build();
             // Stored dates from the config in force now, as every real write sets them.

@@ -121,6 +121,7 @@ public class RetestActivityLogService {
                     .completedBy(r.getCompletedBy())
                     .completedByName(completedBy == null ? null : displayName(completedBy))
                     .vulnerabilityId(r.getVulnerabilityId())
+                    .vulnerabilityDisplayId(vuln == null ? null : vuln.getDisplayId())
                     .vulnerabilityName(vuln == null ? null : vuln.getName())
                     .severity(vuln == null || vuln.getSeverity() == null ? null : vuln.getSeverity().name())
                     .assessmentId(r.getAssessmentId())

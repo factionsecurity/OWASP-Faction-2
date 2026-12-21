@@ -4,6 +4,8 @@ import { assessmentsApi, vulnerabilitiesApi } from '../api';
 import type { Assessment, Vulnerability } from '../types';
 import DataTable, { Column, PaginationInfo, SortState } from '../components/DataTable';
 import { applyClientSort, SortAccessors } from '../utils/tableSort';
+import { DISPLAY_ID_COMPARATORS } from '../utils/displayId';
+import VulnId from '../components/VulnId';
 import { Badge, SeverityBadge, IconButton, ActionButtons } from '../components';
 import ConfirmDialog from '../components/ConfirmDialog';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
@@ -100,6 +102,7 @@ export default function AssessmentHistorySection({
       const a = assessmentMap[v.assessmentId];
       if (
         !v.name.toLowerCase().includes(q) &&
+        !(v.displayId || '').toLowerCase().includes(q) &&
         !(v.assetLocation || '').toLowerCase().includes(q) &&
         !(a?.name || '').toLowerCase().includes(q)
       ) return false;
@@ -109,6 +112,7 @@ export default function AssessmentHistorySection({
 
   // Every row is already loaded here, so sorting is applied client-side.
   const sortAccessors: SortAccessors<Vulnerability> = {
+    displayId: (v) => v.displayId,
     name: (v) => v.name,
     severity: (v) => v.severity,
     status: (v) => v.status,
@@ -116,7 +120,7 @@ export default function AssessmentHistorySection({
     openedAt: (v) => v.openedAt,
     closedAt: (v) => v.closedAt,
   };
-  const sorted = applyClientSort(filtered, sort, sortAccessors);
+  const sorted = applyClientSort(filtered, sort, sortAccessors, DISPLAY_ID_COMPARATORS);
 
   const pagination: PaginationInfo = {
     page: tablePage,
@@ -128,6 +132,11 @@ export default function AssessmentHistorySection({
   const page = sorted.slice(tablePage * PAGE_SIZE, (tablePage + 1) * PAGE_SIZE);
 
   const columns: Column<Vulnerability>[] = [
+    {
+      header: 'ID',
+      sortKey: 'displayId',
+      render: (v) => <VulnId value={v.displayId} />,
+    },
     {
       header: 'Name',
       sortKey: 'name',

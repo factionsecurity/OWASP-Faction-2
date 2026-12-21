@@ -231,6 +231,7 @@ public class PeerReviewService {
         List<PeerReviewVulnerability> snapshotVulns = vulns.stream()
                 .map(v -> PeerReviewVulnerability.builder()
                         .vulnerabilityId(v.getId())
+                        .displayId(v.getDisplayId())
                         .name(v.getName())
                         .severity(v.getSeverity())
                         .order(v.getOrder())
@@ -424,8 +425,16 @@ public class PeerReviewService {
             review.setFieldNotes(new HashMap<>(request.getFieldNotes()));
         }
         if (request.getVulnerabilities() != null) {
+            // The Vulnerability ID is not editable: keep the snapshot's own, whatever the client sent.
+            Map<String, String> storedDisplayIds = new HashMap<>();
+            if (review.getVulnerabilities() != null) {
+                review.getVulnerabilities().forEach(v -> {
+                    if (v.getVulnerabilityId() != null) storedDisplayIds.put(v.getVulnerabilityId(), v.getDisplayId());
+                });
+            }
             List<PeerReviewVulnerability> updatedVulns = request.getVulnerabilities().stream()
                     .map(PeerReviewVulnerabilityDto::toEntity)
+                    .peek(v -> v.setDisplayId(storedDisplayIds.get(v.getVulnerabilityId())))
                     .collect(Collectors.toList());
             review.setVulnerabilities(updatedVulns);
         }
@@ -648,6 +657,28 @@ public class PeerReviewService {
                     .map(a -> a.getName())
                     .ifPresent(dto::setAssessmentName);
         }
+        fillMissingDisplayIds(dto);
         return dto;
+    }
+
+    /**
+     * A snapshot taken before Vulnerability IDs existed carries none, so show the live
+     * vulnerability's instead — one batched lookup for the rows that lack it. Left blank when
+     * that vulnerability no longer exists.
+     */
+    private void fillMissingDisplayIds(PeerReviewDto dto) {
+        if (dto.getVulnerabilities() == null) return;
+        List<PeerReviewVulnerabilityDto> missing = dto.getVulnerabilities().stream()
+                .filter(v -> v.getVulnerabilityId() != null
+                        && (v.getDisplayId() == null || v.getDisplayId().isBlank()))
+                .toList();
+        if (missing.isEmpty()) return;
+        Map<String, String> displayIds = new HashMap<>();
+        vulnerabilityRepository.findAllById(missing.stream()
+                        .map(PeerReviewVulnerabilityDto::getVulnerabilityId).distinct().toList())
+                .forEach(v -> {
+                    if (v.getDisplayId() != null) displayIds.put(v.getId(), v.getDisplayId());
+                });
+        missing.forEach(v -> v.setDisplayId(displayIds.get(v.getVulnerabilityId())));
     }
 }

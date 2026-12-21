@@ -141,6 +141,9 @@
 }
 
 .pr-diff-vuln-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--text-primary);

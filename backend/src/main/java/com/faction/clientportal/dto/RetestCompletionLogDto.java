@@ -33,6 +33,8 @@ public class RetestCompletionLogDto {
     private String completedByName;
 
     private String vulnerabilityId;
+    /** The vulnerability's Vulnerability ID (e.g. VID-42). */
+    private String vulnerabilityDisplayId;
     private String vulnerabilityName;
     private String severity;
 

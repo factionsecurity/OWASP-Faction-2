@@ -12,6 +12,7 @@ import ReportPreviewDrawer from '../components/ReportPreviewDrawer';
 import AssessmentChecklistsView from '../components/AssessmentChecklistsView';
 import { usePageTitle } from '../context/PageTitleContext';
 import Page from '../components/Page';
+import VulnId from '../components/VulnId';
 import { peerReviewerNames } from '../utils/peerReview';
 import { createSseParser } from '../utils/sse';
 import { SEVERITY_COLORS } from '../utils/vulnSeverity';
@@ -668,6 +669,7 @@ export default function PeerReviewEditor() {
             {vulnEdits.map(vuln => (
               <div key={vuln.vulnerabilityId} className="pr-vuln-block">
                 <div className="pr-vuln-header">
+                  {vuln.displayId && <VulnId value={vuln.displayId} />}
                   <strong>{vuln.name}</strong>
                   <Badge variant={
                     vuln.severity === 'CRITICAL' ? 'danger' :

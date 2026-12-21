@@ -42,6 +42,7 @@ public class RemediationController {
      * column, which the union query computes per row.
      */
     private static final Map<String, SortField> SORTABLE_FIELDS = Map.ofEntries(
+            Map.entry("displayId", SortField.value("displayId")),
             Map.entry("name", SortField.text("name")),
             Map.entry("applicationName", SortField.text("applicationName")),
             Map.entry("organizationName", SortField.text("organizationName")),

@@ -13,6 +13,13 @@
 }
 
 
+.retest-detail-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
 .retest-detail-header h2 {
   font-size: 1.25rem;
   font-weight: 600;

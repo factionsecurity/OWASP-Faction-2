@@ -31,6 +31,7 @@ public class SearchIndexInitializer {
     static final String[][] INDEXES = {
             {"idx_vulnerabilities_name_trgm", "ON vulnerabilities USING gin (LOWER(name) gin_trgm_ops)"},
             {"idx_vulnerabilities_tracking_id_trgm", "ON vulnerabilities USING gin (LOWER(tracking_id) gin_trgm_ops)"},
+            {"idx_vulnerabilities_display_id_trgm", "ON vulnerabilities USING gin (LOWER(display_id) gin_trgm_ops)"},
             {"idx_assessments_name_trgm", "ON assessments USING gin (LOWER(name) gin_trgm_ops)"},
             {"idx_applications_name_trgm", "ON applications USING gin (LOWER(name) gin_trgm_ops)"},
             {"idx_applications_app_id_trgm", "ON applications USING gin (LOWER(app_id) gin_trgm_ops)"},

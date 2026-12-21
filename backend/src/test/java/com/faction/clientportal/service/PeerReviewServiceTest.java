@@ -136,12 +136,42 @@ class PeerReviewServiceTest {
         assertThat(pendingReview.getReviewerUserIds()).containsExactly("user-2", "user-9");
     }
 
+    /**
+     * The Vulnerability ID cannot be edited anywhere. A reviewer's client sends the whole
+     * vulnerability snapshot back on save; whatever ID it carries is ignored and the stored one kept.
+     */
+    @Test
+    void updateReview_keepsTheStoredDisplayIdWhateverTheClientSends() {
+        pendingReview.setVulnerabilities(new ArrayList<>(List.of(
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-1").displayId("VID-7").name("SQLi").build(),
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-2").displayId("VID-8").name("XSS").build())));
+        when(peerReviewRepository.findById("review-1")).thenReturn(Optional.of(pendingReview));
+        when(assessmentRepository.findByIdAndDeletedAtIsNull("assess-1")).thenReturn(Optional.of(assessment));
+        when(peerReviewRepository.save(any(PeerReview.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UpdatePeerReviewRequest request = new UpdatePeerReviewRequest();
+        request.setVulnerabilities(List.of(
+                com.faction.clientportal.dto.PeerReviewVulnerabilityDto.builder()
+                        .vulnerabilityId("vuln-1").displayId("VID-999").name("SQLi")
+                        .revisedDescription("edited").build(),
+                com.faction.clientportal.dto.PeerReviewVulnerabilityDto.builder()
+                        .vulnerabilityId("vuln-2").displayId("").name("XSS").build()));
+
+        service.updateReview("review-1", request, "amy");
+
+        assertThat(pendingReview.getVulnerabilities())
+                .extracting(PeerReviewVulnerability::getDisplayId)
+                .containsExactly("VID-7", "VID-8");
+        assertThat(pendingReview.getVulnerabilities().get(0).getRevisedDescription()).isEqualTo("edited");
+    }
+
     // ── submitForPeerReview ───────────────────────────────────────────────────
 
     @Test
     void submitForPeerReview_SnapshotsFieldValuesAndVulnerabilities() {
         Vulnerability vuln = Vulnerability.builder()
                 .id("vuln-1")
+                .displayId("VID-7")
                 .name("SQL Injection")
                 .severity(VulnerabilitySeverity.HIGH)
                 .order(0)
@@ -169,6 +199,7 @@ class PeerReviewServiceTest {
         assertThat(result.getVulnerabilities()).hasSize(1);
         assertThat(result.getVulnerabilities().get(0).getVulnerabilityId()).isEqualTo("vuln-1");
         assertThat(result.getVulnerabilities().get(0).getName()).isEqualTo("SQL Injection");
+        assertThat(result.getVulnerabilities().get(0).getDisplayId()).isEqualTo("VID-7");
 
         // Assessment should be locked
         ArgumentCaptor<Assessment> assessCaptor = ArgumentCaptor.forClass(Assessment.class);
@@ -176,6 +207,33 @@ class PeerReviewServiceTest {
         assertThat(assessCaptor.getValue().getPeerReviewStatus())
                 .isEqualTo(AssessmentPeerReviewStatus.IN_PEER_REVIEW);
         assertThat(assessCaptor.getValue().getActivePeerReviewId()).isEqualTo("review-1");
+    }
+
+    /**
+     * A snapshot taken before Vulnerability IDs existed has no displayId of its own. It still shows
+     * the live vulnerability's ID, and nothing when that vulnerability is gone.
+     */
+    @Test
+    void snapshotWithoutADisplayIdFallsBackToTheLiveVulnerability() {
+        pendingReview.setVulnerabilities(new ArrayList<>(List.of(
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-1").name("SQL Injection").build(),
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-gone").name("Removed").build(),
+                PeerReviewVulnerability.builder().vulnerabilityId("vuln-3").displayId("VID-3").name("Kept").build())));
+        when(peerReviewRepository.findById("review-1")).thenReturn(Optional.of(pendingReview));
+        when(assessmentRepository.findByIdAndDeletedAtIsNull("assess-1")).thenReturn(Optional.of(assessment));
+        when(vulnerabilityRepository.findAllById(any()))
+                .thenReturn(List.of(Vulnerability.builder().id("vuln-1").displayId("VID-7").build()));
+
+        PeerReviewDto result = service.getPeerReview("review-1");
+
+        assertThat(result.getVulnerabilities())
+                .extracting(com.faction.clientportal.dto.PeerReviewVulnerabilityDto::getDisplayId)
+                .containsExactly("VID-7", null, "VID-3");
+        // One batched lookup, for the snapshot rows that lack an ID only.
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Iterable<String>> ids = ArgumentCaptor.forClass(Iterable.class);
+        verify(vulnerabilityRepository, times(1)).findAllById(ids.capture());
+        assertThat(ids.getValue()).containsExactlyInAnyOrder("vuln-1", "vuln-gone");
     }
 
     @Test
