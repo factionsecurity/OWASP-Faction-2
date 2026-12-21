@@ -397,7 +397,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
     addressChip('assessmentTypeIds',
       filterAssessmentTypeIds.length === 1 && names[0]
         ? `Assessment type: ${names[0]}`
-        : `${filterAssessmentTypeIds.length} assessment types selected`);
+        : `${filterAssessmentTypeIds.length} assessment ${filterAssessmentTypeIds.length === 1 ? 'type' : 'types'} selected`);
   }
   if (!showClosed) {
     filterChips.push({

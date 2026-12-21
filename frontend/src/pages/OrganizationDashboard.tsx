@@ -255,6 +255,17 @@ export default function OrganizationDashboard() {
       onRemove: () => updateFilters(organizationIds, subOrganizationId, []),
     });
   }
+  // With the picker showing, ids that are not among the loaded types cannot be shown as selected.
+  // They still narrow the numbers, so they get their own removable chip (never a raw id).
+  const knownTypeIds = showTypePicker ? assessmentTypeIds.filter(id => typeOptions.some(o => o.value === id)) : assessmentTypeIds;
+  const unknownTypeIds = showTypePicker ? assessmentTypeIds.filter(id => !knownTypeIds.includes(id)) : [];
+  if (unknownTypeIds.length > 0) {
+    hiddenFilterChips.push({
+      key: 'assessmentTypeIds',
+      label: `${unknownTypeIds.length} assessment ${unknownTypeIds.length === 1 ? 'type' : 'types'} selected`,
+      onRemove: () => updateFilters(organizationIds, subOrganizationId, knownTypeIds),
+    });
+  }
   const severityName = (sev: string) => (sev === NO_SEVERITY ? 'No severity' : severityLabel(sev));
 
   return (
@@ -280,8 +291,8 @@ export default function OrganizationDashboard() {
             )}
             {showTypePicker && (
               <MultiSelect
-                selected={assessmentTypeIds}
-                onChange={(values) => updateFilters(organizationIds, subOrganizationId, values)}
+                selected={knownTypeIds}
+                onChange={(values) => updateFilters(organizationIds, subOrganizationId, [...values, ...unknownTypeIds])}
                 options={typeOptions}
                 placeholder="All Assessment Types"
               />

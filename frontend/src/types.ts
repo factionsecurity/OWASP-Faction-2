@@ -478,7 +478,7 @@ export interface VulnerabilityTrendSummary {
   pastDue: Record<string, number>;
   openOnTime: Record<string, number>;
   closed12mo: Record<string, number>;
-  /** Opened, not closed, status ≠ 'Exception' (not SLA-gated) — disjoint from `exceptions`. */
+  /** Opened, not closed, status ≠ 'Exception' (not SLA-gated) — disjoint from `exceptions`, unless exceptions are tracked as open findings, in which case an excepted finding is counted in both. */
   openFindings: Record<string, number>;
   /** Opened, not closed, status = 'Exception'. */
   exceptions: Record<string, number>;
