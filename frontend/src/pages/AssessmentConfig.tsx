@@ -25,6 +25,7 @@ import {
 import { usePermissions } from '../utils/permissions';
 import Page from '../components/Page';
 import ApplicationIdConfig from './ApplicationIdConfig';
+import VulnerabilityIdConfig from './VulnerabilityIdConfig';
 import SeverityNamesConfig from './SeverityNamesConfig';
 import SurveyConfig from './SurveyConfig';
 import Campaigns from './Campaigns';
@@ -776,6 +777,14 @@ export default function AssessmentConfig() {
             Application IDs
           </button>
         )}
+        {permissions.canManageApplicationIdConfig && (
+          <button
+            className={`config-tab-btn${activeTab === 'vulnerabilityIds' ? ' active' : ''}`}
+            onClick={() => setActiveTab('vulnerabilityIds')}
+          >
+            Vulnerability IDs
+          </button>
+        )}
         {/* Same reasoning: the terminology endpoint writes as super_admin only. */}
         {permissions.canManageSeverityNames && (
           <button
@@ -797,6 +806,7 @@ export default function AssessmentConfig() {
       </div>
 
       {activeTab === 'applicationIds' && <ApplicationIdConfig embedded />}
+      {activeTab === 'vulnerabilityIds' && <VulnerabilityIdConfig embedded />}
       {activeTab === 'severityNames' && <SeverityNamesConfig embedded />}
       {extraTabs.find((t) => t.key === activeTab)?.render()}
 
