@@ -509,6 +509,7 @@ public class DocxUtils {
                     nxml = nxml.replaceAll("\\$\\{cvssScore\\}",  CData(v.getCvssScoreStr()));
                     nxml = nxml.replaceAll("\\$\\{cvssString\\}", CData(v.getCvssString() == null ? "" : v.getCvssString()));
                     nxml = nxml.replaceAll("\\$\\{tracking\\}",   CData(v.getTrackingId() == null ? "" : v.getTrackingId()));
+                    nxml = nxml.replaceAll("\\$\\{vulnId\\}",     CData(v.getDisplayId() == null ? "" : v.getDisplayId()));
                     if (!assetLocationIsLinked(v)) {
                         nxml = nxml.replaceAll("\\$\\{assetLocation\\}", assetLocation(v));
                     }
@@ -857,6 +858,8 @@ public class DocxUtils {
                 nxml = nxml.replaceAll("\\$\\{cvssScore\\}",  v.getCvssScoreStr());
                 nxml = nxml.replaceAll("\\$\\{tracking\\}",
                         v.getTrackingId() == null ? "" : v.getTrackingId());
+                nxml = nxml.replaceAll("\\$\\{vulnId\\}",
+                        v.getDisplayId() == null ? "" : v.getDisplayId());
                 if (!assetLocationIsLinked(v)) {
                     nxml = nxml.replaceAll("\\$\\{assetLocation\\}", assetLocation(v));
                 }

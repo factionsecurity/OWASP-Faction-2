@@ -577,6 +577,7 @@ public class DocxReportGenerationService implements ReportGenerationService {
                 .recommendation(v.getRecommendation())
                 .details(v.getDetails())
                 .trackingId(v.getTrackingId())
+                .displayId(v.getDisplayId())
                 .openedAt(v.getOpenedAt())
                 .closedAt(v.getClosedAt())
                 .closedInDevAt(stageDates.get("development"))

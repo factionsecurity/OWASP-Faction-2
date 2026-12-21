@@ -153,6 +153,8 @@ public class ReportData {
         private LocalDateTime retestDate;
         private String retestedBy;
         private String trackingId;
+        /** The finding's Vulnerability ID, e.g. VID-12. */
+        private String displayId;
         private LocalDateTime openedAt;
         private LocalDateTime closedAt;
         private LocalDateTime closedInDevAt;

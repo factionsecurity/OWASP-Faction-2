@@ -650,7 +650,9 @@ class ManagerDashboardControllerTest extends TestContainersConfig {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Critical Finding")))
-                .andExpect(content().string(containsString("Ancient Finding")));
+                .andExpect(content().string(containsString("Ancient Finding")))
+                .andExpect(content().string(org.hamcrest.Matchers.startsWith("Vulnerability ID,ID,Name,")))
+                .andExpect(content().string(containsString("\nVID-7,")));
     }
 
     @Test

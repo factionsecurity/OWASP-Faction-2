@@ -374,15 +374,15 @@ class RemediationQueueListTest extends TestContainersConfig {
 
     @Test
     void exportCsv_writesHeaderAndOneRowPerQueueItem() {
-        vuln("SQL Injection", VulnerabilitySeverity.HIGH, 40);
+        vulnBuilder("SQL Injection", VulnerabilitySeverity.HIGH, 40).displayId("VID-5").save();
 
         var lines = exportCsv(false).split("\n");
 
-        assertThat(lines[0]).isEqualTo("Type,Vulnerability,Severity,Status,Application,Organization,"
+        assertThat(lines[0]).isEqualTo("Vulnerability ID,Type,Vulnerability,Severity,Status,Application,Organization,"
                 + "Due Date,Scheduled Start,Scheduled End,Retest Status,Last Retest,Last Retest Date,"
                 + "Completed Date,Result,Completed By");
         assertThat(lines).hasSize(2);
-        assertThat(lines[1]).contains("VULNERABILITY", "SQL Injection", "HIGH", "Payments API", "Acme");
+        assertThat(lines[1]).startsWith("VID-5,VULNERABILITY,SQL Injection").contains("SQL Injection", "HIGH", "Payments API", "Acme");
     }
 
     @Test

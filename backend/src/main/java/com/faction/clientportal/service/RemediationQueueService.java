@@ -184,12 +184,13 @@ public class RemediationQueueService {
         Map<String, Retest> retestsById = retestsFor(rows);
 
         StringBuilder csv = new StringBuilder();
-        csv.append("Type,Vulnerability,Severity,Status,Application,Organization,Due Date,")
+        csv.append("Vulnerability ID,Type,Vulnerability,Severity,Status,Application,Organization,Due Date,")
            .append("Scheduled Start,Scheduled End,Retest Status,Last Retest,Last Retest Date,")
            .append("Completed Date,Result,Completed By\n");
 
         for (RemediationRowDto row : rows) {
             Retest retest = "RETEST".equals(row.getType()) ? retestsById.get(row.getId()) : null;
+            csv.append(escapeCsv(row.getVulnerabilityDisplayId())).append(",");
             csv.append(escapeCsv(row.getType())).append(",");
             csv.append(escapeCsv(row.getVulnerabilityName())).append(",");
             csv.append(escapeCsv(row.getSeverity() != null ? row.getSeverity().name() : "")).append(",");

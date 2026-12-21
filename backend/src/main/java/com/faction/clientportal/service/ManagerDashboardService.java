@@ -265,8 +265,9 @@ public class ManagerDashboardService {
         List<ManagerDashboardVulnerabilityDto> rows = collectVulnerabilities(filters, authentication);
 
         StringBuilder csv = new StringBuilder();
-        csv.append("ID,Name,Severity,CVSS,Category,Assessment,App ID,Application,Opened,Closed,Status,Tracking ID\n");
+        csv.append("Vulnerability ID,ID,Name,Severity,CVSS,Category,Assessment,App ID,Application,Opened,Closed,Status,Tracking ID\n");
         for (ManagerDashboardVulnerabilityDto row : rows) {
+            csv.append(escapeCsv(row.getDisplayId())).append(",");
             csv.append(escapeCsv(row.getId())).append(",");
             csv.append(escapeCsv(row.getName())).append(",");
             csv.append(escapeCsv(row.getSeverity() != null ? row.getSeverity().name() : "")).append(",");

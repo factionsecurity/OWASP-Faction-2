@@ -98,4 +98,21 @@ class DocxUtilsRetestVariablesTest {
 
         assertThat(xml).contains("SQLi|Passed $2|" + AWKWARD_NAME);
     }
+
+    @Test
+    void vulnIdRendersTheVulnerabilityIdAndBlankWhenNull() throws Exception {
+        WordprocessingMLPackage pkg = WordprocessingMLPackage.createPackage();
+        for (String p : List.of("${fiBegin}", "${vulnName}|${vulnId}|${tracking}", "${fiEnd}")) {
+            pkg.getMainDocumentPart().addParagraphOfText(p);
+        }
+        ReportData.ReportVulnerability withId = vuln("A");
+        withId.setDisplayId("VID-12");
+        withId.setTrackingId("FCT-1");
+        DocxUtils utils = new DocxUtils(pkg, ReportData.builder()
+                .vulnerabilities(new ArrayList<>(List.of(withId, vuln("B")))).build());
+        String xml = XmlUtils.marshaltoString(utils.generateDocx("", null).getMainDocumentPart().getJaxbElement(), true, false);
+
+        assertThat(xml).contains("A|VID-12|FCT-1").contains("B||");
+        assertThat(xml).doesNotContain("${vulnId}");
+    }
 }
