@@ -1,6 +1,5 @@
 .vuln-id {
-  font-family: 'Fira Code', 'Courier New', monospace;
-  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--text-primary);
 }

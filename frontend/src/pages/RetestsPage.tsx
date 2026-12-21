@@ -177,7 +177,7 @@ function CompletedGroupCard({ group, idChars, onRowClick, onOpenReports }: {
         {/* Fixed widths so the columns line up from one assessment card to the next. */}
         <colgroup>
           {/* As wide as the longest ID on the page (IDs never wrap), the same on every card. */}
-          <col className="retest-group-id-col" style={{ width: `calc(${idChars}ch + 1.7rem)` }} />
+          <col className="retest-group-id-col" style={{ width: `calc(${idChars}ch + 2.5rem)` }} />
           <col />
           <col style={{ width: '120px' }} />
           <col style={{ width: '100px' }} />

@@ -136,9 +136,9 @@
   font-size: 0.8125rem;
 }
 
-/* The ID column's width is set in ch, so measure ch in the ID's own font (VulnId.css). */
+/* The ID column's width is set in ch (the width of "0"); the ID's capital letters run wider than
+   that, which the extra room in the width calc covers. */
 .retest-group-id-col {
-  font-family: 'Fira Code', 'Courier New', monospace;
   font-size: 0.8125rem;
 }
 
