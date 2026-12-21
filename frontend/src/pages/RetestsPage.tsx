@@ -8,12 +8,19 @@ import RetestReportButton from '../components/RetestReportButton';
 import AssessmentReportsDialog from '../components/AssessmentReportsDialog';
 import DataTable, { Column, PaginationInfo, SortState } from '../components/DataTable';
 import { applyClientSort, SortAccessors } from '../utils/tableSort';
+import { DISPLAY_ID_COMPARATORS } from '../utils/displayId';
+import VulnId from '../components/VulnId';
 import Page from '../components/Page';
 import './RetestsPage.css';
 
 const fmtDate = (d?: string) => (d ? new Date(d).toLocaleDateString() : '-');
 
 const columns: Column<Retest>[] = [
+  {
+    header: 'ID',
+    sortKey: 'displayId',
+    render: r => <VulnId value={r.vulnerabilityDisplayId} />,
+  },
   {
     header: 'Vulnerability',
     sortKey: 'vulnerabilityName',
@@ -50,6 +57,7 @@ const columns: Column<Retest>[] = [
 
 // This list comes from an unpaginated endpoint, so sorting happens here rather than server-side.
 const SORT_ACCESSORS: SortAccessors<Retest> = {
+  displayId: r => r.vulnerabilityDisplayId,
   vulnerabilityName: r => r.vulnerabilityName || r.vulnerabilityId,
   assessmentName: r => r.assessmentName || r.assessmentId,
   vulnerabilitySeverity: r => r.vulnerabilitySeverity,
@@ -166,6 +174,7 @@ function CompletedGroupCard({ group, onRowClick, onOpenReports }: {
       <table className="retest-group-table">
         {/* Fixed widths so the columns line up from one assessment card to the next. */}
         <colgroup>
+          <col style={{ width: '90px' }} />
           <col />
           <col style={{ width: '120px' }} />
           <col style={{ width: '100px' }} />
@@ -174,6 +183,7 @@ function CompletedGroupCard({ group, onRowClick, onOpenReports }: {
         </colgroup>
         <thead>
           <tr>
+            <th>ID</th>
             <th>Vulnerability</th>
             <th>Severity</th>
             <th>Result</th>
@@ -184,6 +194,7 @@ function CompletedGroupCard({ group, onRowClick, onOpenReports }: {
         <tbody>
           {group.retests.map(r => (
             <tr key={r.id} onClick={() => onRowClick(r.id)}>
+              <td><VulnId value={r.vulnerabilityDisplayId} /></td>
               <td className="retest-group-vuln">{r.vulnerabilityName || r.vulnerabilityId}</td>
               <td>{r.vulnerabilitySeverity ? <SeverityBadge severity={r.vulnerabilitySeverity} /> : '-'}</td>
               <td>
@@ -275,12 +286,13 @@ export default function RetestsPage() {
     if (!search) return true;
     const q = search.toLowerCase();
     return (
+      (r.vulnerabilityDisplayId || '').toLowerCase().includes(q) ||
       (r.vulnerabilityName || '').toLowerCase().includes(q) ||
       (r.assessmentName || '').toLowerCase().includes(q) ||
       (r.vulnerabilitySeverity || '').toLowerCase().includes(q) ||
       (r.assignedAssessorNames || []).some(n => n.toLowerCase().includes(q))
     );
-  }), sort, SORT_ACCESSORS);
+  }), sort, SORT_ACCESSORS, DISPLAY_ID_COMPARATORS);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageData = filtered.slice(page * pageSize, (page + 1) * pageSize);
@@ -308,7 +320,7 @@ export default function RetestsPage() {
     const has = (v?: string) => (v || '').toLowerCase().includes(q);
     return completedGroups.filter(g =>
       has(g.assessmentName) || has(g.applicationName) || has(g.applicationAppId)
-      || g.retests.some(r => has(r.vulnerabilityName))
+      || g.retests.some(r => has(r.vulnerabilityName) || has(r.vulnerabilityDisplayId ?? undefined))
     );
   }, [completedGroups, search]);
 

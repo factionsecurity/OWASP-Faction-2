@@ -12,6 +12,7 @@ import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } f
 import { Badge, Button, SeverityBadge, IconButton, ActionButtons, FormLabel, Checkbox, Input, Select } from '../components';
 import SearchableSelect, { MultiSelect, SelectOption } from '../components/SearchableSelect';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
+import VulnId from '../components/VulnId';
 import type { VulnSummaryFilters } from '../components/VulnSummaryPanel';
 import { DEFAULT_VULN_STATUSES, vulnStatusBadgeVariant } from '../utils/vulnStatus';
 import { usePermissions } from '../utils/permissions';
@@ -502,6 +503,11 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
           style={{ cursor: 'pointer', width: '16px', height: '16px' }}
         />
       ),
+    },
+    {
+      header: 'ID',
+      sortKey: 'displayId',
+      render: (v) => <VulnId value={v.displayId} />,
     },
     {
       header: 'Name',

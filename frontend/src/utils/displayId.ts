@@ -20,3 +20,8 @@ function trailingNumber(s: string): number | null {
   const m = /(\d+)\s*$/.exec(s);
   return m ? Number(m[1]) : null;
 }
+
+/** `applyClientSort` comparators entry for a client-sorted table's `displayId` sort key. */
+export const DISPLAY_ID_COMPARATORS = {
+  displayId: (a: unknown, b: unknown) => compareDisplayIds(a as string | null, b as string | null),
+};

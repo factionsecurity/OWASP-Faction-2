@@ -34,6 +34,8 @@ import { useCommentPolling } from '../hooks/useCommentPolling';
 import ThreadSubscribers from '../components/ThreadSubscribers';
 import DataTable, { type Column, type PaginationInfo, type SortState } from '../components/DataTable';
 import { applyClientSort, type SortAccessors } from '../utils/tableSort';
+import { DISPLAY_ID_COMPARATORS } from '../utils/displayId';
+import VulnId from '../components/VulnId';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
 import CommentSearch, { useCommentSearch } from '../components/CommentSearch';
 import VulnSummaryPanel from '../components/VulnSummaryPanel';
@@ -712,6 +714,7 @@ export default function ApplicationEdit() {
       const q = vulnSearch.toLowerCase();
       if (
         !v.name.toLowerCase().includes(q) &&
+        !(v.displayId || '').toLowerCase().includes(q) &&
         !(v.assetLocation || '').toLowerCase().includes(q) &&
         !(vulnAssessmentMap[v.assessmentId]?.name || '').toLowerCase().includes(q)
       ) return false;
@@ -720,12 +723,13 @@ export default function ApplicationEdit() {
   });
 
   const sortedVulns = applyClientSort(filteredVulns, vulnSort, {
+    displayId: (v) => v.displayId,
     name: (v) => v.name,
     severity: (v) => v.severity,
     status: (v) => v.status,
     openedAt: (v) => v.openedAt,
     closedAt: (v) => v.closedAt,
-  } as SortAccessors<Vulnerability>);
+  } as SortAccessors<Vulnerability>, DISPLAY_ID_COMPARATORS);
 
   const vulnPagination: PaginationInfo = {
     page: vulnPage,
@@ -737,6 +741,11 @@ export default function ApplicationEdit() {
   const tableVulns = sortedVulns.slice(vulnPage * VULN_PAGE_SIZE, (vulnPage + 1) * VULN_PAGE_SIZE);
 
   const vulnColumns: Column<Vulnerability>[] = [
+    {
+      header: 'ID',
+      sortKey: 'displayId',
+      render: (v) => <VulnId value={v.displayId} />,
+    },
     {
       header: 'Name',
       sortKey: 'name',
