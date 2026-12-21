@@ -37,6 +37,7 @@ public class CoreActivityDescriptors {
                 .longText("description", "Description")
                 .longText("recommendation", "Recommendation")
                 .longText("details", "Technical Details")
+                .field("displayId", "Vulnerability ID")
                 .field("trackingId", "Tracking ID")
                 .field("order", "Order")
                 .field("status", "Status")
