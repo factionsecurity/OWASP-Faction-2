@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { SeverityBadge, IconButton } from '../components';
 import VulnerabilityDetailDrawer from '../components/VulnerabilityDetailDrawer';
+import VulnId from '../components/VulnId';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { usePageTitle } from '../context/PageTitleContext';
 import { retestApi, usersApi, assessmentsApi, vulnerabilitiesApi } from '../api';
@@ -383,6 +384,7 @@ export default function ScheduleRetestPage() {
                   {passedVulns.length > 0 ? (
                     passedVulns.map(v => (
                       <div key={v.id} className="vuln-retest-item">
+                        {v.displayId && <VulnId value={v.displayId} />}
                         <span className="vuln-retest-item-name">{v.name}</span>
                         {v.severity && <SeverityBadge severity={String(v.severity)} />}
                         <IconButton
@@ -422,6 +424,7 @@ export default function ScheduleRetestPage() {
                             className="schedule-retest-existing-link"
                             onClick={() => navigate(`/retests/${r.id}`)}
                           >
+                            {r.vulnerabilityDisplayId && <><VulnId value={r.vulnerabilityDisplayId} />{' '}</>}
                             {r.vulnerabilityName || r.vulnerabilityId}
                           </button>
                           {' — '}{r.status.replace('_', ' ').toLowerCase()}

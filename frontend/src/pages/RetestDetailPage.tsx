@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import VulnId from '../components/VulnId';
 import { useNavigate, useParams } from 'react-router-dom';
 import { retestApi, vulnerabilitiesApi, reportsApi, applicationsApi, assessmentsApi, inlineImagesApi } from '../api';
 import { DEFAULT_WORKFLOW_ID, useWorkflow } from '../hooks/useWorkflow';
@@ -88,10 +89,10 @@ export default function RetestDetailPage() {
   useEffect(() => {
     setBreadcrumbs([
       { label: 'Your Retests', to: '/retests' },
-      { label: vuln?.name || retest?.vulnerabilityName || 'Retest' },
+      { label: [vuln?.displayId || retest?.vulnerabilityDisplayId, vuln?.name || retest?.vulnerabilityName].filter(Boolean).join(' ') || 'Retest' },
     ]);
     return () => setBreadcrumbs(null);
-  }, [vuln?.name, retest?.vulnerabilityName]);
+  }, [vuln?.name, vuln?.displayId, retest?.vulnerabilityName, retest?.vulnerabilityDisplayId]);
 
   // Result form state
   const [selectedResult, setSelectedResult] = useState<'PASS' | 'FAIL' | ''>('');
@@ -418,8 +419,11 @@ export default function RetestDetailPage() {
   return (
     <Page fill className="retest-detail-page">
       <div className="retest-detail-header">
-        <h2>
-          {vuln?.name || retest.vulnerabilityName || 'Retest Detail'}
+        <h2 className="retest-detail-title">
+          {(vuln?.displayId || retest.vulnerabilityDisplayId) && (
+            <VulnId value={vuln?.displayId || retest.vulnerabilityDisplayId} />
+          )}
+          <span>{vuln?.name || retest.vulnerabilityName || 'Retest Detail'}</span>
         </h2>
         <span
           style={{
