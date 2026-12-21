@@ -169,6 +169,27 @@ public class ApplicationController {
         return ResponseUtil.success("Import formats", applicationCsvImportService.availableFormats());
     }
 
+    @PostMapping(value = "/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('super_admin')")
+    @Operation(
+            summary = "Preview a CSV application sync",
+            description = "Reports what the sync would create, update and skip, and which existing "
+                    + "applications it would move to or away from decommissioned, without writing "
+                    + "anything. The fingerprint is sent back with the import to confirm that plan.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The plan"),
+                    @ApiResponse(responseCode = "400", description = "The file is missing, empty, or has unknown columns"),
+                    @ApiResponse(responseCode = "403", description = "Forbidden - Super Admins only"),
+            }
+    )
+    public ResponseEntity<JsonApiResponse<ApplicationImportPlanDto>> previewImport(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "acknowledgeRetired", defaultValue = "false") boolean acknowledgeRetired,
+            Authentication authentication) throws IOException {
+        return ResponseUtil.success("Import preview",
+                applicationCsvImportService.preview(file, authentication, acknowledgeRetired));
+    }
+
     @LogActivity(verb = "imported")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('super_admin')")
@@ -182,13 +203,19 @@ public class ApplicationController {
                     @ApiResponse(responseCode = "200", description = "Sync finished (see the result for per-row failures)"),
                     @ApiResponse(responseCode = "400", description = "The file is missing, empty, or has unknown columns"),
                     @ApiResponse(responseCode = "403", description = "Forbidden - Super Admins only"),
+                    @ApiResponse(responseCode = "409", description = "The file's status changes differ "
+                            + "from the previewed plan (code IMPORT_PLAN_CHANGED)"),
+                    @ApiResponse(responseCode = "422", description = "An extension refused the sync; "
+                            + "nothing was written (code IMPORT_REFUSED)"),
             }
     )
     public ResponseEntity<JsonApiResponse<ApplicationImportResultDto>> importApplications(
             @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "fingerprint", required = false) String fingerprint,
+            @RequestParam(value = "acknowledgeRetired", defaultValue = "false") boolean acknowledgeRetired,
             Authentication authentication) throws IOException {
-        ApplicationImportResultDto result =
-                applicationCsvImportService.importCsv(file, authentication.getName());
+        ApplicationImportResultDto result = applicationCsvImportService.importCsv(
+                file, authentication.getName(), authentication, fingerprint, acknowledgeRetired);
         return ResponseUtil.success("Applications synced successfully", result);
     }
 

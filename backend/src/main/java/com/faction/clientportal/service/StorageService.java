@@ -9,9 +9,15 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -102,13 +108,39 @@ public class StorageService {
     }
 
     /**
-     * Permanently delete an object from storage.
+     * Permanently delete an object from storage. Deleting a key that does not
+     * exist is not an error (S3 semantics), so callers can clean up idempotently.
      *
      * @param key Object key in the bucket
      */
     public void deleteObject(String key) {
-        s3Client.deleteObject(r -> r.bucket(bucket).key(key));
-        log.info("Deleted object: {}", key);
+        try {
+            s3Client.deleteObject(r -> r.bucket(bucket).key(key));
+            log.info("Deleted object: {}", key);
+        } catch (NoSuchKeyException e) {
+            log.debug("Object already absent, nothing to delete: {}", key);
+        }
+    }
+
+    /**
+     * List every object key under a prefix, following ListObjectsV2 pagination.
+     *
+     * @param prefix Key prefix to list under
+     * @return All matching keys; empty if none
+     */
+    public List<String> listKeys(String prefix) {
+        List<String> keys = new ArrayList<>();
+        String token = null;
+        do {
+            ListObjectsV2Response page = s3Client.listObjectsV2(
+                    ListObjectsV2Request.builder()
+                            .bucket(bucket).prefix(prefix).continuationToken(token).build());
+            for (S3Object o : page.contents()) {
+                keys.add(o.key());
+            }
+            token = Boolean.TRUE.equals(page.isTruncated()) ? page.nextContinuationToken() : null;
+        } while (token != null);
+        return keys;
     }
 
     /**

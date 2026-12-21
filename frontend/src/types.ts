@@ -314,6 +314,8 @@ export interface ApplicationImportResult {
   created: number;
   updated: number;
   failed: number;
+  /** Existing applications no row matched that an extension retired. */
+  retired?: number;
   createdOrganizations: string[];
   /** Rendered as "Organization / Division". */
   createdSubOrganizations: string[];
@@ -324,6 +326,46 @@ export interface ApplicationImportResult {
   warnings: { line: number; identifier?: string; message: string }[];
   /** The alternate layout the file was detected as; absent for the standard template. */
   format?: string;
+  /** Rows left alone, e.g. a status change the uploader may not make. */
+  skipped?: number;
+}
+
+/** One status change an upload would make that the uploader must confirm. */
+export interface ApplicationImportDecommission {
+  /** Empty for an application the file would create. */
+  applicationId?: string;
+  name: string;
+  appId?: string;
+  fileStatus?: string;
+  factionStatus?: string;
+  action: 'DECOMMISSION' | 'RESTORE';
+  /** Why the row may be worth a second look, e.g. a possible rename; supplied by the server. */
+  hint?: string | null;
+}
+
+/** Applications the sync refuses to proceed past. */
+export interface ApplicationImportRefusal {
+  message: string;
+  /** True when an authorized uploader can proceed by acknowledging the applications. */
+  overridable: boolean;
+  /** The text of that acknowledgement, supplied by the extension; a generic one is used when absent. */
+  overrideLabel?: string | null;
+  applications: { applicationId?: string; name: string; appId?: string; organization?: string }[];
+}
+
+/** The dry run of an application CSV sync. */
+export interface ApplicationImportPlan {
+  toCreate: number;
+  toUpdate: number;
+  skipped: number;
+  errors: { line: number; identifier?: string; message: string }[];
+  decommissions: ApplicationImportDecommission[];
+  /** Handed back to the import so it can tell the plan changed since the preview. */
+  fingerprint: string;
+  /** An explanation to show above the status changes. */
+  note?: string | null;
+  /** Set when the sync cannot go ahead as is. */
+  refusal?: ApplicationImportRefusal | null;
 }
 
 /** One row of an assessment CSV import dry run. */
@@ -2729,6 +2771,20 @@ export interface RoleAssumptionLog {
 }
 
 /** Props for extra sections an edition can add below an application's URLs. Saves through its own endpoint. */
+export interface ApplicationLifecycleBannerProps {
+  applicationId: string;
+}
+
+/** A tab an edition can add to a page's tab strip. */
+export interface ExtraTab {
+  key: string;
+  label: string;
+  render: () => React.ReactNode;
+}
+
+/** Asks the user to confirm a status change; resolves false to cancel the save. */
+export type StatusChangeConfirm = (args: { applicationId?: string; from?: ApplicationStatus; to: ApplicationStatus }) => Promise<boolean>;
+
 export interface ApplicationExtraSectionsProps {
   applicationId: string;
   canEdit: boolean;

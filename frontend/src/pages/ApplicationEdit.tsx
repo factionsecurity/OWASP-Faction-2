@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { ApplicationExtraSections } from '@enterprise';
+import { ApplicationExtraSections, ApplicationLifecycleBanner, useStatusChangeConfirm } from '@enterprise';
 import UserAvatar from '../components/UserAvatar';
 import {
   X, Pencil, MessageSquare, Trash2, Send, Eye,
@@ -62,6 +62,7 @@ import { usePageTitle } from '../context/PageTitleContext';
 import { vulnStatusBadgeVariant } from '../utils/vulnStatus';
 import { useWorkflowsContext } from '../context/WorkflowsContext';
 import { colorFor, statusLabel } from '../utils/workflowLookup';
+import { APPLICATION_STATUS_LABELS } from '../utils/applicationStatus';
 import './Applications.css';
 import './ApplicationEdit.css';
 import { CopyableEmail, CopyAllEmailsButton } from '../components/CopyEmail';
@@ -77,14 +78,7 @@ const COMMON_TECHNOLOGIES = [
   'REST API', 'GraphQL', 'gRPC', 'Apache', 'Nginx', 'Tomcat',
 ];
 
-const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  PRODUCTION: 'Production',
-  DEVELOPMENT: 'Development',
-  STAGING: 'Staging',
-  TESTING: 'Testing',
-  DECOMMISSIONED: 'Decommissioned',
-  PLANNED: 'Planned',
-};
+const STATUS_LABELS = APPLICATION_STATUS_LABELS;
 
 const STATUS_BADGE_VARIANTS: Record<ApplicationStatus, 'primary' | 'secondary' | 'success' | 'danger' | 'warning' | 'info'> = {
   PRODUCTION: 'success',
@@ -202,6 +196,8 @@ interface AppFormSnapshot {
 export default function ApplicationEdit() {
   const { organizationArticle, organizationLower, organizationSingular, subOrganizationSingular, subOrganizationsLower } = useTerminology();
   const { id } = useParams<{ id: string }>();
+  const confirmStatusChange = useStatusChangeConfirm();
+  const confirmingRef = useRef(false);
   const { setBreadcrumbs } = usePageTitle();
   const { workflows } = useWorkflowsContext();
 
@@ -624,6 +620,17 @@ export default function ApplicationEdit() {
 
   const handleSaveSection = async (key: string) => {
     if (!id) return;
+    if (confirmingRef.current) return;
+    if (savedSnapshot && formData.status !== savedSnapshot.formData.status) {
+      confirmingRef.current = true;
+      let ok = false;
+      try {
+        ok = await confirmStatusChange({ applicationId: id, from: savedSnapshot.formData.status, to: formData.status });
+      } finally {
+        confirmingRef.current = false;
+      }
+      if (!ok) return;
+    }
     setSaving(true);
     setError('');
     try {
@@ -994,6 +1001,7 @@ export default function ApplicationEdit() {
 
   return (
     <Page className="applications-page app-detail-page">
+      {id && <ApplicationLifecycleBanner applicationId={id} />}
       {error && <ErrorMessage>{error}</ErrorMessage>}
 
       {/* Same summary donuts as the Applications/Vulnerabilities panes, scoped to this application */}

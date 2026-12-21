@@ -37,6 +37,15 @@ export interface ConfirmDialogProps {
   cancelText?: string;
   variant?: 'danger' | 'warning' | 'info';
   isLoading?: boolean;
+  /** Keeps the confirm button disabled without showing the loading label. */
+  confirmDisabled?: boolean;
+  /** The dialog's width; a wide one suits a message holding tables. Default: 'sm'. */
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  /**
+   * 'start': the message is left-aligned with no large icon above it, for long or tabular content.
+   * Default: 'center'.
+   */
+  contentAlign?: 'center' | 'start';
 }
 
 export default function ConfirmDialog({
@@ -49,6 +58,9 @@ export default function ConfirmDialog({
   cancelText = 'Cancel',
   variant = 'warning',
   isLoading = false,
+  confirmDisabled = false,
+  size = 'sm',
+  contentAlign = 'center',
 }: ConfirmDialogProps) {
   const getIcon = () => {
     switch (variant) {
@@ -81,25 +93,29 @@ export default function ConfirmDialog({
       isOpen={isOpen}
       onClose={onClose}
       title={title}
-      size="sm"
+      size={size}
       closeOnOverlayClick={!isLoading}
       footer={
         <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', width: '100%' }}>
           <Button variant="secondary" onClick={onClose} disabled={isLoading}>
             {cancelText}
           </Button>
-          <Button variant={getConfirmButtonVariant()} onClick={onConfirm} disabled={isLoading}>
+          <Button variant={getConfirmButtonVariant()} onClick={onConfirm} disabled={isLoading || confirmDisabled}>
             {isLoading ? 'Processing...' : confirmText}
           </Button>
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', padding: '1rem 0' }}>
-        {getIcon()}
-        <div style={{ textAlign: 'center', margin: 0, color: 'var(--text-secondary)', whiteSpace: 'pre-line' }}>
-          {message}
+      {contentAlign === 'start' ? (
+        <div style={{ color: 'var(--text-secondary)', minWidth: 0 }}>{message}</div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', padding: '1rem 0' }}>
+          {getIcon()}
+          <div style={{ textAlign: 'center', margin: 0, color: 'var(--text-secondary)', whiteSpace: 'pre-line' }}>
+            {message}
+          </div>
         </div>
-      </div>
+      )}
     </Modal>
   );
 }

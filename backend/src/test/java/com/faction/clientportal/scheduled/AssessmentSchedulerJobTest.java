@@ -40,6 +40,9 @@ class AssessmentSchedulerJobTest {
     @Mock
     private com.faction.clientportal.repository.ReportTemplateRepository reportTemplateRepository;
 
+    @Mock
+    private org.springframework.beans.factory.ObjectProvider<com.faction.clientportal.service.lifecycle.ApplicationLockCheck> applicationLockCheck;
+
     @InjectMocks
     private AssessmentSchedulerJob job;
 
@@ -105,6 +108,18 @@ class AssessmentSchedulerJobTest {
     }
 
     // ── scheduler integration tests ─────────────────────────────────────────
+
+    @Test
+    void skipsAReadOnlyApplication() {
+        when(assessmentRepository.findCompletedWithNoSuccessor()).thenReturn(List.of(completedAssessment));
+        when(applicationRepository.findById("app-1")).thenReturn(java.util.Optional.of(yearlyApp));
+        when(applicationLockCheck.getIfAvailable()).thenReturn(id -> id.equals("app-1"));
+
+        job.scheduleSuccessorAssessments();
+
+        verifyNoInteractions(assessmentService);
+        verify(assessmentRepository, never()).save(any());
+    }
 
     @Test
     void schedulesSuccessorForYearlyApp() throws Exception {

@@ -522,3 +522,111 @@
   color: var(--text-muted);
   font-weight: 600;
 }
+
+/* The upload preview: wide tables that scroll on their own (sticky header), so a long list never
+   pushes the dialog's buttons off screen; narrow screens scroll sideways inside the wrapper. */
+.app-import-plan p {
+  margin: 0 0 0.75rem;
+}
+
+.app-import-plan-count {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.app-import-plan-wrap {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 6px);
+  margin-bottom: 0.75rem;
+}
+
+.app-import-plan-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.app-import-plan-table th,
+.app-import-plan-table td {
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: top;
+}
+
+.app-import-plan-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--secondary-bg);
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app-import-plan-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.app-import-plan-name {
+  width: 40%;
+  overflow-wrap: anywhere;
+}
+
+.app-import-plan-nowrap {
+  white-space: nowrap;
+}
+
+/* A refusal (for example a safety limit): a prominent callout at the top of the preview, with the
+   applications it names and the override directly beneath, inside the same bordered block. */
+.app-import-refusal {
+  border: 1px solid var(--danger-color);
+  border-radius: var(--radius-md, 6px);
+  background: color-mix(in srgb, var(--danger-color) 8%, transparent);
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.app-import-refusal-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-bottom: 0.75rem;
+}
+
+.app-import-refusal-icon {
+  flex-shrink: 0;
+  color: var(--danger-color);
+  margin-top: 0.1rem;
+}
+
+.app-import-refusal .app-import-plan-wrap {
+  background: var(--secondary-bg);
+}
+
+.app-import-refusal .app-import-plan-wrap:last-child {
+  margin-bottom: 0;
+}
+
+.app-import-refusal-override {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.app-import-plan-wrap:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}

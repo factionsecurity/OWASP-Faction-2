@@ -1,7 +1,19 @@
 package com.faction.clientportal.service;
 
 import com.faction.clientportal.audit.ActivityContext;
+import com.faction.clientportal.dto.ApplicationImportPlanDto;
 import com.faction.clientportal.dto.ApplicationImportResultDto;
+import com.faction.clientportal.exception.ImportPlanChangedException;
+import com.faction.clientportal.exception.ImportRefusedException;
+import com.faction.clientportal.model.Permission;
+import com.faction.clientportal.service.lifecycle.ApplicationLockCheck;
+import com.faction.clientportal.service.lifecycle.ApplicationStatusHook;
+import com.faction.clientportal.service.lifecycle.UnmatchedApplications;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.faction.clientportal.dto.SubOrganizationDto;
 import com.faction.clientportal.model.AppOwner;
 import com.faction.clientportal.model.Application;
@@ -22,6 +34,7 @@ import com.faction.clientportal.util.CsvReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -29,8 +42,11 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -65,6 +81,47 @@ public class ApplicationCsvImportService {
     private final EntityFieldConfigService entityFieldConfigService;
     private final UserRepository userRepository;
     private final ObjectProvider<ApplicationCsvFormat> formats;
+    private final ObjectProvider<ApplicationStatusHook> statusHook;
+    private final PlatformTransactionManager transactionManager;
+
+    /** Optional: an overlay may mark applications read-only. Injected by setter so callers constructing the service by hand need not pass it. */
+    private ObjectProvider<ApplicationLockCheck> lockCheck;
+
+    @Autowired
+    public void setLockCheck(ObjectProvider<ApplicationLockCheck> lockCheck) {
+        this.lockCheck = lockCheck;
+    }
+
+    private ApplicationStatusHook hook() {
+        return statusHook == null ? null : statusHook.getIfAvailable();
+    }
+
+    /**
+     * Whether a row must leave this existing application alone: it is read-only, the status hook does
+     * not let the import update it ({@link ApplicationStatusHook#csvUpdatesLocked}), and the row is
+     * neither a restore nor a status change away from {@link ApplicationStatus#DECOMMISSIONED} (the
+     * only writes a read-only application otherwise takes from a sync). Such a row is skipped with a
+     * warning.
+     */
+    private boolean leftAlone(Application existing, Lifecycle lifecycle) {
+        ApplicationLockCheck check = lockCheck == null ? null : lockCheck.getIfAvailable();
+        if (check == null || existing.getId() == null || !check.isLocked(existing.getId())) {
+            return false;
+        }
+        ApplicationStatusHook hook = hook();
+        if (hook != null && hook.csvUpdatesLocked(existing)) {
+            return false;
+        }
+        boolean restores = lifecycle.kind() == Kind.RESTORE;
+        boolean leavesDecommissioned = lifecycle.kind() == Kind.STATUS
+                && existing.getStatus() == ApplicationStatus.DECOMMISSIONED
+                && lifecycle.to() != ApplicationStatus.DECOMMISSIONED;
+        return !restores && !leavesDecommissioned;
+    }
+
+    static String readOnlyWarning(Application existing) {
+        return existing.getName() + ": read-only application; row not applied";
+    }
 
     /** Header of the downloadable template, and the columns a row may set. */
     static final List<String> COLUMNS = List.of(
@@ -102,6 +159,15 @@ public class ApplicationCsvImportService {
     }
 
     public ApplicationImportResultDto importCsv(MultipartFile file, String userId) throws IOException {
+        return importCsv(file, userId, null, null);
+    }
+
+    /** An upload read, its format detected and its rows translated into the template's layout. */
+    private record Parsed(List<List<String>> rows, List<List<String>> templateRows,
+                          ApplicationCsvFormat format) {
+    }
+
+    private Parsed parse(MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("No CSV file was uploaded");
         }
@@ -119,11 +185,51 @@ public class ApplicationCsvImportService {
         }
 
         ApplicationCsvFormat format = detectFormat(rows.get(0));
+        return new Parsed(rows, format == null ? rows : format.toTemplate(rows), format);
+    }
+
+    public ApplicationImportResultDto importCsv(MultipartFile file, String userId,
+                                                Authentication authentication,
+                                                String fingerprint) throws IOException {
+        return importCsv(file, userId, authentication, fingerprint, false);
+    }
+
+    /**
+     * @param acknowledgeRetired the uploader's acknowledgement, passed through to
+     *                           {@link ApplicationStatusHook#csvUnmatched}
+     */
+    public ApplicationImportResultDto importCsv(MultipartFile file, String userId,
+                                                Authentication authentication,
+                                                String fingerprint, boolean acknowledgeRetired) throws IOException {
+        Parsed parsed = parse(file);
+        ApplicationCsvFormat format = parsed.format();
+        List<List<String>> rows = parsed.templateRows();
+
+        // Status changes the uploader must have confirmed. Only a hook can ask for any, so without
+        // one the plan is not even computed.
+        List<ApplicationImportPlanDto.Decommission> unmatched = List.of();
+        if (hook() != null) {
+            Planned planned = plan(rows, format, authentication, acknowledgeRetired);
+            ApplicationImportPlanDto plan = planned.plan();
+            // Checked before anything is written, custom fields included.
+            if (plan.getRefusal() != null) {
+                throw new ImportRefusedException(plan.getRefusal().message());
+            }
+            unmatched = planned.unmatched();
+            if (!plan.getDecommissions().isEmpty()) {
+                requireDecommissionPermission(authentication);
+                if (fingerprint == null || !fingerprint.equals(plan.getFingerprint())) {
+                    throw new ImportPlanChangedException(
+                            "The file would now change application statuses differently from the "
+                                    + "preview that was confirmed. Preview it again.");
+                }
+            }
+        }
+
         List<UserDefinedField> fieldDefinitions;
         if (format != null) {
             fieldDefinitions = entityFieldConfigService.ensureFields(
                     FieldScope.APPLICATION, format.customFields(), userId);
-            rows = format.toTemplate(rows);
         } else {
             fieldDefinitions = entityFieldConfigService.getFieldDefinitions(FieldScope.APPLICATION);
         }
@@ -143,11 +249,13 @@ public class ApplicationCsvImportService {
                 .format(format == null ? null : format.name())
                 .build();
 
+        Map<String, Integer> matched = new HashMap<>();
+        List<Identity> identities = new ArrayList<>();
         for (int i = 0; i < dataRows.size(); i++) {
             List<String> row = dataRows.get(i);
             int line = i + 2; // 1-based, and the header is line 1
             try {
-                applyRow(row, sheet, line, result, userId);
+                applyRow(row, sheet, line, result, userId, authentication, matched, identities);
             } catch (IllegalArgumentException e) {
                 result.setFailed(result.getFailed() + 1);
                 result.addError(ApplicationImportResultDto.RowError.builder()
@@ -155,21 +263,331 @@ public class ApplicationCsvImportService {
                         .identifier(rowIdentifier(row, columns))
                         .message(e.getMessage())
                         .build());
+            } catch (RuntimeException e) {
+                // A hook's refusal (an AccessDeniedException, say) fails this row, which its
+                // transaction has rolled back, and the rest of the file is still applied.
+                result.setFailed(result.getFailed() + 1);
+                result.addError(ApplicationImportResultDto.RowError.builder()
+                        .line(line)
+                        .identifier(rowIdentifier(row, columns))
+                        .message(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())
+                        .build());
             }
         }
 
-        log.info("CSV application sync by {}: {} created, {} updated, {} failed",
-                userId, result.getCreated(), result.getUpdated(), result.getFailed());
+        // Existing applications no row matched, which the hook named; after every row, so a row
+        // failing above never leaves one of these half done.
+        for (ApplicationImportPlanDto.Decommission entry : unmatched) {
+            retireUnmatched(entry, authentication, result);
+        }
+
+        log.info("CSV application sync by {}: {} created, {} updated, {} retired, {} skipped, {} failed",
+                userId, result.getCreated(), result.getUpdated(), result.getRetired(), result.getSkipped(),
+                result.getFailed());
         // One row for the sync, saying how many applications it wrote rather than naming one.
-        ActivityContext.whenLogged(activity -> activity.count(result.getCreated() + result.getUpdated()));
+        ActivityContext.whenLogged(activity -> activity.count(
+                result.getCreated() + result.getUpdated() + result.getRetired()));
         return result;
+    }
+
+    // ── Preview ──────────────────────────────────────────────────────────────
+
+    /**
+     * What {@link #importCsv} would do with this file, without writing anything: no custom fields,
+     * organizations, accounts or applications are created or changed.
+     */
+    public ApplicationImportPlanDto preview(MultipartFile file) throws IOException {
+        return preview(file, null, false);
+    }
+
+    /** As {@link #preview(MultipartFile)}, passing the uploader and acknowledgement to the hook. */
+    public ApplicationImportPlanDto preview(MultipartFile file, Authentication authentication,
+                                            boolean acknowledgeRetired) throws IOException {
+        Parsed parsed = parse(file);
+        return plan(parsed.templateRows(), parsed.format(), authentication, acknowledgeRetired).plan();
+    }
+
+    /** A plan, and which of its entries are applications no row matched (retired after the rows). */
+    private record Planned(ApplicationImportPlanDto plan, List<ApplicationImportPlanDto.Decommission> unmatched) {
+    }
+
+    private Planned plan(List<List<String>> rows, ApplicationCsvFormat format,
+                         Authentication authentication, boolean acknowledgeRetired) {
+        Map<String, Integer> columns = headerIndex(rows.get(0));
+        ApplicationStatusHook hook = hook();
+        ApplicationImportPlanDto plan = new ApplicationImportPlanDto();
+        List<ApplicationImportPlanDto.Decommission> entries = new ArrayList<>();
+        List<List<String>> dataRows = rows.subList(1, rows.size());
+        Map<String, Integer> matched = new LinkedHashMap<>();
+        Set<String> namesToCreate = new LinkedHashSet<>();
+        // The identity each earlier row leaves its application with, so a later row naming the
+        // same one is caught even when the application doesn't exist yet.
+        List<Identity> identities = new ArrayList<>();
+        for (int i = 0; i < dataRows.size(); i++) {
+            List<String> row = dataRows.get(i);
+            try {
+                String appId = value(row, columns, "appId");
+                String name = value(row, columns, "name");
+                if (name.isEmpty() && appId.isEmpty()) {
+                    throw new IllegalArgumentException("Row has neither a name nor an appId");
+                }
+                Application existing = findExisting(appId, name);
+                for (Identity earlier : identities) {
+                    if (earlier.matches(appId, name)) {
+                        throw alreadyMatched(earlier.line());
+                    }
+                }
+                if (existing == null) {
+                    if (name.isEmpty()) {
+                        throw new IllegalArgumentException(
+                                "A new application needs a name (appId '" + appId + "' matched nothing)");
+                    }
+                    if (format != null && !format.mayCreate(column -> value(row, columns, column))) {
+                        plan.setSkipped(plan.getSkipped() + 1);
+                    } else {
+                        Lifecycle created = statusColumn(row, columns);
+                        plan.setToCreate(plan.getToCreate() + 1);
+                        namesToCreate.add(name);
+                        identities.add(new Identity(name, appId, i + 2));
+                        if (hook != null && created.kind() == Kind.STATUS
+                                && created.to() == ApplicationStatus.DECOMMISSIONED
+                                && hook.requiresConfirmation(null, created.to())) {
+                            entries.add(new ApplicationImportPlanDto.Decommission("", name, appId,
+                                    created.fileStatus(), "", DECOMMISSION, null));
+                        }
+                    }
+                    continue;
+                }
+                claim(matched, existing, i + 2);
+                identities.add(new Identity(name.isEmpty() ? existing.getName() : name,
+                        appId.isEmpty() ? existing.getAppId() : appId, i + 2));
+                Lifecycle lifecycle = lifecycle(existing, row, columns, format);
+                if (leftAlone(existing, lifecycle)) {
+                    plan.setSkipped(plan.getSkipped() + 1);
+                    continue;
+                }
+                plan.setToUpdate(plan.getToUpdate() + 1);
+                String action = confirmedAction(lifecycle, existing, hook);
+                if (action != null) {
+                    entries.add(new ApplicationImportPlanDto.Decommission(existing.getId(),
+                            existing.getName(), existing.getAppId(), lifecycle.fileStatus(),
+                            existing.getStatus() == null ? "" : existing.getStatus().name(), action, null));
+                }
+            } catch (IllegalArgumentException e) {
+                plan.getErrors().add(ApplicationImportResultDto.RowError.builder()
+                        .line(i + 2)
+                        .identifier(rowIdentifier(row, columns))
+                        .message(e.getMessage())
+                        .build());
+            }
+        }
+        List<ApplicationImportPlanDto.Decommission> unmatched = new ArrayList<>();
+        if (hook != null) {
+            UnmatchedApplications answer = hook.csvUnmatched(format == null ? null : format.name(),
+                    Collections.unmodifiableSet(new LinkedHashSet<>(matched.keySet())),
+                    Collections.unmodifiableSet(namesToCreate), !plan.getErrors().isEmpty(),
+                    acknowledgeRetired, authentication);
+            if (answer != null) {
+                plan.setNote(answer.note());
+                plan.setRefusal(refusal(answer.refusal()));
+                unmatched = unmatchedEntries(answer, matched.keySet());
+                entries.addAll(unmatched);
+            }
+        }
+        plan.setDecommissions(entries);
+        plan.setFingerprint(fingerprint(entries));
+        return new Planned(plan, unmatched);
+    }
+
+    /**
+     * The hook's unmatched applications as plan entries. An id that no longer exists, that a row
+     * matched, or that is named twice is dropped, so only applications the rows leave untouched are retired.
+     */
+    private List<ApplicationImportPlanDto.Decommission> unmatchedEntries(UnmatchedApplications answer,
+                                                                        Set<String> matchedIds) {
+        List<ApplicationImportPlanDto.Decommission> out = new ArrayList<>();
+        if (answer.decommission() == null) {
+            return out;
+        }
+        Set<String> seen = new HashSet<>(matchedIds);
+        for (UnmatchedApplications.Entry entry : answer.decommission()) {
+            if (entry == null || entry.applicationId() == null || !seen.add(entry.applicationId())) {
+                continue;
+            }
+            applicationRepository.findById(entry.applicationId()).ifPresent(a -> out.add(
+                    new ApplicationImportPlanDto.Decommission(a.getId(), a.getName(), a.getAppId(),
+                            entry.fileStatus(), a.getStatus() == null ? "" : a.getStatus().name(),
+                            DECOMMISSION, entry.hint())));
+        }
+        return out;
+    }
+
+    private static ApplicationImportPlanDto.Refusal refusal(UnmatchedApplications.Refusal refusal) {
+        if (refusal == null) {
+            return null;
+        }
+        List<ApplicationImportPlanDto.Listed> listed = refusal.applications() == null ? List.of()
+                : refusal.applications().stream()
+                        .map(l -> new ApplicationImportPlanDto.Listed(l.applicationId(), l.name(), l.appId(),
+                                l.organization()))
+                        .toList();
+        return new ApplicationImportPlanDto.Refusal(refusal.message(), refusal.overridable(), listed,
+                refusal.overrideLabel());
+    }
+
+    /**
+     * Retire one application the hook named, in its own transaction. A failure, or an application
+     * deleted since the plan, is a result error naming it and counts as failed; the others still
+     * run. A success counts as retired.
+     */
+    private void retireUnmatched(ApplicationImportPlanDto.Decommission entry, Authentication authentication,
+                                 ApplicationImportResultDto result) {
+        ApplicationStatusHook hook = hook();
+        try {
+            inTransaction(() -> {
+                Application application = applicationRepository.findById(entry.applicationId())
+                        .orElseThrow(() -> new IllegalArgumentException("Application no longer exists"));
+                hook.csvDecommissionUnmatched(application, authentication);
+                applicationRepository.save(application);
+            });
+            result.setRetired(result.getRetired() + 1);
+        } catch (RuntimeException e) {
+            result.setFailed(result.getFailed() + 1);
+            result.addError(ApplicationImportResultDto.RowError.builder()
+                    .line(0)
+                    .identifier(entry.name())
+                    .message(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())
+                    .build());
+        }
+    }
+
+    /**
+     * A file may name an application once: a later row matching one an earlier row already
+     * matched is an error, so what the preview computed from the stored state is what runs.
+     */
+    private static void claim(Map<String, Integer> matched, Application existing, int line) {
+        Integer first = matched.putIfAbsent(existing.getId(), line);
+        if (first != null) {
+            throw alreadyMatched(first);
+        }
+    }
+
+    private static IllegalArgumentException alreadyMatched(int line) {
+        return new IllegalArgumentException("Application already matched by line " + line + " in this file");
+    }
+
+    /**
+     * The name and appId an application has after an earlier row, matched the way
+     * {@link #findExisting} matches: by appId, else by name when either side has no appId.
+     */
+    private record Identity(String name, String appId, int line) {
+        boolean matches(String rowAppId, String rowName) {
+            boolean hasAppId = appId != null && !appId.isBlank();
+            if (!rowAppId.isEmpty() && hasAppId && rowAppId.equalsIgnoreCase(appId)) {
+                return true;
+            }
+            return !rowName.isEmpty() && name != null && rowName.equalsIgnoreCase(name)
+                    && (rowAppId.isEmpty() || !hasAppId);
+        }
+    }
+
+    static final String DECOMMISSION = "DECOMMISSION";
+    static final String RESTORE = "RESTORE";
+
+    /** SHA-256 hex of the sorted {@code applicationId|action} lines. */
+    static String fingerprint(List<ApplicationImportPlanDto.Decommission> entries) {
+        String lines = entries.stream()
+                .map(entry -> entry.applicationId() + "|" + entry.action()
+                        + (entry.applicationId().isEmpty() ? "|" + entry.name() : ""))
+                .sorted()
+                .collect(Collectors.joining("\n"));
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(lines.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void requireDecommissionPermission(Authentication authentication) {
+        boolean allowed = authentication != null && authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(authority -> "super_admin".equals(authority)
+                        || Permission.APPLICATIONS_DECOMMISSION.getPermission().equals(authority));
+        if (!allowed) {
+            throw new AccessDeniedException(
+                    "Changing application statuses this way needs the applications:decommission permission");
+        }
+    }
+
+    // ── Status of an existing application ────────────────────────────────────
+
+    private enum Kind { NONE, DECOMMISSION, RESTORE, STATUS }
+
+    /** What a row does to an existing application's status; {@code to} only for {@link Kind#STATUS}. */
+    private record Lifecycle(Kind kind, ApplicationStatus to, String fileStatus) {
+    }
+
+    private Lifecycle lifecycle(Application existing, List<String> row, Map<String, Integer> columns,
+                                ApplicationCsvFormat format) {
+        ApplicationStatusHook hook = hook();
+        if (format != null && format.hasLifecycleRules()) {
+            ApplicationCsvFormat.RowValues values = column -> value(row, columns, column);
+            if (format.decommissions(values)) {
+                if (hook == null || hook.csvRulesApply(existing)) {
+                    return new Lifecycle(Kind.DECOMMISSION, null, format.statusLabel(values));
+                }
+            } else if (existing.getStatus() == ApplicationStatus.DECOMMISSIONED
+                    && (hook == null || hook.csvMayRestore(existing))) {
+                return new Lifecycle(Kind.RESTORE, null, format.statusLabel(values));
+            }
+        }
+        return statusColumn(row, columns);
+    }
+
+    private Lifecycle statusColumn(List<String> row, Map<String, Integer> columns) {
+        String raw = value(row, columns, "status");
+        return raw.isEmpty() ? new Lifecycle(Kind.NONE, null, "")
+                : new Lifecycle(Kind.STATUS, parseStatus(raw), raw);
+    }
+
+    /** The action the uploader must confirm for this row, or null when it needs none. */
+    private static String confirmedAction(Lifecycle lifecycle, Application existing,
+                                          ApplicationStatusHook hook) {
+        if (hook == null) {
+            return null;
+        }
+        ApplicationStatus from = existing.getStatus();
+        switch (lifecycle.kind()) {
+            case DECOMMISSION:
+                return from != ApplicationStatus.DECOMMISSIONED
+                        && hook.requiresConfirmation(from, ApplicationStatus.DECOMMISSIONED)
+                        ? DECOMMISSION : null;
+            case RESTORE:
+                return hook.requiresConfirmation(ApplicationStatus.DECOMMISSIONED, null) ? RESTORE : null;
+            case STATUS: {
+                ApplicationStatus to = lifecycle.to();
+                boolean touchesDecommissioned = from == ApplicationStatus.DECOMMISSIONED
+                        || to == ApplicationStatus.DECOMMISSIONED;
+                if (from != to && touchesDecommissioned && hook.requiresConfirmation(from, to)) {
+                    return to == ApplicationStatus.DECOMMISSIONED ? DECOMMISSION : RESTORE;
+                }
+                return null;
+            }
+            default:
+                return null;
+        }
     }
 
     // ── One row ──────────────────────────────────────────────────────────────
 
     private void applyRow(List<String> row, Sheet sheet, int line,
-                          ApplicationImportResultDto result, String userId) {
+                          ApplicationImportResultDto result, String userId,
+                          Authentication authentication, Map<String, Integer> matched,
+                          List<Identity> identities) {
         Map<String, Integer> columns = sheet.columns();
+        ApplicationStatusHook hook = hook();
         String appId = value(row, columns, "appId");
         String name = value(row, columns, "name");
         if (name.isEmpty() && appId.isEmpty()) {
@@ -178,10 +596,40 @@ public class ApplicationCsvImportService {
 
         Application application = findExisting(appId, name);
         boolean creating = application == null;
+        // The same duplicate rule as the plan, so what the preview showed is what runs.
+        for (Identity earlier : identities) {
+            if (earlier.matches(appId, name)) {
+                throw alreadyMatched(earlier.line());
+            }
+        }
+        if (!creating) {
+            claim(matched, application, line);
+            identities.add(new Identity(name.isEmpty() ? application.getName() : name,
+                    appId.isEmpty() ? application.getAppId() : appId, line));
+            if (leftAlone(application, lifecycle(application, row, columns, sheet.format()))) {
+                result.setSkipped(result.getSkipped() + 1);
+                result.addWarning(ApplicationImportResultDto.RowError.builder()
+                        .line(line)
+                        .identifier(rowIdentifier(row, columns))
+                        .message(readOnlyWarning(application))
+                        .build());
+                return;
+            }
+        }
         if (creating) {
             if (name.isEmpty()) {
                 throw new IllegalArgumentException(
                         "A new application needs a name (appId '" + appId + "' matched nothing)");
+            }
+            ApplicationCsvFormat.RowValues values = column -> value(row, columns, column);
+            if (sheet.format() != null && !sheet.format().mayCreate(values)) {
+                result.setSkipped(result.getSkipped() + 1);
+                result.addWarning(ApplicationImportResultDto.RowError.builder()
+                        .line(line)
+                        .identifier(rowIdentifier(row, columns))
+                        .message("Not created: status is \"" + sheet.format().statusLabel(values) + "\"")
+                        .build());
+                return;
             }
             application = Application.builder()
                     .name(name)
@@ -190,6 +638,15 @@ public class ApplicationCsvImportService {
                     .build();
         } else if (!name.isEmpty()) {
             application.setName(name);
+        }
+
+        // Decided up front so an unknown status fails the row before anything is created for it.
+        Lifecycle lifecycle = creating ? statusColumn(row, columns)
+                : lifecycle(application, row, columns, sheet.format());
+        ApplicationStatus statusBefore = application.getStatus();
+        if (creating) {
+            // Registered before the save: a created row that fails still consumes its name, as in the plan.
+            identities.add(new Identity(name, appId, line));
         }
 
         if (!appId.isEmpty()) {
@@ -208,11 +665,6 @@ public class ApplicationCsvImportService {
 
         applyLists(row, columns, application);
 
-        String status = value(row, columns, "status");
-        if (!status.isEmpty()) {
-            application.setStatus(parseStatus(status));
-        }
-
         List<PendingOption> pendingOptions = new ArrayList<>();
         applyCustomFields(row, sheet, application, pendingOptions);
 
@@ -228,19 +680,51 @@ public class ApplicationCsvImportService {
 
         application.setLastUpdatedBy(userId);
         application.setUpdatedAt(LocalDateTime.now());
-        // Options are persisted only now, so a row that failed above leaves none behind.
-        for (PendingOption pending : pendingOptions) {
-            UserDefinedField stored = entityFieldConfigService.addDropdownOption(
-                    FieldScope.APPLICATION, pending.field().getId(), pending.option(), userId);
-            pending.field().setDropdownOptions(new ArrayList<>(stored.getDropdownOptions()));
-        }
-        applicationRepository.save(application);
+        // One transaction for the status hook and the save, so a hook that refuses leaves the row
+        // unwritten. Options are persisted only now, so a row that failed above leaves none behind.
+        final Application target = application;
+        inTransaction(() -> {
+            if (lifecycle.kind() == Kind.STATUS) {
+                if (hook != null && statusBefore != lifecycle.to()) {
+                    hook.beforeStatusChange(target, statusBefore, lifecycle.to(), authentication,
+                            ApplicationStatusHook.StatusChangeSource.CSV_SYNC);
+                }
+                target.setStatus(lifecycle.to());
+            }
+            for (PendingOption pending : pendingOptions) {
+                UserDefinedField stored = entityFieldConfigService.addDropdownOption(
+                        FieldScope.APPLICATION, pending.field().getId(), pending.option(), userId);
+                pending.field().setDropdownOptions(new ArrayList<>(stored.getDropdownOptions()));
+            }
+            // Before the save, like the status hook: a hook that keeps the application read-only
+            // must decide first whether this row may write to it.
+            if (hook != null && !creating) {
+                hook.csvBeforeSave(target, authentication);
+            }
+            if (hook != null && lifecycle.kind() == Kind.DECOMMISSION) {
+                hook.csvDecommission(target, authentication);
+            } else if (hook != null && lifecycle.kind() == Kind.RESTORE) {
+                hook.csvRestore(target, authentication);
+            }
+            Application saved = applicationRepository.save(target);
+            if (hook != null) {
+                hook.csvApplied(saved, sheet.format() == null ? null : sheet.format().name());
+            }
+        });
 
         if (creating) {
             result.setCreated(result.getCreated() + 1);
         } else {
             result.setUpdated(result.getUpdated() + 1);
         }
+    }
+
+    private void inTransaction(Runnable work) {
+        if (transactionManager == null) {
+            work.run();
+            return;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> work.run());
     }
 
     /**
@@ -394,19 +878,27 @@ public class ApplicationCsvImportService {
     }
 
     /**
-     * Custom field columns: each non-empty cell sets that field. A dropdown value must be one of
+     * Custom field columns: each non-empty cell sets that field; an empty one leaves it alone, unless the
+     * format lists the field in {@link ApplicationCsvFormat#clearedWhenBlank()}, which removes the value. A dropdown value must be one of
      * the field's options — matched ignoring case and stored as the option is spelled — so a typo
      * fails the row instead of saving a value the edit form can't show. An open dropdown instead
      * stores the title-cased value and records it as a pending option for {@link #applyRow}.
      */
     private void applyCustomFields(List<String> row, Sheet sheet, Application application,
                                    List<PendingOption> pendingOptions) {
+        Set<String> clearedWhenBlank = sheet.format() == null ? Set.of() : sheet.format().clearedWhenBlank().stream()
+                .map(v -> v.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
         for (Map.Entry<String, UserDefinedField> column : sheet.fieldColumns().entrySet()) {
             String raw = value(row, sheet.columns(), column.getKey());
+            UserDefinedField field = column.getValue();
             if (raw.isEmpty()) {
+                // A format may say a blank cell means "no value" for some fields; others are left alone.
+                if (field.getVariableName() != null && application.getFieldValues() != null
+                        && clearedWhenBlank.contains(field.getVariableName().toLowerCase(Locale.ROOT))) {
+                    application.getFieldValues().remove(field.getId());
+                }
                 continue;
             }
-            UserDefinedField field = column.getValue();
             String value = raw;
             if (field.getFieldType() == FieldType.DROPDOWN) {
                 List<String> options = field.getDropdownOptions() == null ? List.of() : field.getDropdownOptions();

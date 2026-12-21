@@ -1,16 +1,17 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
-import { Eye, Trash2, Plus, Network, X, ShieldCheck, ShieldAlert, Upload, Download } from 'lucide-react';
+import { Eye, Trash2, Plus, Network, X, ShieldCheck, ShieldAlert, Upload, Download, AlertTriangle } from 'lucide-react';
 import ApplicationsAssessmentsTab from './ApplicationsAssessmentsTab';
 import VulnerabilitiesView from './VulnerabilitiesView';
 import VulnSummaryPanel from '../components/VulnSummaryPanel';
 import { applicationsApi, organizationsApi, entityFieldsApi, regionConfigApi, subOrganizationsApi } from '../api';
-import type { Application, CreateApplicationRequest, UpdateApplicationRequest, ApplicationStatus, ApplicationUrl, Stakeholder, AppOwner, Organization, SubOrganization, ApplicationImportResult, UserDefinedField } from '../types';
+import type { Application, CreateApplicationRequest, UpdateApplicationRequest, ApplicationStatus, ApplicationUrl, Stakeholder, AppOwner, Organization, SubOrganization, ApplicationImportResult, ApplicationImportPlan, UserDefinedField } from '../types';
 import RichTextEditor from '../components/RichTextEditor';
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
 import { MultiSelect } from '../components/SearchableSelect';
 import Page from '../components/Page';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ApplicationUrlsEditor from '../components/ApplicationUrlsEditor';
 import ApplicationHost from '../components/ApplicationHost';
 import { primaryOf } from '../utils/applicationUrls';
@@ -28,7 +29,9 @@ import {
 } from '../components';
 import '../components/SearchableSelect.css';
 import './Applications.css';
+import { useApplicationsExtraTabs } from '@enterprise';
 import { useTerminology } from '../context/TerminologyContext';
+import { applicationStatusLabel } from '../utils/applicationStatus';
 
 const APPLICATION_STATUS_COLORS: Record<ApplicationStatus, 'success' | 'warning' | 'info' | 'danger'> = {
   PRODUCTION: 'success',
@@ -50,16 +53,21 @@ const COMMON_TECHNOLOGIES = [
   'REST API', 'GraphQL', 'gRPC', 'Apache', 'Nginx', 'Tomcat',
 ];
 
-type ApplicationsTab = 'applications' | 'assessments' | 'vulnerabilities';
+type ApplicationsTab = string;
+
+/** "1 application" / "12 applications", above a list in the upload preview. */
+const countLabel = (n: number) => `${n} application${n === 1 ? '' : 's'}`;
 
 export default function Applications() {
   const { organizationPlural, organizationSingular, subOrganizationPlural } = useTerminology();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
+  const extraTabs = useApplicationsExtraTabs();
   const [activeTab, setActiveTab] = useState<ApplicationsTab>(
     tabParam === 'applications' || tabParam === 'assessments' || tabParam === 'vulnerabilities'
-      ? tabParam
+      || (tabParam !== null && extraTabs.some((t) => t.key === tabParam))
+      ? tabParam!
       : 'applications'
   );
   const [applications, setApplications] = useState<Application[]>([]);
@@ -98,6 +106,8 @@ export default function Applications() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ApplicationImportResult | null>(null);
   const [importError, setImportError] = useState('');
+  const [importPlan, setImportPlan] = useState<ApplicationImportPlan | null>(null);
+  const [acknowledgeRetired, setAcknowledgeRetired] = useState(false);
   const [importFormats, setImportFormats] = useState<string[]>([]);
 
   const [regions, setRegions] = useState<string[]>([]);
@@ -386,12 +396,36 @@ export default function Applications() {
     }
   };
 
+  /** Previews first; a file that would decommission or restore applications waits for confirmation. */
   const handleImport = async () => {
     if (!importFile) return;
     try {
       setImporting(true);
       setImportError('');
-      const response = await applicationsApi.importCsv(importFile);
+      setAcknowledgeRetired(false);
+      const preview = await applicationsApi.importPreview(importFile);
+      const plan = preview.data;
+      if (!plan) {
+        setImportError('The preview returned no result, so nothing was synced. Try again.');
+        return;
+      }
+      if (plan.decommissions.length > 0 || plan.refusal || plan.note) {
+        setImportPlan(plan);
+        return;
+      }
+      await runImport(plan.fingerprint);
+    } catch (err: any) {
+      setImportError(err.response?.data?.message || 'Failed to sync applications');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const runImport = async (fingerprint?: string, acknowledged = false) => {
+    try {
+      setImporting(true);
+      setImportError('');
+      const response = await applicationsApi.importCsv(importFile!, fingerprint, acknowledged);
       setImportResult(response.data ?? null);
       // Rows already applied, so show the new state behind the dialog.
       loadApplications();
@@ -400,7 +434,34 @@ export default function Applications() {
         .then((res) => setSubOrganizations(res.data || []))
         .catch(() => {});
     } catch (err: any) {
-      setImportError(err.response?.data?.message || 'Failed to sync applications');
+      setImportError(err.response?.data?.code === 'IMPORT_PLAN_CHANGED'
+        ? 'The file or the applications changed since the preview. Preview again.'
+        : err.response?.data?.message || 'Failed to sync applications');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const confirmImportPlan = async () => {
+    const plan = importPlan;
+    setImportPlan(null);
+    await runImport(plan?.fingerprint, acknowledgeRetired);
+  };
+
+  /** Ticking the override re-runs the preview with it, so the plan shown is the one that will be applied. */
+  const toggleAcknowledgeRetired = async (checked: boolean) => {
+    if (!importFile) return;
+    try {
+      setImporting(true);
+      setImportError('');
+      const preview = await applicationsApi.importPreview(importFile, checked);
+      if (preview.data) {
+        setImportPlan(preview.data);
+        setAcknowledgeRetired(checked);
+      }
+    } catch (err: any) {
+      setImportPlan(null);
+      setImportError(err.response?.data?.message || 'Failed to preview the sync');
     } finally {
       setImporting(false);
     }
@@ -584,6 +645,15 @@ export default function Applications() {
         >
           All Vulnerabilities
         </button>
+        {extraTabs.map((t) => (
+          <button
+            key={t.key}
+            className={`app-tab-btn${activeTab === t.key ? ' active' : ''}`}
+            onClick={() => setActiveTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
         <div className={`app-tab-actions${activeTab === 'applications' ? '' : ' app-tab-action--hidden'}`}>
           {isAdmin && (
             <Button variant="secondary" onClick={openImport} icon={Upload}>
@@ -676,8 +746,10 @@ export default function Applications() {
         />
       ) : activeTab === 'vulnerabilities' ? (
         <VulnerabilitiesView />
-      ) : (
+      ) : activeTab === 'assessments' ? (
         <ApplicationsAssessmentsTab />
+      ) : (
+        extraTabs.find((t) => t.key === activeTab)?.render()
       )}
 
       <Modal
@@ -750,9 +822,15 @@ export default function Applications() {
               <div className="app-import-counts">
                 <Badge variant="success">{importResult.created} created</Badge>
                 <Badge variant="info">{importResult.updated} updated</Badge>
+                {(importResult.retired ?? 0) > 0 && (
+                  <Badge variant="info">{importResult.retired} decommissioned</Badge>
+                )}
                 <Badge variant={importResult.failed ? 'danger' : 'info'}>
                   {importResult.failed} failed
                 </Badge>
+                {(importResult.skipped ?? 0) > 0 && (
+                  <Badge variant="warning">{importResult.skipped} skipped</Badge>
+                )}
                 <span className="text-muted">of {importResult.processed} rows</span>
               </div>
 
@@ -821,6 +899,99 @@ export default function Applications() {
           )}
         </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!importPlan}
+        onClose={() => setImportPlan(null)}
+        onConfirm={confirmImportPlan}
+        title="Confirm status changes"
+        confirmText={importPlan?.decommissions.every((d) => d.action === 'RESTORE') ? 'Sync' : 'Sync and decommission'}
+        variant="warning"
+        size="xl"
+        contentAlign="start"
+        isLoading={importing}
+        confirmDisabled={!!importPlan?.refusal}
+        message={importPlan && (
+          <div className="app-import-plan">
+            {importPlan.refusal && (
+              <div className="app-import-refusal">
+                <div className="app-import-refusal-alert" role="alert">
+                  <AlertTriangle size={20} className="app-import-refusal-icon" aria-hidden="true" />
+                  <div>{importPlan.refusal.message}</div>
+                </div>
+                {importPlan.refusal.applications.length > 0 && (
+                  <>
+                    <div className="app-import-plan-count">{countLabel(importPlan.refusal.applications.length)}</div>
+                    <div className="app-import-plan-wrap" tabIndex={0} role="region"
+                         aria-label="Applications named by the refusal">
+                      <table className="app-import-plan-table">
+                        <thead>
+                          <tr><th>Name</th><th>App ID</th><th>Organization</th></tr>
+                        </thead>
+                        <tbody>
+                          {importPlan.refusal.applications.map((a, i) => (
+                            <tr key={`${i}-${a.applicationId || a.appId || a.name}`}>
+                              <td className="app-import-plan-name">{a.name}</td>
+                              <td className="app-import-plan-nowrap">{a.appId || '—'}</td>
+                              <td>{a.organization || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+                {importPlan.refusal.overridable && (
+                  <label className="app-import-refusal-override">
+                    <input
+                      type="checkbox"
+                      checked={acknowledgeRetired}
+                      disabled={importing}
+                      onChange={(e) => toggleAcknowledgeRetired(e.target.checked)}
+                    />{' '}
+                    {importPlan.refusal.overrideLabel || 'Apply anyway'}
+                  </label>
+                )}
+              </div>
+            )}
+            {importPlan.note && <p>{importPlan.note}</p>}
+            {importPlan.decommissions.length > 0 && (
+              <p>
+                {importPlan.decommissions.some((d) => d.action === 'DECOMMISSION')
+                  ? 'The following applications will be marked as decommissioned.'
+                  : 'The following applications will be restored.'}
+              </p>
+            )}
+            {importPlan.decommissions.length > 0 && (
+              <>
+                <div className="app-import-plan-count">{countLabel(importPlan.decommissions.length)}</div>
+                <div className="app-import-plan-wrap" tabIndex={0} role="region"
+                     aria-label="Status changes to confirm">
+                  <table className="app-import-plan-table">
+                    <thead>
+                      <tr><th>Name</th><th>App ID</th><th>Action</th><th>Status in file</th><th>Status in Faction</th></tr>
+                    </thead>
+                    <tbody>
+                      {importPlan.decommissions.map((d, i) => (
+                        <tr key={`${i}-${d.applicationId || d.appId || d.name}-${d.action}`}>
+                          <td className="app-import-plan-name">
+                            {d.name}
+                            {d.hint && <div className="text-muted text-sm">{d.hint}</div>}
+                          </td>
+                          <td className="app-import-plan-nowrap">{d.appId || '—'}</td>
+                          <td className="app-import-plan-nowrap">{d.action === 'RESTORE' ? 'Restore' : 'Decommission'}</td>
+                          <td>{d.fileStatus || '—'}</td>
+                          <td>{applicationStatusLabel(d.factionStatus) || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      />
 
       <Modal
         isOpen={showModal}

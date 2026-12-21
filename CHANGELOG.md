@@ -79,8 +79,25 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   default 30), for the user access and user activity logs and, in the
   enterprise edition, the AI request and MCP logs. A nightly job removes
   entries older than it.
+- **Application CSV uploads are checked before anything is written.** An
+  extension can ask the uploader to confirm status changes first. A file must
+  name each application once. The confirmation is a wide dialog whose tables
+  scroll, and a refused upload shows its reason as a warning at the top.
+- **Extension points for application lifecycle.** An extension can react to a
+  status change, make an application read-only, permanently delete an
+  application together with its assessments, findings, files and participants
+  (reporting what it removed), add lifecycle rules to a CSV format, be told
+  which applications a file did not mention (and retire them, or refuse the
+  upload with the wording of the acknowledgement that overrides the refusal),
+  declare which fields a blank cell clears, and let an upload still update an
+  application it has made read-only. The Applications page and Assessment Config accept extra tabs,
+  and the application screens have slots for lifecycle controls.
+- Two permissions, `applications:decommission` and `applications:purge`, can be
+  granted to roles. Core does not check them itself, so they take effect only
+  with an extension that uses them.
 
 ### Changed
+- Scheduled jobs skip applications an extension has made read-only.
 - **Fits laptop screens.** On screens 1600px wide or less (such as 1366×768 and
   1280×720 business laptops) text and the menu, top bar and table controls are
   slightly smaller, so lists and dashboards fit without scrolling sideways.

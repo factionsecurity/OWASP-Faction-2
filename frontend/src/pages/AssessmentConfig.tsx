@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Edit2, Trash2, Plus, Eye, EyeOff, Power, GripVertical, X, Upload, Download, Copy } from 'lucide-react';
 import { assessmentTypesApi, assessmentsApi, vulnerabilityCategoriesApi, checklistTemplatesApi } from '../api';
+import { useAssessmentConfigExtraTabs } from '@enterprise';
 import type { AssessmentType, CreateAssessmentTypeRequest, UpdateAssessmentTypeRequest, VulnerabilityCategory, ChecklistTemplate, ChecklistTemplateQuestion } from '../types';
 
 import DataTable, { Column, PaginationInfo, SortState, sortParam } from '../components/DataTable';
@@ -102,7 +103,8 @@ export default function AssessmentConfig() {
   const [typeToDelete, setTypeToDelete] = useState<string | null>(null);
 
   // ── Tabs ────────────────────────────────────────────────────────────────────
-  const [activeTab, setActiveTab] = useState<'types' | 'workflows' | 'checklists' | 'surveys' | 'campaigns' | 'applicationIds' | 'severityNames'>('types');
+  const [activeTab, setActiveTab] = useState<string>('types');
+  const extraTabs = useAssessmentConfigExtraTabs();
   // The Workflows tab mounts on its first visit and is only hidden afterwards, so unsaved workflow
   // edits survive a look at another tab.
   const [workflowsVisited, setWorkflowsVisited] = useState(false);
@@ -783,10 +785,20 @@ export default function AssessmentConfig() {
             Severity Names
           </button>
         )}
+        {extraTabs.map((t) => (
+          <button
+            key={t.key}
+            className={`config-tab-btn${activeTab === t.key ? ' active' : ''}`}
+            onClick={() => setActiveTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {activeTab === 'applicationIds' && <ApplicationIdConfig embedded />}
       {activeTab === 'severityNames' && <SeverityNamesConfig embedded />}
+      {extraTabs.find((t) => t.key === activeTab)?.render()}
 
       {activeTab === 'types' && (
       <div className="config-grid">

@@ -44,6 +44,10 @@ class ApplicationControllerTest extends TestContainersConfig {
     @Autowired
     private MockMvc mockMvc;
 
+    /** Present in this class's context only; requiresConfirmation is stubbed per test. */
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.faction.clientportal.service.lifecycle.ApplicationStatusHook statusHook;
+
     @Autowired
     private ObjectMapper objectMapper;
 
@@ -762,6 +766,121 @@ class ApplicationControllerTest extends TestContainersConfig {
                         "attachment; filename=application-import-template.csv"))
                 .andExpect(content().string(org.hamcrest.Matchers.startsWith(
                         "appId,name,description,organization,subOrganization,status")));
+    }
+
+    @Test
+    void previewImport_ReportsThePlanAndWritesNothing() throws Exception {
+        applicationRepository.save(Application.builder()
+                .appId("APP-1").name("Existing").createdAt(LocalDateTime.now()).build());
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv("""
+                                appId,name,organization,status
+                                APP-1,Existing,Acme,TESTING
+                                APP-2,Brand New,Acme,PRODUCTION
+                                """))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.toCreate").value(1))
+                .andExpect(jsonPath("$.data.toUpdate").value(1))
+                .andExpect(jsonPath("$.data.skipped").value(0))
+                .andExpect(jsonPath("$.data.decommissions").isEmpty())
+                .andExpect(jsonPath("$.data.fingerprint").isNotEmpty());
+
+        assertThat(applicationRepository.findByAppId("APP-2")).isEmpty();
+        assertThat(organizationRepository.findByNameIgnoreCase("Acme")).isEmpty();
+    }
+
+    @Test
+    void previewImport_WithoutSuperAdmin_IsForbidden() throws Exception {
+        String token = jwtService.generateToken("nobody",
+                List.of(new SimpleGrantedAuthority("applications:read:all")));
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv("name\nNope\n"))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void importApplications_AcceptsAFingerprintWithoutAHook() throws Exception {
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv("name\nFingerprinted\n"))
+                        .param("fingerprint", "ignored")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(1));
+    }
+
+    // The import endpoint is super_admin-only and super_admin always holds the decommission
+    // permission, so the 403 for a missing applications:decommission is unreachable here; the
+    // service test confirmWithoutDecommissionPermissionIs403 covers it.
+    @Test
+    void importApplications_WithAStalePlanFingerprint_Is409() throws Exception {
+        applicationRepository.save(Application.builder()
+                .appId("APP-9").name("Retiree").status(ApplicationStatus.PRODUCTION)
+                .createdAt(LocalDateTime.now()).build());
+        org.mockito.Mockito.when(statusHook.requiresConfirmation(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+        String body = "appId,name,status\nAPP-9,Retiree,DECOMMISSIONED\n";
+
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv(body)).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.decommissions[0].name").value("Retiree"));
+
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv(body)).param("fingerprint", "stale")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IMPORT_PLAN_CHANGED"));
+        assertThat(applicationRepository.findByAppId("APP-9").orElseThrow().getStatus())
+                .isEqualTo(ApplicationStatus.PRODUCTION);
+    }
+
+    @Test
+    void importApplications_RefusedByTheHook_Is422UnlessAcknowledged() throws Exception {
+        var refusal = new com.faction.clientportal.service.lifecycle.UnmatchedApplications(List.of(), null,
+                new com.faction.clientportal.service.lifecycle.UnmatchedApplications.Refusal(
+                        "Too many would be retired", true, List.of(), "Proceed past the retirements"));
+        org.mockito.Mockito.when(statusHook.csvUnmatched(org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.eq(false),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(refusal);
+        String token = jwtService.generateToken(superAdminUser.getUsername(),
+                List.of(new SimpleGrantedAuthority("super_admin")));
+        String body = "name\nRefusedRow\n";
+
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv(body)).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refusal.message").value("Too many would be retired"))
+                .andExpect(jsonPath("$.data.refusal.overridable").value(true))
+                .andExpect(jsonPath("$.data.refusal.overrideLabel").value("Proceed past the retirements"));
+        mockMvc.perform(multipart("/api/v1/applications/import/preview")
+                        .file(csv(body)).param("acknowledgeRetired", "true")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refusal").doesNotExist());
+
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv(body)).header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("IMPORT_REFUSED"))
+                .andExpect(jsonPath("$.message").value("Too many would be retired"));
+        assertThat(applicationRepository.findByName("RefusedRow")).isEmpty();
+
+        mockMvc.perform(multipart("/api/v1/applications/import")
+                        .file(csv(body)).param("acknowledgeRetired", "true")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(1));
     }
 
     @Test
