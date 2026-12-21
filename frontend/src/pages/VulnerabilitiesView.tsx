@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { initialSearchFromUrl } from '../utils/searchParam';
 import {
-  trackingFiltersFromParams, organizationIdsFromParams, severitiesFromParams, showClosedFromParams,
+  trackingFiltersFromParams, organizationIdsFromParams, assessmentTypeIdsFromParams, severitiesFromParams, showClosedFromParams,
   REMEDIATION_PLAN_FILTERS,
 } from '../utils/vulnDrilldown';
 import { Download, Eye, RefreshCw } from 'lucide-react';
-import { assessmentsApi, applicationsApi, organizationsApi, subOrganizationsApi, vulnerabilitiesApi } from '../api';
+import { assessmentsApi, assessmentTypesApi, applicationsApi, organizationsApi, subOrganizationsApi, vulnerabilitiesApi } from '../api';
 import type { Assessment, Vulnerability, VulnerabilityListItem, VulnRemediationPlanFilter } from '../types';
 import DataTable, { Column, PaginationInfo, SortState, sortParam, FilterChip } from '../components/DataTable';
 import { Badge, Button, SeverityBadge, IconButton, ActionButtons, FormLabel, Checkbox, Input, Select } from '../components';
@@ -26,11 +26,11 @@ import { useTerminology } from '../context/TerminologyContext';
 // sub-organization also by their chip).
 const ADDRESS_FILTER_KEYS = [
   'tracked', 'statusGroup', 'slaState', 'exceptionState', 'remediationPlan', 'subOrganizationId',
-  'organizationIds', 'severities', 'includeClosed',
+  'organizationIds', 'assessmentTypeIds', 'severities', 'includeClosed',
 ];
 
 const REMEDIATION_PLAN_LABELS: Record<VulnRemediationPlanFilter, string> = {
-  none: 'No planned date', planned: 'Planned', past: 'Past planned date',
+  none: 'No planned date', planned: 'Planned', past: 'Past planned date', any: 'Has a planned date',
 };
 
 const PAGE_SIZE = 10; // must match a DataTable page-size option (10/25/50/100)
@@ -109,6 +109,10 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   const filterOrganizationIds = useMemo(
     () => organizationIdsFromParams(new URLSearchParams({ organizationIds: organizationIdsParam })),
     [organizationIdsParam]);
+  const assessmentTypeIdsParam = searchParams.get('assessmentTypeIds') ?? '';
+  const filterAssessmentTypeIds = useMemo(
+    () => assessmentTypeIdsFromParams(new URLSearchParams({ assessmentTypeIds: assessmentTypeIdsParam })),
+    [assessmentTypeIdsParam]);
   const [filterApplicationId, setFilterApplicationId] = useState('');
   const [filterAssessmentId, setFilterAssessmentId] = useState('');
   // Opened-date range (date-only YYYY-MM-DD). Advanced filter — applied set below.
@@ -126,7 +130,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   // over at the first page. Adjusted during render (not in an effect) so no fetch of the old page
   // goes out first.
   const addressFiltersKey = JSON.stringify([tracked, statusGroup, slaState, exceptionState, remediationPlan, subOrganizationId,
-    organizationIdsParam, severitiesParam, showClosed]);
+    organizationIdsParam, assessmentTypeIdsParam, severitiesParam, showClosed]);
   const [pageFiltersKey, setPageFiltersKey] = useState(addressFiltersKey);
   if (pageFiltersKey !== addressFiltersKey) {
     setPageFiltersKey(addressFiltersKey);
@@ -164,6 +168,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         search: search || undefined,
         severities: filterSeverities.length ? filterSeverities : undefined,
         organizationIds: filterOrganizationIds.length ? filterOrganizationIds : undefined,
+        assessmentTypeIds: filterAssessmentTypeIds.length ? filterAssessmentTypeIds : undefined,
         applicationId: filterApplicationId || undefined,
         assessmentId: filterAssessmentId || undefined,
         statuses: filterStatuses.length ? filterStatuses : undefined,
@@ -190,6 +195,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   useEffect(() => {
     onFiltersChange?.({
       organizationIds: filterOrganizationIds.length ? filterOrganizationIds : undefined,
+      assessmentTypeIds: filterAssessmentTypeIds.length ? filterAssessmentTypeIds : undefined,
       applicationId: filterApplicationId || undefined,
       assessmentId: filterAssessmentId || undefined,
       severities: filterSeverities.length ? filterSeverities : undefined,
@@ -200,7 +206,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       subOrganizationId, tracked, statusGroup, slaState, exceptionState, remediationPlan,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterOrganizationIds, filterApplicationId, filterAssessmentId, filterSeverities,
+  }, [filterOrganizationIds, filterAssessmentTypeIds, filterApplicationId, filterAssessmentId, filterSeverities,
       filterStatuses, search, filterOpenedFrom, filterOpenedTo,
       subOrganizationId, tracked, statusGroup, slaState, exceptionState, remediationPlan]);
 
@@ -208,7 +214,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   useEffect(() => {
     loadPage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tablePage, pageSize, search, filterSeverities, filterOrganizationIds, filterApplicationId,
+  }, [tablePage, pageSize, search, filterSeverities, filterOrganizationIds, filterAssessmentTypeIds, filterApplicationId,
       filterAssessmentId, filterStatuses, showClosed, filterOpenedFrom, filterOpenedTo, sort,
       subOrganizationId, tracked, statusGroup, slaState, exceptionState, remediationPlan]);
 
@@ -278,6 +284,21 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
       .catch(() => { /* chip shows the id */ });
     return () => { cancelled = true; };
   }, [subOrganizationId]);
+
+  // Names for the assessment type chip (the address carries only ids). Loaded only when the address
+  // carries some; if the lookup fails or an id is unknown the chip falls back to a count.
+  const [assessmentTypeNames, setAssessmentTypeNames] = useState<Record<string, string>>({});
+  const hasAssessmentTypeFilter = filterAssessmentTypeIds.length > 0;
+  useEffect(() => {
+    if (!hasAssessmentTypeFilter) return;
+    let cancelled = false;
+    assessmentTypesApi.getAll(0, 1000)
+      .then(r => {
+        if (!cancelled) setAssessmentTypeNames(Object.fromEntries((r.data ?? []).map(t => [t.id, t.name])));
+      })
+      .catch(() => { /* chip shows the count */ });
+    return () => { cancelled = true; };
+  }, [hasAssessmentTypeFilter]);
 
   // Re-scope the assessment options when the application filter changes.
   useEffect(() => {
@@ -370,6 +391,13 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
   }
   if (subOrganizationId) {
     addressChip('subOrganizationId', `${subOrganizationSingular}: ${subOrgLabel ?? subOrganizationId}`);
+  }
+  if (filterAssessmentTypeIds.length > 0) {
+    const names = filterAssessmentTypeIds.map(id => assessmentTypeNames[id]);
+    addressChip('assessmentTypeIds',
+      filterAssessmentTypeIds.length === 1 && names[0]
+        ? `Assessment type: ${names[0]}`
+        : `${filterAssessmentTypeIds.length} assessment types selected`);
   }
   if (!showClosed) {
     filterChips.push({
@@ -469,6 +497,7 @@ export default function VulnerabilitiesView({ onFiltersChange }: Vulnerabilities
         search: search || undefined,
         severities: filterSeverities.length ? filterSeverities : undefined,
         organizationIds: filterOrganizationIds.length ? filterOrganizationIds : undefined,
+        assessmentTypeIds: filterAssessmentTypeIds.length ? filterAssessmentTypeIds : undefined,
         applicationId: filterApplicationId || undefined,
         assessmentId: filterAssessmentId || undefined,
         statuses: filterStatuses.length ? filterStatuses : undefined,

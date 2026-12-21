@@ -8,7 +8,7 @@ import type {
 export const STATUS_GROUPS: VulnStatusGroup[] = ['OPEN', 'CLOSED', 'EXCEPTION'];
 export const SLA_STATES: VulnSlaState[] = ['WITHIN', 'OUTSIDE'];
 export const EXCEPTION_STATES: VulnExceptionState[] = ['ACTIVE', 'EXPIRING', 'EXPIRED'];
-export const REMEDIATION_PLAN_FILTERS: VulnRemediationPlanFilter[] = ['none', 'planned', 'past'];
+export const REMEDIATION_PLAN_FILTERS: VulnRemediationPlanFilter[] = ['none', 'planned', 'past', 'any'];
 
 /** Keep `value` only if it is one of `allowed`; anything else (including null) becomes undefined. */
 function oneOf<T extends string>(value: string | null | undefined, allowed: readonly T[]): T | undefined {
@@ -40,6 +40,11 @@ export function organizationIdsFromParams(params: URLSearchParams): string[] {
   return listParam(params.get('organizationIds'));
 }
 
+/** Assessment type ids from `assessmentTypeIds=<id>[,<id>]`. */
+export function assessmentTypeIdsFromParams(params: URLSearchParams): string[] {
+  return listParam(params.get('assessmentTypeIds'));
+}
+
 /** Severities from `severities=<NAME>[,<NAME>]`, restricted to the severities the page offers. */
 export function severitiesFromParams(params: URLSearchParams, allowed: readonly string[]): string[] {
   return listParam(params.get('severities')).filter(s => allowed.includes(s));
@@ -63,6 +68,7 @@ export function vulnerabilitiesLink(filters: VulnDrilldownFilters): string {
   set('remediationPlan', filters.remediationPlan);
   if (filters.organizationIds?.length) q.set('organizationIds', filters.organizationIds.join(','));
   set('subOrganizationId', filters.subOrganizationId);
+  if (filters.assessmentTypeIds?.length) q.set('assessmentTypeIds', filters.assessmentTypeIds.join(','));
   if (filters.severities?.length) q.set('severities', filters.severities.join(','));
   if (filters.includeClosed) q.set('includeClosed', 'true');
   const qs = q.toString();

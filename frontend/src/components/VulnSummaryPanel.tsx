@@ -10,6 +10,7 @@ export interface VulnSummaryFilters {
    *  the backend still restricts the aggregate by the user's vulnerability-read scope. */
   organizationIds?: string[];
   subOrganizationId?: string;
+  assessmentTypeIds?: string[];
   applicationId?: string;
   assessmentId?: string;
   /** The vulnerabilities-list filters, so a summary rendered above that table tracks it.
@@ -35,7 +36,7 @@ export interface VulnSummaryFilters {
  * vulnerabilities table's own filters keeps the cards in step with the rows below them.
  */
 export default function VulnSummaryPanel({
-  organizationIds, subOrganizationId, applicationId, assessmentId, severities, statuses, search,
+  organizationIds, subOrganizationId, assessmentTypeIds, applicationId, assessmentId, severities, statuses, search,
   openedFrom, openedTo, tracked, statusGroup, slaState, exceptionState, remediationPlan,
 }: VulnSummaryFilters) {
   const [summary, setSummary] = useState<VulnerabilityTrendSummary | undefined>(undefined);
@@ -47,6 +48,7 @@ export default function VulnSummaryPanel({
   const statusKey = (statuses ?? []).join(',');
   const severityKey = (severities ?? []).join(',');
   const orgKey = (organizationIds ?? []).join(',');
+  const typeKey = (assessmentTypeIds ?? []).join(',');
 
   useEffect(() => {
     // The summary endpoint requires vulnerabilities:read — skip the guaranteed 403 for callers
@@ -59,6 +61,7 @@ export default function VulnSummaryPanel({
       subOrganizationId, applicationId, assessmentId, search, openedFrom, openedTo,
       tracked, statusGroup, slaState, exceptionState, remediationPlan,
       organizationIds: orgKey ? orgKey.split(',') : undefined,
+      assessmentTypeIds: typeKey ? typeKey.split(',') : undefined,
       severities: severityKey ? severityKey.split(',') : undefined,
       statuses: statusKey ? statusKey.split(',') : undefined,
     })
@@ -66,7 +69,7 @@ export default function VulnSummaryPanel({
       .catch(() => { if (reqId === reqRef.current) setSummary(undefined); })
       .finally(() => { if (reqId === reqRef.current) setLoading(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgKey, subOrganizationId, applicationId, assessmentId, severityKey, statusKey, search,
+  }, [orgKey, typeKey, subOrganizationId, applicationId, assessmentId, severityKey, statusKey, search,
       openedFrom, openedTo, tracked, statusGroup, slaState, exceptionState, remediationPlan]);
 
   return (

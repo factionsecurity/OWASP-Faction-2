@@ -97,6 +97,14 @@ advisory](https://github.com/factionsecurity/OWASP-Faction-2/security/advisories
   with an extension that uses them.
 - The Vulnerabilities page has a sortable Updated column, so the most recently
   changed vulnerabilities can be brought to the top.
+- The Organizational Dashboard can be filtered by assessment type, next to the
+  organization and sub-organization filters (the Vulnerabilities page honors it
+  too). A new Organizational Dashboard tab in Assessment Config has three
+  switches: show or hide the Exceptions section and tile; show a Planned
+  Remediation section and tile (open findings with a planned remediation date,
+  how many are within or outside it, and the percentage outside); and exclude
+  exceptions from SLA tracking, so an exception no longer changes how a finding
+  is counted. With every switch at its default nothing changes.
 - Every vulnerability gets a unique, permanent Vulnerability ID, such as
   `VID-12`: a prefix plus a running number. A Super Admin sets the prefix on the
   new Vulnerability IDs tab in Assessment Config. The ID is the first column of

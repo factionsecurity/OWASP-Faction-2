@@ -541,6 +541,7 @@ export const organizationDashboardApi = {
     const params: Record<string, string> = {};
     if (filters.organizationIds?.length) params.organizationIds = filters.organizationIds.join(',');
     if (filters.subOrganizationId) params.subOrganizationId = filters.subOrganizationId;
+    if (filters.assessmentTypeIds?.length) params.assessmentTypeIds = filters.assessmentTypeIds.join(',');
     const response = await api.get<ApiResponse<OrganizationDashboard>>(
       '/organization-dashboard/summary', { params });
     return response.data;
@@ -1367,16 +1368,18 @@ export const vulnerabilitiesApi = {
    *  it; there is no `includeClosed` — each bucket defines its own open/closed condition. */
   getSummary: (params?: {
     applicationId?: string; organizationIds?: string[]; subOrganizationId?: string; assessmentId?: string;
+    assessmentTypeIds?: string[];
     severities?: string[]; statuses?: string[]; search?: string; openedFrom?: string; openedTo?: string;
     tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; remediationPlan?: string;
   }) => {
-    const { statuses, severities, organizationIds, tracked, ...rest } = params ?? {};
+    const { statuses, severities, organizationIds, assessmentTypeIds, tracked, ...rest } = params ?? {};
     const q: Record<string, string> = {};
     for (const [k, v] of Object.entries(rest)) if (v) q[k] = v as string;
     if (tracked !== undefined) q.tracked = String(tracked);
     if (statuses?.length) q.statuses = statuses.join(',');
     if (severities?.length) q.severities = severities.join(',');
     if (organizationIds?.length) q.organizationIds = organizationIds.join(',');
+    if (assessmentTypeIds?.length) q.assessmentTypeIds = assessmentTypeIds.join(',');
     return api.get('/vulnerabilities/summary', { params: q })
               .then(r => r.data as ApiResponse<VulnerabilityTrendSummary>);
   },
@@ -1384,7 +1387,7 @@ export const vulnerabilitiesApi = {
   /** Scoped, paginated, filterable global vulnerabilities list (server-side; no per-assessment fan-out). */
   searchGlobal: (params: {
     page?: number; size?: number; sort?: string; search?: string; severities?: string[];
-    organizationIds?: string[]; applicationId?: string; assessmentId?: string;
+    organizationIds?: string[]; assessmentTypeIds?: string[]; applicationId?: string; assessmentId?: string;
     statuses?: string[]; includeClosed?: boolean; openedFrom?: string; openedTo?: string;
     tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; remediationPlan?: string; subOrganizationId?: string;
   }): Promise<PagedApiResponse<VulnerabilityListItem[]>> => {
@@ -1393,6 +1396,7 @@ export const vulnerabilitiesApi = {
     if (params.search) q.search = params.search;
     if (params.severities?.length) q.severities = params.severities.join(',');
     if (params.organizationIds?.length) q.organizationIds = params.organizationIds.join(',');
+    if (params.assessmentTypeIds?.length) q.assessmentTypeIds = params.assessmentTypeIds.join(',');
     if (params.applicationId) q.applicationId = params.applicationId;
     if (params.assessmentId) q.assessmentId = params.assessmentId;
     if (params.statuses?.length) q.statuses = params.statuses.join(',');
@@ -1411,7 +1415,7 @@ export const vulnerabilitiesApi = {
   /** CSV of the whole filtered global list (server-side, unpaginated) — same filters as searchGlobal. */
   exportGlobalCsv: (params: {
     sort?: string; search?: string; severities?: string[];
-    organizationIds?: string[]; applicationId?: string; assessmentId?: string;
+    organizationIds?: string[]; assessmentTypeIds?: string[]; applicationId?: string; assessmentId?: string;
     statuses?: string[]; includeClosed?: boolean; openedFrom?: string; openedTo?: string;
     tracked?: boolean; statusGroup?: string; slaState?: string; exceptionState?: string; remediationPlan?: string; subOrganizationId?: string;
   }): Promise<Blob> => {
@@ -1420,6 +1424,7 @@ export const vulnerabilitiesApi = {
     if (params.search) q.search = params.search;
     if (params.severities?.length) q.severities = params.severities.join(',');
     if (params.organizationIds?.length) q.organizationIds = params.organizationIds.join(',');
+    if (params.assessmentTypeIds?.length) q.assessmentTypeIds = params.assessmentTypeIds.join(',');
     if (params.applicationId) q.applicationId = params.applicationId;
     if (params.assessmentId) q.assessmentId = params.assessmentId;
     if (params.statuses?.length) q.statuses = params.statuses.join(',');

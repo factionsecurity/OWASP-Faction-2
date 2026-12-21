@@ -3,17 +3,17 @@ import type { ElementType, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlarmClock, Bug, CheckCircle2, ChevronRight, CircleDot, Clock, Hourglass, Info,
-  ListChecks, Percent, ShieldAlert, ShieldCheck, ShieldX, X,
+  ListChecks, CalendarCheck, CalendarClock, CalendarX, Percent, ShieldAlert, ShieldCheck, ShieldX, X,
 } from 'lucide-react';
 import Page from '../components/Page';
 import SearchableSelect, { MultiSelect, type SelectOption } from '../components/SearchableSelect';
-import { organizationDashboardApi, organizationsApi, subOrganizationsApi } from '../api';
+import { assessmentTypesApi, organizationDashboardApi, organizationsApi, subOrganizationsApi } from '../api';
 import type {
-  OrganizationDashboard as Summary, SubOrganization, VulnDrilldownFilters, VulnerabilitySeverity,
+  OrganizationDashboard as Summary, OrganizationDashboardConfig, SubOrganization, VulnDrilldownFilters, VulnerabilitySeverity,
 } from '../types';
 import { useTerminology } from '../context/TerminologyContext';
 import { usePageTitle } from '../context/PageTitleContext';
-import { organizationIdsFromParams, vulnerabilitiesLink } from '../utils/vulnDrilldown';
+import { assessmentTypeIdsFromParams, organizationIdsFromParams, vulnerabilitiesLink } from '../utils/vulnDrilldown';
 import { SEVERITY_COLORS } from '../utils/vulnSeverity';
 import '../components/DataTable.css';
 import './Dashboard.css';
@@ -118,9 +118,18 @@ export default function OrganizationDashboard() {
     [organizationIdsKey],
   );
   const subOrganizationId = searchParams.get('subOrganizationId') || '';
+  const assessmentTypeIdsKey = searchParams.get('assessmentTypeIds') ?? '';
+  const assessmentTypeIds = useMemo(
+    () => assessmentTypeIdsFromParams(new URLSearchParams({ assessmentTypeIds: assessmentTypeIdsKey })),
+    [assessmentTypeIdsKey],
+  );
 
   const [orgOptions, setOrgOptions] = useState<SelectOption[]>([]);
   const [subOrganizations, setSubOrganizations] = useState<SubOrganization[]>([]);
+  const [typeOptions, setTypeOptions] = useState<SelectOption[]>([]);
+  // What the dashboard shows. Undefined until it arrives, so neither optional part flashes in and
+  // out; if it cannot be loaded the defaults apply.
+  const [config, setConfig] = useState<OrganizationDashboardConfig | undefined>(undefined);
   const [summary, setSummary] = useState<Summary | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -135,6 +144,13 @@ export default function OrganizationDashboard() {
     subOrganizationsApi.listAll()
       .then(r => setSubOrganizations(r.data ?? []))
       .catch(() => setSubOrganizations([]));
+    assessmentTypesApi.getAll(0, 1000)
+      .then(r => setTypeOptions((r.data ?? []).map(t => (
+        { value: t.id, label: t.active ? t.name : `${t.name} (inactive)` }))))
+      .catch(() => setTypeOptions([]));
+    organizationDashboardApi.getConfig()
+      .then(r => setConfig(r.data))
+      .catch(() => setConfig({ showExceptions: true, showPlannedRemediation: false, exceptionsTrackedAsOpen: false }));
   }, []);
 
   // Divisions of the selected organizations, or every visible one when none is selected — then
@@ -156,6 +172,7 @@ export default function OrganizationDashboard() {
     organizationDashboardApi.getSummary({
       organizationIds: organizationIds.length ? organizationIds : undefined,
       subOrganizationId: subOrganizationId || undefined,
+      assessmentTypeIds: assessmentTypeIds.length ? assessmentTypeIds : undefined,
     })
       .then(r => { if (reqId === summaryReq.current) setSummary(r.data); })
       .catch((err) => {
@@ -164,15 +181,17 @@ export default function OrganizationDashboard() {
         setError(err?.response?.data?.message || 'Failed to load the dashboard.');
       })
       .finally(() => { if (reqId === summaryReq.current) setLoading(false); });
-  }, [organizationIds, subOrganizationId]);
+  }, [organizationIds, subOrganizationId, assessmentTypeIds]);
 
   /** Write the filters back to the address; an empty filter leaves the address. */
-  const updateFilters = (nextOrgIds: string[], nextSubOrgId: string) => {
+  const updateFilters = (nextOrgIds: string[], nextSubOrgId: string, nextTypeIds: string[] = assessmentTypeIds) => {
     const next = new URLSearchParams(searchParams);
     if (nextOrgIds.length) next.set('organizationIds', nextOrgIds.join(','));
     else next.delete('organizationIds');
     if (nextSubOrgId) next.set('subOrganizationId', nextSubOrgId);
     else next.delete('subOrganizationId');
+    if (nextTypeIds.length) next.set('assessmentTypeIds', nextTypeIds.join(','));
+    else next.delete('assessmentTypeIds');
     setSearchParams(next, { replace: true });
   };
 
@@ -186,6 +205,7 @@ export default function OrganizationDashboard() {
   const pageFilters: VulnDrilldownFilters = {
     organizationIds: organizationIds.length ? organizationIds : undefined,
     subOrganizationId: subOrganizationId || undefined,
+    assessmentTypeIds: assessmentTypeIds.length ? assessmentTypeIds : undefined,
   };
   const link = (tile: VulnDrilldownFilters) => vulnerabilitiesLink({ ...pageFilters, ...tile });
 
@@ -197,6 +217,8 @@ export default function OrganizationDashboard() {
   const severityEntries = Object.entries(s?.severities ?? {});
   const notCountedEntries = Object.entries(s?.notCountedBySeverity ?? {});
   const notCounted = s?.notCounted ?? 0;
+
+  const plannedTotalTile: VulnDrilldownFilters = { tracked: true, statusGroup: 'OPEN', remediationPlan: 'any' };
 
   const countTile = (label: string, n: number | undefined, icon: ElementType, tone: Tone,
     tile: VulnDrilldownFilters) => (
@@ -224,12 +246,21 @@ export default function OrganizationDashboard() {
       onRemove: () => updateFilters(organizationIds, ''),
     });
   }
+  const showTypePicker = typeOptions.length > 0;
+  if (!showTypePicker && assessmentTypeIds.length > 0) {
+    // The picker is only hidden when no types loaded, so no name is known: say how many instead.
+    hiddenFilterChips.push({
+      key: 'assessmentTypeIds',
+      label: `${assessmentTypeIds.length} assessment ${assessmentTypeIds.length === 1 ? 'type' : 'types'} selected`,
+      onRemove: () => updateFilters(organizationIds, subOrganizationId, []),
+    });
+  }
   const severityName = (sev: string) => (sev === NO_SEVERITY ? 'No severity' : severityLabel(sev));
 
   return (
     <Page className="orgdash-page">
       <div className="orgdash">
-        {(showOrgPicker || showSubOrgPicker || hiddenFilterChips.length > 0) && (
+        {(showOrgPicker || showSubOrgPicker || showTypePicker || hiddenFilterChips.length > 0) && (
           <div className="ss-filter-bar">
             {showOrgPicker && (
               <MultiSelect
@@ -245,6 +276,14 @@ export default function OrganizationDashboard() {
                 onChange={(value) => updateFilters(organizationIds, value)}
                 options={subOrgOptions}
                 placeholder={`All ${subOrganizationPlural}`}
+              />
+            )}
+            {showTypePicker && (
+              <MultiSelect
+                selected={assessmentTypeIds}
+                onChange={(values) => updateFilters(organizationIds, subOrganizationId, values)}
+                options={typeOptions}
+                placeholder="All Assessment Types"
               />
             )}
             {hiddenFilterChips.length > 0 && (
@@ -276,8 +315,10 @@ export default function OrganizationDashboard() {
                 {countTile('Total', s?.total, ListChecks, 'primary', { tracked: true, includeClosed: true })}
                 {countTile('Open', s?.open, CircleDot, 'warning', { tracked: true, statusGroup: 'OPEN' })}
                 {countTile('Closed', s?.closed, CheckCircle2, 'success', { tracked: true, statusGroup: 'CLOSED' })}
-                {countTile('Exceptions', s?.exceptions, ShieldAlert, 'primary',
+                {config?.showExceptions && countTile('Exceptions', s?.exceptions, ShieldAlert, 'primary',
                   { tracked: true, statusGroup: 'EXCEPTION' })}
+                {config?.showPlannedRemediation && countTile('Planned Remediation', s?.plannedTotal, CalendarClock,
+                  'primary', plannedTotalTile)}
                 <Tile label="Open %" value={pct(s?.open, s?.total)} icon={Percent} tone="warning" />
               </div>
 
@@ -329,6 +370,21 @@ export default function OrganizationDashboard() {
               </div>
             </Section>
 
+            {config?.showPlannedRemediation && (
+              <Section title="Planned Remediation" subtitle="open findings">
+                <div className="orgdash-tiles">
+                  {countTile('Total Planned', s?.plannedTotal, CalendarClock, 'primary', plannedTotalTile)}
+                  {countTile('Within Planned Date', s?.plannedWithin, CalendarCheck, 'success',
+                    { tracked: true, statusGroup: 'OPEN', remediationPlan: 'planned' })}
+                  {countTile('Outside Planned Date', s?.plannedOutside, CalendarX, 'danger',
+                    { tracked: true, statusGroup: 'OPEN', remediationPlan: 'past' })}
+                  <Tile label="Outside Planned Date %" value={pct(s?.plannedOutside, s?.plannedTotal)}
+                    icon={Percent} tone="danger" />
+                </div>
+              </Section>
+            )}
+
+            {config?.showExceptions && (
             <Section title="Exceptions">
               <div className="orgdash-tiles">
                 {countTile('Total', s?.exceptions, ShieldAlert, 'primary', { tracked: true, statusGroup: 'EXCEPTION' })}
@@ -341,6 +397,7 @@ export default function OrganizationDashboard() {
                 <Tile label="Exception %" value={pct(s?.exceptions, s?.total)} icon={Percent} tone="primary" />
               </div>
             </Section>
+            )}
           </>
         )}
       </div>

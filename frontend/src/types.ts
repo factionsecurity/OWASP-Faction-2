@@ -2864,8 +2864,11 @@ export interface LogRetention {
 export type VulnStatusGroup = 'OPEN' | 'CLOSED' | 'EXCEPTION';
 export type VulnSlaState = 'WITHIN' | 'OUTSIDE';
 export type VulnExceptionState = 'ACTIVE' | 'EXPIRING' | 'EXPIRED';
-/** none: no planned date; planned: a date is set; past: the date has passed on a finding that is still open. */
-export type VulnRemediationPlanFilter = 'none' | 'planned' | 'past';
+/**
+ * none: no planned date; planned: a date is set and has not passed; past: the date has passed on a
+ * finding that is still open; any: a date is set, whether or not it has passed.
+ */
+export type VulnRemediationPlanFilter = 'none' | 'planned' | 'past' | 'any';
 
 /** The filters the Vulnerabilities page reads from its address; built into a link by `vulnerabilitiesLink`. */
 export interface VulnDrilldownFilters {
@@ -2876,6 +2879,7 @@ export interface VulnDrilldownFilters {
   remediationPlan?: VulnRemediationPlanFilter;
   organizationIds?: string[];
   subOrganizationId?: string;
+  assessmentTypeIds?: string[];
   severities?: string[];
   includeClosed?: boolean;
 }
@@ -2908,11 +2912,16 @@ export interface OrganizationDashboard {
   notCounted: number;
   /** Per severity name, most severe first, then `NONE` for findings with no severity; sums to `notCounted`. */
   notCountedBySeverity: Record<string, number>;
+  /** Open findings with a planned remediation date, and how many of them are inside / past it. */
+  plannedTotal: number;
+  plannedWithin: number;
+  plannedOutside: number;
 }
 
 export interface OrganizationDashboardFilters {
   organizationIds?: string[];
   subOrganizationId?: string;
+  assessmentTypeIds?: string[];
 }
 
 export interface VulnerabilityIdConfig {
