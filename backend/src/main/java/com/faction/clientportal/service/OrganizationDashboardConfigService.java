@@ -5,6 +5,7 @@ import com.faction.clientportal.model.OrganizationDashboardConfig;
 import com.faction.clientportal.repository.OrganizationDashboardConfigRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,11 @@ public class OrganizationDashboardConfigService {
             OrganizationDashboardConfig.builder().build());
 
     private final OrganizationDashboardConfigRepository repository;
+    /**
+     * Provided lazily: the recalculation needs SlaService and the vulnerability repository, which
+     * both read these settings, so a direct dependency would be a cycle.
+     */
+    private final ObjectProvider<ExceptionDueDateRecalculationService> exceptionDueDates;
 
     /** The settings, or the defaults when nothing is saved. Never throws on a data-access failure. */
     public OrganizationDashboardConfigDto get() {
@@ -44,17 +50,28 @@ public class OrganizationDashboardConfigService {
         return get().exceptionsTrackedAsOpen();
     }
 
+    /**
+     * Saves the settings. Changing {@code exceptionsTrackedAsOpen} recalculates the stored due dates
+     * of every open finding under an exception before returning.
+     */
     @Transactional
     public OrganizationDashboardConfigDto update(OrganizationDashboardConfigDto dto, Authentication auth) {
         OrganizationDashboardConfig config = repository.findById(OrganizationDashboardConfig.DEFAULT_ID)
                 .orElseGet(() -> OrganizationDashboardConfig.builder()
                         .id(OrganizationDashboardConfig.DEFAULT_ID).build());
+        boolean trackingChanged = config.isExceptionsTrackedAsOpen() != dto.exceptionsTrackedAsOpen();
         config.setShowExceptions(dto.showExceptions());
         config.setShowPlannedRemediation(dto.showPlannedRemediation());
         config.setExceptionsTrackedAsOpen(dto.exceptionsTrackedAsOpen());
         config.setUpdatedAt(LocalDateTime.now());
         config.setUpdatedBy(auth == null ? null : auth.getName());
-        return toDto(repository.save(config));
+        OrganizationDashboardConfig saved = repository.save(config);
+        if (trackingChanged) {
+            // Whether an exception extends the due date just changed: excepted findings' stored dates
+            // follow it in this same transaction, reading the setting saved above.
+            exceptionDueDates.getObject().recalculateExceptedFindings();
+        }
+        return toDto(saved);
     }
 
     private static OrganizationDashboardConfigDto toDto(OrganizationDashboardConfig config) {

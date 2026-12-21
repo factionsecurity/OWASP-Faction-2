@@ -23,8 +23,9 @@ import java.util.Map;
  * an exception status or expiry change — calls {@link #refresh} immediately before saving, so the
  * stored dates never lag the row they describe. The rules mirror what the readers compute today:
  * due is {@code openedAt + pastDueDays}; the warning window opens {@code warningDays} before that;
- * a finding under exception whose expiry is later than that is due at the expiry instead.
- * A finding's SLAs are its assessment's workflow's.
+ * a finding under exception whose expiry is later than that is due at the expiry instead — unless
+ * exceptions are tracked as open ({@link OrganizationDashboardConfigService#exceptionsTrackedAsOpen}),
+ * when an exception leaves the due date alone. A finding's SLAs are its assessment's workflow's.
  */
 @Service
 @RequiredArgsConstructor
@@ -36,9 +37,14 @@ public class SlaService {
     private final AssessmentWorkflowConfigService workflowConfigService;
     private final WorkflowCatalogService workflowCatalogService;
     private final AssessmentRepository assessmentRepository;
+    private final OrganizationDashboardConfigService dashboardConfigService;
 
-    /** The configured SLAs keyed by severity. Build once, then apply to many findings. */
-    public record SlaPolicy(Map<VulnerabilitySeverity, VulnerabilitySla> bySeverity) {
+    /**
+     * The configured SLAs keyed by severity, and whether an exception expiring after the SLA date
+     * moves the due date to the expiry. Build once, then apply to many findings.
+     */
+    public record SlaPolicy(Map<VulnerabilitySeverity, VulnerabilitySla> bySeverity,
+                            boolean exceptionsExtendDueDate) {
 
         public SlaPolicy {
             bySeverity = Map.copyOf(bySeverity);
@@ -50,6 +56,11 @@ public class SlaService {
          * entry wins.
          */
         public static SlaPolicy of(List<VulnerabilitySla> slas) {
+            return of(slas, true);
+        }
+
+        /** As {@link #of(List)}, with exceptions extending the due date or not. */
+        public static SlaPolicy of(List<VulnerabilitySla> slas, boolean exceptionsExtendDueDate) {
             Map<VulnerabilitySeverity, VulnerabilitySla> map = new EnumMap<>(VulnerabilitySeverity.class);
             if (slas != null) {
                 for (VulnerabilitySla sla : slas) {
@@ -59,7 +70,7 @@ public class SlaService {
                     }
                 }
             }
-            return new SlaPolicy(map);
+            return new SlaPolicy(map, exceptionsExtendDueDate);
         }
 
         private static VulnerabilitySeverity parse(VulnerabilitySla sla) {
@@ -82,9 +93,13 @@ public class SlaService {
         return policyFor(workflowConfigService.getConfig());
     }
 
-    /** The SLAs of one workflow keyed by severity. A null workflow has none. */
+    /**
+     * The SLAs of one workflow keyed by severity. A null workflow has none. Exceptions extend the due
+     * date unless the dashboard settings track them as open.
+     */
     public SlaPolicy policyFor(AssessmentWorkflow workflow) {
-        return SlaPolicy.of(workflow == null ? null : workflow.getVulnerabilitySlas());
+        return SlaPolicy.of(workflow == null ? null : workflow.getVulnerabilitySlas(),
+                !dashboardConfigService.exceptionsTrackedAsOpen());
     }
 
     /** Sets {@code dueAt} and {@code warningAt} on {@code v} from {@code policy}. Does not save. */
@@ -98,7 +113,8 @@ public class SlaService {
         LocalDateTime base = v.getOpenedAt().plusDays(sla.getPastDueDays());
         v.setWarningAt(base.minusDays(sla.getWarningDays()));
         LocalDateTime expiry = v.getExceptionExpiryDate();
-        boolean extendedByException = EXCEPTION_STATUS.equals(v.getStatus())
+        boolean extendedByException = policy.exceptionsExtendDueDate()
+                && EXCEPTION_STATUS.equals(v.getStatus())
                 && expiry != null && expiry.isAfter(base);
         v.setDueAt(extendedByException ? expiry : base);
     }

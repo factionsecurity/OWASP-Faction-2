@@ -1,6 +1,7 @@
 package com.faction.clientportal.controller;
 
 import com.faction.clientportal.config.TestContainersConfig;
+import com.faction.clientportal.dto.OrganizationDashboardConfigDto;
 import com.faction.clientportal.model.Application;
 import com.faction.clientportal.model.AssignedUser;
 import com.faction.clientportal.model.LoginOption;
@@ -12,10 +13,13 @@ import com.faction.clientportal.repository.UserRepository;
 import com.faction.clientportal.repository.VulnerabilityRepository;
 import com.faction.clientportal.repository.VulnerabilityRepositoryCustom.DashboardRow;
 import com.faction.clientportal.repository.VulnerabilitySearchCriteria;
+import com.faction.clientportal.model.Vulnerability;
 import com.faction.clientportal.service.JwtService;
+import com.faction.clientportal.service.OrganizationDashboardConfigService;
 import com.faction.clientportal.testsupport.TrackingFixture;
 import com.faction.clientportal.testsupport.TrackingFixture.Seeded;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +61,7 @@ class OrganizationDashboardTest extends TestContainersConfig {
     @Autowired private ApplicationRepository applicationRepository;
     @Autowired private VulnerabilityRepository vulnerabilityRepository;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Autowired private OrganizationDashboardConfigService dashboardConfig;
 
     private TrackingFixture fixture;
     private Seeded org1;
@@ -88,6 +93,18 @@ class OrganizationDashboardTest extends TestContainersConfig {
         fixture.save(fixture.finding(org2Assessment, "org2-high-open", VulnerabilitySeverity.HIGH,
                 "Open", LocalDateTime.now().minusDays(5)));
         allReader = token("all-reader-" + UUID.randomUUID(), Permission.VULNERABILITIES_READ_ALL);
+    }
+
+    /** Other suites share the database: the switch is always off when a test ends. */
+    @AfterEach
+    void trackExceptionsAsExceptionsAgain() {
+        exceptionsTrackedAsOpen(false);
+    }
+
+    private void exceptionsTrackedAsOpen(boolean on) {
+        OrganizationDashboardConfigDto current = dashboardConfig.get();
+        dashboardConfig.update(new OrganizationDashboardConfigDto(
+                current.showExceptions(), current.showPlannedRemediation(), on), null);
     }
 
     // ── the whole DTO ───────────────────────────────────────────────────────────
@@ -368,6 +385,48 @@ class OrganizationDashboardTest extends TestContainersConfig {
                 Permission.VULNERABILITIES_READ_ORG);
 
         assertThat(planned(summaryBody(orgUser))).containsExactly(0, 0, 0);
+    }
+
+    // ── exceptions tracked as open ──────────────────────────────────────────────
+
+    @Test
+    void exceptedFindingsCountAsOpen_whenTrackedAsOpen() throws Exception {
+        String org = fixture.organization("Tracked Exceptions Org").getId();
+        String assessment = fixture.assessment(org, null, org1.workflowAId(), "Tracked exceptions");
+        fixture.save(fixture.finding(assessment, "open-within", VulnerabilitySeverity.HIGH, "Open",
+                LocalDateTime.now().minusDays(5)));
+        fixture.save(fixture.finding(assessment, "closed", VulnerabilitySeverity.HIGH, "Closed",
+                LocalDateTime.now().minusDays(5)));
+        // HIGH is due 60 days after opening: this one is past its SLA date, its exception runs on.
+        Vulnerability excepted = fixture.finding(assessment, "excepted-past-sla", VulnerabilitySeverity.HIGH,
+                "Exception", LocalDateTime.now().minusDays(90));
+        excepted.setExceptionExpiryDate(LocalDateTime.now().plusDays(100));
+        String exceptedId = fixture.save(excepted);
+        jdbcTemplate.update("UPDATE vulnerabilities SET planned_remediation_date = CURRENT_DATE + 1 WHERE id = ?",
+                exceptedId);
+
+        String offBody = summaryBody(allReader, "organizationIds", org);
+        Expected off = read(offBody);
+        assertThat(List.of(off.total(), off.open(), off.closed(), off.exceptions(), off.withinSla(), off.outsideSla()))
+                .containsExactly(3L, 1L, 1L, 1L, 1L, 0L);
+        assertThat(planned(offBody)).containsExactly(0, 0, 0);
+
+        exceptionsTrackedAsOpen(true);
+
+        String onBody = summaryBody(allReader, "organizationIds", org);
+        Expected on = read(onBody);
+        assertThat(List.of(on.total(), on.open(), on.closed(), on.exceptions(), on.withinSla(), on.outsideSla()))
+                .containsExactly(3L, 2L, 1L, 1L, 1L, 1L);
+        assertThat(on.total()).isEqualTo(on.open() + on.closed());
+        assertThat(on.exceptionActive()).isEqualTo(1);
+        assertThat(planned(onBody)).containsExactly(1, 1, 0);
+        assertEveryTileEqualsItsList(org, on);
+        assertThat(listTotal(org, "tracked", "true", "statusGroup", "OPEN", "remediationPlan", "ANY")).isEqualTo(1);
+
+        exceptionsTrackedAsOpen(false);
+
+        assertThat(read(summaryBody(allReader, "organizationIds", org))).isEqualTo(off);
+        assertThat(planned(summaryBody(allReader, "organizationIds", org))).containsExactly(0, 0, 0);
     }
 
     // ── refused ─────────────────────────────────────────────────────────────────

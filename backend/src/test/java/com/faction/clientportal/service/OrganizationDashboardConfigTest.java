@@ -6,15 +6,21 @@ import com.faction.clientportal.dto.OrganizationDashboardConfigDto;
 import com.faction.clientportal.model.LoginOption;
 import com.faction.clientportal.model.Role;
 import com.faction.clientportal.model.User;
+import com.faction.clientportal.model.Vulnerability;
+import com.faction.clientportal.model.VulnerabilitySeverity;
 import com.faction.clientportal.repository.OrganizationDashboardConfigRepository;
 import com.faction.clientportal.repository.RoleRepository;
 import com.faction.clientportal.repository.UserRepository;
+import com.faction.clientportal.repository.VulnerabilityRepository;
+import com.faction.clientportal.testsupport.TrackingFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -47,6 +53,8 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
     @Autowired private UserActivityLogRepository activityLog;
+    @Autowired private VulnerabilityRepository vulnerabilityRepository;
+    @Autowired private ApplicationContext context;
 
     private String adminToken;
     private String managerToken;
@@ -64,6 +72,15 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
                 List.of(new SimpleGrantedAuthority("assessments:read:all")));
         readerToken = jwtService.generateToken(reader.getUsername(),
                 List.of(new SimpleGrantedAuthority("vulnerabilities:read:org")));
+    }
+
+    /**
+     * Other suites share the database: the switch is turned off through the service, so excepted
+     * findings get their extended due dates back, not just the row reset.
+     */
+    @AfterEach
+    void trackExceptionsAsExceptionsAgain() {
+        service.update(new OrganizationDashboardConfigDto(true, false, false), null);
     }
 
     private Role role(String name, String permission) {
@@ -150,5 +167,41 @@ class OrganizationDashboardConfigTest extends TestContainersConfig {
                     assertThat(change.field()).isEqualTo("Show planned remediation");
                     assertThat(change.before()).isNotEqualTo(change.after());
                 }));
+    }
+
+    @Test
+    void flippingTheFlagRecalculatesExceptedDueDates() {
+        TrackingFixture fixture = new TrackingFixture(context);
+        String assessment = fixture.seed().assessmentAId();
+        LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        LocalDateTime opened = now.minusDays(90);
+        LocalDateTime expiry = now.plusDays(100);
+        Vulnerability excepted = fixture.finding(assessment, "excepted", VulnerabilitySeverity.HIGH, "Exception", opened);
+        excepted.setExceptionExpiryDate(expiry);
+        String exceptedId = fixture.save(excepted);
+        Vulnerability closed = fixture.finding(assessment, "closed-excepted", VulnerabilitySeverity.HIGH, "Exception", opened);
+        closed.setExceptionExpiryDate(expiry);
+        closed.setClosedAt(LocalDateTime.now().minusDays(1));
+        String closedId = fixture.save(closed);
+        var auth = new UsernamePasswordAuthenticationToken("orgdash-config-admin", null, List.of());
+
+        assertThat(dueAt(exceptedId)).isEqualTo(expiry);
+        assertThat(dueAt(closedId)).isNull();
+
+        service.update(new OrganizationDashboardConfigDto(true, false, true), auth);
+
+        // Workflow A's HIGH SLA is 60 days.
+        assertThat(dueAt(exceptedId)).isEqualTo(opened.plusDays(60));
+        assertThat(dueAt(closedId)).isNull();
+
+        service.update(new OrganizationDashboardConfigDto(true, false, false), auth);
+
+        assertThat(dueAt(exceptedId)).isEqualTo(expiry);
+        assertThat(dueAt(closedId)).isNull();
+    }
+
+    private LocalDateTime dueAt(String id) {
+        LocalDateTime due = vulnerabilityRepository.findById(id).orElseThrow().getDueAt();
+        return due == null ? null : due.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
     }
 }
