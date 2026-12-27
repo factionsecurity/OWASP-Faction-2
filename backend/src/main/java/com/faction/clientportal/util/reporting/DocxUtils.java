@@ -26,6 +26,7 @@ import org.docx4j.convert.in.xhtml.XHTMLImporterImpl;
 import org.docx4j.jaxb.Context;
 import org.docx4j.jaxb.XPathBinderAssociationIsPartialException;
 import org.docx4j.model.datastorage.migration.VariablePrepare;
+import org.docx4j.model.structure.SectionWrapper;
 import org.docx4j.openpackaging.exceptions.Docx4JException;
 import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
 import org.docx4j.openpackaging.parts.WordprocessingML.FooterPart;
@@ -352,8 +353,19 @@ public class DocxUtils {
 
         int available;
         try {
-            available = mlp.getDocumentModel().getSections().get(0)
-                    .getPageDimensions().getWritableWidthTwips() - TABLE_RIGHT_GUTTER_TWIPS;
+            // The budget is the NARROWEST section's writable width, not getSections().get(0).
+            // When the first section is a full-bleed cover (zero margins), measuring against it
+            // used the whole page width, so a table that overflows the bodied section but fits the
+            // cover's width was left unclamped and ran off the right margin. The narrowest section
+            // is the one imported content actually has to fit; a full-bleed cover is the widest
+            // section, never the minimum, so it is correctly ignored.
+            int narrowest = Integer.MAX_VALUE;
+            for (SectionWrapper section : mlp.getDocumentModel().getSections()) {
+                int writable = section.getPageDimensions().getWritableWidthTwips();
+                if (writable > 0) narrowest = Math.min(narrowest, writable);
+            }
+            if (narrowest == Integer.MAX_VALUE) return;   // no section to measure against
+            available = narrowest - TABLE_RIGHT_GUTTER_TWIPS;
         } catch (Exception e) {
             return;   // no section to measure against — leave the table alone
         }
@@ -363,20 +375,43 @@ public class DocxUtils {
         int total = cols.stream().mapToInt(c -> c.getW().intValue()).sum();
         if (total <= available) return;
 
-        // Taken out of the widest columns first, down to a floor, rather than scaled off
-        // every column in proportion: a narrow column is narrow because its content is
-        // (a gutter of line numbers, say), and shaving it just makes "200" wrap to
-        // "20" / "0". The widest column is the one carrying the slack.
+        // Distribute the reduction across columns in proportion to the width each has to spare
+        // above a floor, rather than trimming only the widest. A narrow column is narrow because
+        // its content is (a gutter of line numbers, say): it sits near the floor, has little
+        // spare, and is shaved little, so "200" does not become "20" / "0". When several columns
+        // are genuinely wide they share the reduction in proportion and stay balanced, instead of
+        // one column collapsing while another keeps all its slack.
         int excess = total - available;
         int[] widths = cols.stream().mapToInt(c -> c.getW().intValue()).toArray();
-        while (excess > 0) {
-            int widest = 0;
-            for (int i = 1; i < widths.length; i++) if (widths[i] > widths[widest]) widest = i;
-            int reducible = widths[widest] - MIN_COLUMN_TWIPS;
-            if (reducible <= 0) break;
-            int cut = Math.min(excess, reducible);
-            widths[widest] -= cut;
-            excess -= cut;
+        int[] spare = new int[widths.length];
+        long totalSpare = 0;
+        for (int i = 0; i < widths.length; i++) {
+            spare[i] = Math.max(0, widths[i] - MIN_COLUMN_TWIPS);
+            totalSpare += spare[i];
+        }
+        if (totalSpare > 0) {
+            int remaining = excess;
+            for (int i = 0; i < widths.length && remaining > 0; i++) {
+                if (spare[i] == 0) continue;
+                int share = (int) Math.round((double) excess * spare[i] / totalSpare);
+                int cut = Math.min(Math.min(share, spare[i]), remaining);
+                widths[i] -= cut;
+                remaining -= cut;
+            }
+            // rounding can leave a few twips over: take them from the widest column still above
+            // the floor, keeping the result exact.
+            while (remaining > 0) {
+                int widest = -1;
+                for (int i = 0; i < widths.length; i++) {
+                    if (widths[i] > MIN_COLUMN_TWIPS && (widest < 0 || widths[i] > widths[widest])) widest = i;
+                }
+                if (widest < 0) break;
+                int cut = Math.min(remaining, widths[widest] - MIN_COLUMN_TWIPS);
+                if (cut <= 0) break;
+                widths[widest] -= cut;
+                remaining -= cut;
+            }
+            excess = remaining;
         }
         // Every column already at the floor and it still does not fit — a table of many
         // narrow columns. Nothing left but to scale the lot.
@@ -400,6 +435,16 @@ public class DocxUtils {
                 }
                 col++;
             }
+        }
+        // Keep the declared table width in step with the clamped columns. Under a fixed layout a
+        // stale, over-wide <w:tblW> makes Word reserve the original width and overflow regardless
+        // of the narrower grid, so bring it down to the new column total.
+        int clampedTotal = 0;
+        for (int w : widths) clampedTotal += w;
+        if (tbl.getTblPr() != null
+                && tbl.getTblPr().getTblW() != null
+                && tbl.getTblPr().getTblW().getW() != null) {
+            tbl.getTblPr().getTblW().setW(BigInteger.valueOf(clampedTotal));
         }
     }
 
