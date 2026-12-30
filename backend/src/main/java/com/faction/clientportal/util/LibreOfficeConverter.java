@@ -67,12 +67,21 @@ public class LibreOfficeConverter {
         Path outDir     = Files.createDirectory(tempDir.resolve("out"));
         Path inputFile  = tempDir.resolve("input.docx");
         Path outputFile = outDir.resolve("input." + targetFormat);
+        // Isolated, throwaway LibreOffice user profile for this one conversion. Why it matters:
+        //  - Without it, this CLI soffice shares the DEFAULT profile with the long-lived headless
+        //    TOC daemon (the UNO server that recalculates TOC page numbers on report generation).
+        //  - Starting a 2nd soffice against an in-use profile tears down that running instance, so
+        //    the daemon dies after the first PDF and every later TOC refresh silently falls back to
+        //    the page-number-less path ("bridge disposed" / "connection refused") until restart.
+        //  - A per-conversion profile keeps the CLI converter and the daemon fully independent.
+        Path profileDir = tempDir.resolve("lo-profile");
 
         try {
             Files.write(inputFile, docxBytes);
 
             ProcessBuilder pb = new ProcessBuilder(
                     libreofficePath,
+                    "-env:UserInstallation=" + profileDir.toUri().toString(),
                     "--headless",
                     "--norestore",
                     "--invisible",
@@ -110,14 +119,21 @@ public class LibreOfficeConverter {
             return outputBytes;
 
         } finally {
-            deleteQuietly(outputFile);
-            deleteQuietly(outDir);
-            deleteQuietly(inputFile);
-            deleteQuietly(tempDir);
+            // Delete the whole temp tree recursively. The per-conversion -env:UserInstallation
+            // profile (above) fills tempDir with files, so a flat deleteIfExists(tempDir) would
+            // fail on the non-empty dir and leak a few hundred KB of profile per conversion.
+            deleteRecursively(tempDir);
         }
     }
 
-    private void deleteQuietly(Path path) {
+    /** Deletes a file, or a directory tree depth-first, logging rather than throwing on failure. */
+    private void deleteRecursively(Path path) {
+        java.io.File[] children = path.toFile().listFiles();
+        if (children != null) {
+            for (java.io.File child : children) {
+                deleteRecursively(child.toPath());
+            }
+        }
         try {
             Files.deleteIfExists(path);
         } catch (IOException e) {
