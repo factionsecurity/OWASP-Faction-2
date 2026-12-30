@@ -58,7 +58,7 @@ export default defineConfig({
   },
   server: {
     port: 3000,
-    allowedHosts: 'all',
+    allowedHosts: true,
     // The overlay sits outside this project's root, and the dev server refuses to serve
     // files from outside it. Without this the paid screens 403 in `npm run dev` while the
     // production build is perfectly happy — a difference that only shows up at runtime.
