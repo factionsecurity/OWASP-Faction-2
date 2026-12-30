@@ -5,6 +5,7 @@ import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
 import org.docx4j.openpackaging.parts.WordprocessingML.MainDocumentPart;
 import org.docx4j.wml.Body;
 import org.docx4j.wml.SectPr;
+import org.docx4j.wml.Tbl;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -108,5 +109,40 @@ class DocxUtilsTableClampTest {
         assertThat(maxDeclaredTableWidth(xml))
                 .as("declared <w:tblW> must be clamped too, or Word reserves the original width")
                 .isLessThanOrEqualTo(BODY_WRITABLE - GUTTER);       // 9240 twips
+    }
+
+    /** Runs the clamp directly on a table built from XML, for cases the HTML importer does not produce. */
+    private static String clamp(WordprocessingMLPackage pkg, String tblXml) throws Exception {
+        DocxUtils utils = new DocxUtils(pkg, ReportData.builder().build());
+        Method clamp = DocxUtils.class.getDeclaredMethod("clampToPageWidth", Tbl.class);
+        clamp.setAccessible(true);
+        Tbl tbl = (Tbl) XmlUtils.unwrap(XmlUtils.unmarshalString(tblXml));
+        clamp.invoke(utils, tbl);
+        return XmlUtils.marshaltoString(tbl);
+    }
+
+    private static String wideTable(String tblW) {
+        return "<w:tbl " + W + "><w:tblPr>" + tblW + "</w:tblPr>"
+             + "<w:tblGrid><w:gridCol w:w=\"800\"/><w:gridCol w:w=\"6000\"/><w:gridCol w:w=\"6000\"/></w:tblGrid>"
+             + "<w:tr><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>";
+    }
+
+    /** A percentage width is relative to the page already; writing twips into it would be wrong. */
+    @Test
+    void leavesAPercentageTableWidthAlone() throws Exception {
+        String xml = clamp(coverThenBodyPackage(), wideTable("<w:tblW w:w=\"5000\" w:type=\"pct\"/>"));
+
+        assertThat(gridWidth(xml)).isLessThanOrEqualTo(BODY_WRITABLE - GUTTER);
+        assertThat(xml).contains("<w:tblW w:w=\"5000\" w:type=\"pct\"/>");
+    }
+
+    /** The overhang comes off the widest columns, so a narrow column keeps its measured width. */
+    @Test
+    void takesTheOverhangFromTheWidestColumns() throws Exception {
+        String xml = clamp(coverThenBodyPackage(), wideTable("<w:tblW w:w=\"12800\" w:type=\"dxa\"/>"));
+
+        assertThat(xml).contains("<w:gridCol w:w=\"800\"/>");
+        assertThat(gridWidth(xml)).isEqualTo(BODY_WRITABLE - GUTTER);
+        assertThat(maxDeclaredTableWidth(xml)).isEqualTo(BODY_WRITABLE - GUTTER);
     }
 }
