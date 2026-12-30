@@ -83,10 +83,20 @@ class DocxUtilsTableClampTest {
         return converted.stream().map(XmlUtils::marshaltoString).reduce("", String::concat);
     }
 
+    /** A width attribute as a number. A value that does not fit an int fails the test with a
+     *  message, where a bare {@link NumberFormatException} would report as an error without one. */
+    private static int twips(String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            throw new AssertionError("not a width in twips: " + digits, e);
+        }
+    }
+
     private static int gridWidth(String xml) {
         int sum = 0;
         Matcher m = Pattern.compile("<w:gridCol w:w=\"(\\d+)\"").matcher(xml);
-        while (m.find()) sum += Integer.parseInt(m.group(1));
+        while (m.find()) sum += twips(m.group(1));
         return sum;
     }
 
@@ -94,7 +104,7 @@ class DocxUtilsTableClampTest {
     private static int maxDeclaredTableWidth(String xml) {
         int max = 0;
         Matcher m = Pattern.compile("<w:tblW w:w=\"(\\d+)\" w:type=\"dxa\"").matcher(xml);
-        while (m.find()) max = Math.max(max, Integer.parseInt(m.group(1)));
+        while (m.find()) max = Math.max(max, twips(m.group(1)));
         return max;
     }
 
