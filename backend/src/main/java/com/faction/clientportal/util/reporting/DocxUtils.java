@@ -26,6 +26,7 @@ import org.docx4j.convert.in.xhtml.XHTMLImporterImpl;
 import org.docx4j.jaxb.Context;
 import org.docx4j.jaxb.XPathBinderAssociationIsPartialException;
 import org.docx4j.model.datastorage.migration.VariablePrepare;
+import org.docx4j.model.structure.SectionWrapper;
 import org.docx4j.openpackaging.exceptions.Docx4JException;
 import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
 import org.docx4j.openpackaging.parts.WordprocessingML.FooterPart;
@@ -352,8 +353,19 @@ public class DocxUtils {
 
         int available;
         try {
-            available = mlp.getDocumentModel().getSections().get(0)
-                    .getPageDimensions().getWritableWidthTwips() - TABLE_RIGHT_GUTTER_TWIPS;
+            // The budget is the NARROWEST section's writable width, not getSections().get(0).
+            // When the first section is a full-bleed cover (zero margins), measuring against it
+            // used the whole page width, so a table that overflows the bodied section but fits the
+            // cover's width was left unclamped and ran off the right margin. The narrowest section
+            // is the one imported content actually has to fit; a full-bleed cover is the widest
+            // section, never the minimum, so it is correctly ignored.
+            int narrowest = Integer.MAX_VALUE;
+            for (SectionWrapper section : mlp.getDocumentModel().getSections()) {
+                int writable = section.getPageDimensions().getWritableWidthTwips();
+                if (writable > 0) narrowest = Math.min(narrowest, writable);
+            }
+            if (narrowest == Integer.MAX_VALUE) return;   // no section to measure against
+            available = narrowest - TABLE_RIGHT_GUTTER_TWIPS;
         } catch (Exception e) {
             return;   // no section to measure against — leave the table alone
         }
@@ -400,6 +412,19 @@ public class DocxUtils {
                 }
                 col++;
             }
+        }
+        // Keep the declared table width in step with the clamped columns. Under a fixed layout a
+        // stale, over-wide <w:tblW> makes Word reserve the original width and overflow regardless
+        // of the narrower grid, so bring it down to the new column total. Only an absolute
+        // width is in twips: a percentage or automatic width is already relative to the page
+        // and is left as it is.
+        int clampedTotal = 0;
+        for (int w : widths) clampedTotal += w;
+        TblWidth declared = tbl.getTblPr() == null ? null : tbl.getTblPr().getTblW();
+        if (declared != null && declared.getW() != null
+                && (declared.getType() == null || "dxa".equalsIgnoreCase(declared.getType()))
+                && declared.getW().intValue() > clampedTotal) {
+            declared.setW(BigInteger.valueOf(clampedTotal));
         }
     }
 
