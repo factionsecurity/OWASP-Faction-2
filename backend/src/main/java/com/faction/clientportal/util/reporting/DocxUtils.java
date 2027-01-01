@@ -527,7 +527,21 @@ public class DocxUtils {
                     sevIndex = 1;
                 }
 
+                // Finding-level conditional: ${if:retested} … ${endif}. A finding counts as
+                // retested when a completed retest filled its result — applyRetests sets that only
+                // for findings that actually have one, so a non-retested finding has it empty. Each
+                // marker sits on its own row; the markers are dropped either way, and the rows
+                // between them are omitted when the finding was not retested. This lets the template
+                // carry a styled retest block (heading / status / evidence) that appears only where
+                // a retest happened, with no dependency on the evidence carrying its own markup.
+                boolean isRetested = v.getRetestResult() != null && !v.getRetestResult().isEmpty();
+                boolean skipRetest = false;
+
                 for (String xml : xmls) {
+                    if (xml.contains("${if:retested}")) { skipRetest = !isRetested; continue; }
+                    if (xml.contains("${endif}"))       { skipRetest = false;     continue; }
+                    if (skipRetest) continue;
+
                     String nxml = xml.replaceAll("\\$\\{vulnName\\}",        CData(v.getName()));
                     nxml = nxml.replaceAll("\\$\\{severity\\}",   CData(sev));
                     nxml = nxml.replaceAll("\\$\\{impact\\}",     CData(v.getImpact() == null ? "" : v.getImpact()));
@@ -870,9 +884,19 @@ public class DocxUtils {
                 index   = 1;
             }
 
+            // Finding-level conditional: ${if:retested} … ${endif} — same primitive as the
+            // table-row path above. Each marker sits on its own paragraph; the markers are dropped
+            // either way, and the nodes between them are omitted when the finding was not retested.
+            boolean isRetested = v.getRetestResult() != null && !v.getRetestResult().isEmpty();
+            boolean skipRetest = false;
+
             for (Object obj : findingTemplate) {
                 String xml = XmlUtils.marshaltoString(obj, false, false);
                 if (xml.isEmpty()) continue;
+
+                if (xml.contains("${if:retested}")) { skipRetest = !isRetested; continue; }
+                if (xml.contains("${endif}"))       { skipRetest = false;     continue; }
+                if (skipRetest) continue;
 
                 String nxml = xml.replaceAll("\\$\\{vulnName\\}",  CData(v.getName()));
                 nxml = nxml.replaceAll("\\$\\{severity\\}",  CData(sev));
