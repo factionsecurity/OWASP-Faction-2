@@ -68,6 +68,11 @@ services:
   backend:
     image: factionsecurityllc/owasp-faction-2-backend:${FACTION_VERSION:-latest}
     restart: unless-stopped
+    # Run tini as PID 1 to reap zombie <defunct> processes. Why:
+    #  - Each report PDF conversion spawns a LibreOffice (soffice.bin) grandchild process.
+    #  - The JVM runs as PID 1 and does not reap re-parented orphans, so they pile up as zombies.
+    #  - tini reaps them, and forwards signals for a clean shutdown.
+    init: true
     environment:
       DATABASE_HOST: db
       DATABASE_PORT: 5432
